@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import pg from 'pg'
 import { loadEnv, type Connect, type Plugin } from 'vite'
-import { seed } from '../src/domain/seed.ts'
-import { dayOf } from '../src/domain/time.ts'
 import { createPhotoApi, createWorkApi } from './api.ts'
-import { load, locked, save } from './data.ts'
-import { startPostgres } from './postgres.ts'
+import { createFileApi } from './files.ts'
+import { fillExample, startPostgres } from './postgres.ts'
 import { createAuthApi, siteAuth } from './site.ts'
+import { blobStorage, diskStorage } from './storage.ts'
 
 /** Uses DATABASE_URL from .env.local. Without it, starts a temporary database with example data. */
 async function open(mode: string) {
@@ -18,18 +20,28 @@ async function open(mode: string) {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit())
   const pool = new pg.Pool({ connectionString: temporary.url })
   pool.on('error', () => {}) // The database stops before the pool when the server closes.
-  await locked(pool, async (db) => save(db, await load(db), seed(dayOf(Date.now()))))
+  await fillExample(pool, Date.now())
   console.log('\n  Temporary database with example data. Sign in as elena@example.com (owner) or marta@example.com (crew). The link appears here.\n')
   return pool
 }
 
 type Api = (r: Request) => Promise<Response>
 
-/** The same addresses that Vercel serves from api/. */
+/** Files for the temporary database, in a folder that goes away with it. */
+function temporaryFiles() {
+  const folder = mkdtempSync(join(tmpdir(), 'swamp-files-'))
+  process.once('exit', () => rmSync(folder, { recursive: true, force: true }))
+  return diskStorage(folder, '/api/disk', randomBytes(32).toString('hex'))
+}
+
+/** The same addresses that Vercel serves from api/, and /api/disk in place of the live storage. */
 async function start(mode: string, host: string): Promise<Record<string, Api>> {
   const pool = await open(mode)
-  const auth = siteAuth(pool, { SITE_URL: `http://${host}`, AUTH_SECRET: randomBytes(32).toString('hex'), ...loadEnv(mode, process.cwd(), ''), ...process.env })
-  return { work: createWorkApi(pool, auth), photo: createPhotoApi(pool, auth), auth: createAuthApi(auth) }
+  const env: Record<string, string | undefined> = { SITE_URL: `http://${host}`, AUTH_SECRET: randomBytes(32).toString('hex'), ...loadEnv(mode, process.cwd(), ''), ...process.env }
+  const auth = siteAuth(pool, env)
+  const disk = env.DATABASE_URL ? null : temporaryFiles()
+  const storage = disk ?? blobStorage(env)
+  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth), file: createFileApi(pool, auth, storage), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
 }
 
 async function answer(api: Api, req: Connect.IncomingMessage, res: ServerResponse) {
@@ -49,10 +61,10 @@ export function workApi(): Plugin {
     name: 'work-api',
     configResolved: (config) => { mode = config.mode },
     configureServer: ({ middlewares }) => {
-      for (const name of ['work', 'photo', 'auth'])
+      for (const name of ['work', 'photo', 'file', 'disk', 'auth'])
         middlewares.use(`/api/${name}`, (req, res, next) => {
           apis ??= start(mode, req.headers.host!)
-          apis.then((all) => answer(all[name], req, res)).catch(next)
+          apis.then((all) => (all[name] ? answer(all[name], req, res) : next())).catch(next)
         })
     },
   }

@@ -55,8 +55,8 @@ function Paper({ name, estimate, invoice }: { name: string; estimate?: Estimate;
         <p className="number">{name}<strong>{doc.number}</strong></p>
       </header>
       <dl className="grid">
-        <div><dt>{tx('Cliente', 'Client')}</dt><dd>{place?.name}</dd><dd className="lines">{[place?.address, place?.town].filter(Boolean).join('\n')}</dd></div>
-        <div><dt>{tx('Orden', 'Order')} {order.number}</dt><dd>{order.title}</dd></div>
+        <div><dt>{tx('Cliente', 'Customer')}</dt><dd>{place?.name}</dd><dd className="lines">{place && [place.address, [place.town, [place.state, place.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join('\n')}</dd></div>
+        <div><dt>{tx('Trabajo', 'Job')} {order.number}</dt><dd>{order.title}</dd></div>
         <div><dt>{tx('Fecha', 'Date')}</dt><dd>{withYear(doc.sent!)}</dd></div>
         {invoice && <div><dt>{tx('Vence', 'Due')}</dt><dd>{invoice.due && withYear(invoice.due)}</dd></div>}
         {estimate?.answered && <div><dt>{tx('Aprobado', 'Approved')}</dt><dd>{withYear(estimate.answered)}</dd></div>}
@@ -66,7 +66,7 @@ function Paper({ name, estimate, invoice }: { name: string; estimate?: Estimate;
       <table>
         <tbody>
           <tr><th scope="row">{tx('Cantidad', 'Amount')}</th><td>{usd(doc.amount)}</td></tr>
-          {!!doc.taxRate && <tr><th scope="row">{tx('IVU', 'Sales tax')} {doc.taxRate}%</th><td>{usd(taxOf(doc))}</td></tr>}
+          {!!doc.taxRate && <tr><th scope="row">{owner.settings[0]?.taxName} {doc.taxRate}%</th><td>{usd(taxOf(doc))}</td></tr>}
           <tr className="strong"><th scope="row">Total</th><td>{usd(totalOf(doc))}</td></tr>
           {payments.map((p) => <tr key={p.id}><th scope="row">{tx('Pago recibido', 'Payment received')}, {withYear(p.day)}</th><td>-{usd(p.amount)}</td></tr>)}
           {invoice && <tr className="strong"><th scope="row">Balance</th><td>{usd(balanceOf(owner.payments, invoice))}</td></tr>}

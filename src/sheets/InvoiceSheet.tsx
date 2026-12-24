@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { approvedOf, balanceOf, invoiceState, leftToBill, taxOf, totalOf } from '../domain/money'
+import { DEFAULTS } from '../domain/types'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
-import { Ask, Button, Cell, Field, Sheet, useSave } from '../ui/kit'
+import { Ask, Button, Fact, Facts, Field, Sheet, useSave } from '../ui/kit'
 import { PrintButton } from '../ui/Paper'
 
 /** A draft can be edited. A sent invoice only takes payments, or is voided. */
@@ -17,6 +18,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
   const { view, today } = useStore()
   const { tx } = useLang()
   const { save, busy, trouble } = useSave()
+  const taxName = view.owner!.settings[0]?.taxName ?? DEFAULTS.taxName
   const owner = view.owner!
   const order = owner.orders.find((o) => o.id === job)!
   const old = owner.invoices.find((i) => i.id === id)
@@ -36,19 +38,19 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
       // Once sent, this sheet turns into the sent one, where it can be printed.
       onSubmit={() => void save(draft, { do: 'sendInvoice', id, day: sent })}
       footer={<>
-        {old && <Button look="quiet" className="mr-auto text-bad!" onClick={async () => { if (await save({ do: 'dropDraft', id })) onClose() }}>{tx('Borrar', 'Delete')}</Button>}
+        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (await save({ do: 'dropDraft', id })) onClose() }}>{tx('Borrar', 'Delete')}</Button>}
         <Button onClick={async (e) => { if ((e.target as HTMLElement).closest('form')!.reportValidity() && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
         <Button look="main" type="submit" busy={busy}>{tx('Marcar como enviada', 'Mark as sent')}</Button>
       </>}
     >
-      <p className="text-soft">{order.number} · {order.title}</p>
+      <p className="text-soft">{order.number}, {order.title}</p>
       <Field label={tx('Descripción', 'Description')} required lines={4} maxLength={2000} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label={tx('Cantidad, $', 'Amount, $')} required type="number" min={0.01} max={9999999} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} hint={approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
-        <Field label={tx('IVU, %', 'Sales tax, %')} optional type="number" min={0} max={100} step={0.01} value={tax} onChange={(e) => setTax(e.target.value)} />
+        <Field label={`${taxName}, %`} optional type="number" min={0} max={100} step={0.001} value={tax} onChange={(e) => setTax(e.target.value)} />
       </div>
-      <dl className="boxes grid-cols-2"><Cell label={tx('IVU', 'Sales tax')}><span>{usd(taxOf(invoice))}</span></Cell><Cell label="Total"><span>{usd(totalOf(invoice))}</span></Cell></dl>
-      <Field label={tx('Fecha de envío', 'Date sent')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} hint={tx('Este programa no envía la factura. Al marcarla recibe su número y la puedes imprimir. Después no se puede cambiar.', 'This software doesn’t send the invoice. Marking it gives it a number, and you can print it. After that it can’t be changed.')} />
+      <Facts><Fact label={taxName}><span>{usd(taxOf(invoice))}</span></Fact><Fact label="Total"><span>{usd(totalOf(invoice))}</span></Fact></Facts>
+      <Field label={tx('Fecha de envío', 'Date sent')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} hint={tx('Swamp no envía la factura. Al marcarla recibe su número y la puedes imprimir. Después no se puede cambiar.', 'Swamp doesn’t send the invoice. Marking it gives it a number, and you can print it. After that it can’t be changed.')} />
       {trouble}
     </Sheet>
   )
@@ -59,6 +61,7 @@ function Sent({ id, onClose }: { id: string; onClose: () => void }) {
   const { tx } = useLang()
   const { invoice: words, withYear } = useLabels()
   const { save, busy, trouble } = useSave()
+  const taxName = view.owner!.settings[0]?.taxName ?? DEFAULTS.taxName
   const owner = view.owner!
   const i = owner.invoices.find((x) => x.id === id)!
   const order = owner.orders.find((o) => o.id === i.job)!
@@ -79,22 +82,22 @@ function Sent({ id, onClose }: { id: string; onClose: () => void }) {
     <Sheet
       title={`${tx('Factura', 'Invoice')} ${i.number}`} onClose={onClose} onSubmit={balance > 0 ? pay : undefined}
       footer={<>
-        {state !== 'void' && !paid.length && <Button look="quiet" className="mr-auto text-bad!" onClick={() => setAsk('void')}>{tx('Anular', 'Void')}</Button>}
+        {state !== 'void' && !paid.length && <Button look="quiet" className="mr-auto text-bad" onClick={() => setAsk('void')}>{tx('Anular', 'Void')}</Button>}
         {balance > 0 ? <Button look="main" type="submit" busy={busy}>{tx('Guardar pago', 'Save payment')}</Button> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
       </>}
     >
-      <p><span className="block whitespace-pre-line">{i.what}</span><span className="block text-small text-soft">{order.number} · {view.places.find((p) => p.id === order.place)?.name}</span></p>
-      <dl className="boxes grid-cols-2">
-        <Cell label="Total"><span>{usd(totalOf(i))}</span><span className="block text-small font-normal text-soft">{i.taxRate ? tx(`Incluye ${usd(taxOf(i))} de IVU`, `Includes ${usd(taxOf(i))} sales tax`) : tx('Sin IVU', 'No sales tax')}</span></Cell>
-        <Cell label="Balance"><span>{usd(balance)}</span><span className={`block text-small font-normal ${state === 'late' ? 'text-bad' : 'text-soft'}`}>{words[state]}</span></Cell>
-        <Cell label={tx('Enviada', 'Sent')}>{withYear(i.sent!)}</Cell>
-        <Cell label={tx('Vence', 'Due')}>{withYear(i.due!)}</Cell>
-      </dl>
+      <p><span className="block whitespace-pre-line">{i.what}</span><span className="block text-sm text-soft">{order.number}, {view.places.find((p) => p.id === order.place)?.name}</span></p>
+      <Facts>
+        <Fact label="Total"><span>{usd(totalOf(i))}</span><span className="block text-sm font-normal text-soft">{i.taxRate ? tx(`Incluye ${taxName}: ${usd(taxOf(i))}`, `Includes ${taxName}: ${usd(taxOf(i))}`) : tx('Sin impuesto', 'No tax')}</span></Fact>
+        <Fact label="Balance"><span>{usd(balance)}</span><span className={`block text-sm font-normal ${state === 'late' ? 'text-bad' : 'text-soft'}`}>{words[state]}</span></Fact>
+        <Fact label={tx('Enviada', 'Sent')}>{withYear(i.sent!)}</Fact>
+        <Fact label={tx('Vence', 'Due')}>{withYear(i.due!)}</Fact>
+      </Facts>
       <PrintButton kind="invoice" id={id} />
-      {paid.length > 0 && <section><h3 className="border-b border-ink pb-2 font-semibold">{tx('Pagos recibidos', 'Payments received')}</h3><div className="rows">{paid.map((p) => (
-        <div key={p.id} className="flex items-center justify-between gap-3 py-1.5"><span>{withYear(p.day)}{p.how && <span className="block text-small text-soft">{p.how}</span>}</span><span className="flex items-center gap-1"><span className="font-semibold">{usd(p.amount)}</span><Button look="quiet" icon="close" aria-label={tx(`Quitar pago de ${usd(p.amount)}`, `Remove payment of ${usd(p.amount)}`)} onClick={() => setAsk({ remove: p.id })} /></span></div>
+      {paid.length > 0 && <section><h3 className="border-b border-line pb-2 font-semibold">{tx('Pagos recibidos', 'Payments received')}</h3><div className="divide-y divide-line">{paid.map((p) => (
+        <div key={p.id} className="flex items-center justify-between gap-3 py-1.5"><span>{withYear(p.day)}{p.how && <span className="block text-sm text-soft">{p.how}</span>}</span><span className="flex items-center gap-1"><span className="font-semibold">{usd(p.amount)}</span><Button look="quiet" icon="close" aria-label={tx(`Quitar pago de ${usd(p.amount)}`, `Remove payment of ${usd(p.amount)}`)} onClick={() => setAsk({ remove: p.id })} /></span></div>
       ))}</div></section>}
-      {balance > 0 && <section className="space-y-5"><h3 className="border-b border-ink pb-2 font-semibold">{tx('Anotar un pago', 'Record a payment')}</h3>
+      {balance > 0 && <section className="space-y-5"><h3 className="border-b border-line pb-2 font-semibold">{tx('Anotar un pago', 'Record a payment')}</h3>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={tx('Cantidad, $', 'Amount, $')} type="number" required min={0.01} max={balance} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} />
           <Field label={tx('Día', 'Day')} type="date" required max={today} value={day} onChange={(e) => setDay(e.target.value)} />

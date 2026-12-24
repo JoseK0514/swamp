@@ -1,8 +1,8 @@
 # Swamp
 
-Software for a small maintenance or construction business. The owner tracks jobs, estimates, visits, tasks, invoices and payments. An employee sees only their own jobs and never any money. The screens are in Spanish and English.
+Software for small service companies in the United States, the mainland first. The owner tracks jobs on a board, with their tasks, visits, files, comments, estimates, invoices and payments. An employee sees only their own jobs, without prices. It works in English and Spanish, and one database serves several companies.
 
-Swamp is the name of the software. The business writes its own name in Settings.
+Swamp is the name of the software. Each business writes its own name in Settings.
 
 ## Run it
 
@@ -10,9 +10,9 @@ It needs Node 22.18 or later.
 
 | Command | What it does |
 | --- | --- |
-| `npm run demo` | Both sides with made-up data and no server |
+| `npm run demo` | Both sides with two made-up companies and no server |
 | `npm run dev` | The real software. Without `DATABASE_URL` it starts a temporary database with made-up data. The sign-in link appears in the terminal. |
-| `npm test` | The rules in `src/domain` |
+| `npm test` | The rules in `src/domain`, the language and how a file is sent |
 | `npm run test:db` | The server and the database commands, with a temporary Postgres 15 or later |
 | `npm run build` and `npm run build:demo` | The site, and one HTML file with the example |
 
@@ -21,8 +21,9 @@ GitHub runs the type check and the last three rows on every push and pull reques
 ## How a job moves
 
 - A job can start at once, or wait for an approved estimate. While it waits, its days do not count and nobody can finish tasks. A visit to look at it is fine.
+- On the board, a job goes from To do to In progress, To review and Done. Only the owner marks it as done.
 - The owner writes an estimate and records that it was sent. It gets a number such as E2026-001 and never changes. A new price is a new estimate, and one job never has two waiting for an answer.
-- The owner records the client's answer. An approval starts the clock. The owner can also start without one.
+- The owner records the customer's answer. An approval starts the clock. The owner can also start without one.
 - Invoices have their own numbers, such as 2026-001. The job shows how much of the approved amount is left to bill.
 - Estimates and invoices print from the browser, or save as PDF.
 
@@ -34,13 +35,13 @@ Put `DATABASE_URL` in `.env.local`, or before the command.
 | --- | --- |
 | `npm run db:apply` | Runs the files of `db/` that the database does not have yet, and writes down which ones. All of them or none. |
 | `npm run db:apply -- --from 003` | Once, for a database whose first files were run by hand. The files before 003 are written down without running them. |
-| `npm run db:owner -- "Name" name@example.com` | Adds the first owner. The owner adds everybody else in Settings. |
+| `npm run db:owner -- "Name" name@example.com "Company"` | Adds an owner to that company, and makes the company if it is new. Nobody can make one from the site. The owner adds everybody else in Settings. |
 
 Run `db:apply` before the new version goes live. Nothing runs it for you.
 
 ## Put it online
 
-It runs on Vercel with a Neon database. Vercel builds the site and the three addresses in `api/`.
+It runs on Vercel with a Neon database and a private Vercel Blob store. Vercel builds the site and the addresses in `api/`.
 
 | Name | Use |
 | --- | --- |
@@ -48,12 +49,13 @@ It runs on Vercel with a Neon database. Vercel builds the site and the three add
 | `AUTH_SECRET` | 32 random bytes: `openssl rand -hex 32` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Send the sign-in links |
 | `SITE_URL` | Only when Vercel's own answer is not the address people open. Set it for production only. |
+| `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` | The Blob store. Vercel adds one of them when the store is connected to the project. Without either, only the files are off. |
 
-- If one is missing on Vercel, no address in `api/` answers, and the log names it.
+- If one of the first four is missing on Vercel, no address in `api/` answers, and the log names it.
 - Give test branches their own database and `AUTH_SECRET`. Open them at the branch address. The address of a single deployment refuses changes.
 - `vercel.json` lets the page load only its own files. An inline script or `<style>` works in `npm run dev` and not online.
 
 ## Not here yet
 
 - It does not email estimates or invoices. The owner prints or saves them, sends them and records it.
-- It does not import from Excel.
+- It has no import from Excel, no public sign-up and no billing for the companies that use it.

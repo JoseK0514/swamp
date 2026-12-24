@@ -1,4 +1,5 @@
 import type { Action } from '../src/domain/actions.ts'
+import { FOLDERS, ZONES } from '../src/domain/types.ts'
 
 // Checks what a phone sends before any rule sees it. Unknown fields are refused, so nothing travels unnoticed.
 
@@ -38,19 +39,27 @@ function read(shape: Shape, v: unknown, partial: boolean) {
 const object = <S extends Shape>(shape: S): Check<Of<S>> => (v) => read(shape, v, false) as Of<S>
 const some = <S extends Shape>(shape: S): Check<Partial<Of<S>>> => (v) => read(shape, v, true) as Partial<Of<S>>
 
-const order = { number: text(40, 1), place: id, title: text(120, 1), about: text(4000), issued: day, days: orNull(number(1, 730)), crew: list(id, 30), limit: orNull(money), note: text(4000) }
-const bill = { job: id, what: text(2000, 1), amount: money, taxRate: orNull(number(0, 100, 2)) }
+const order = { number: text(40, 1), place: id, title: text(120, 1), about: text(4000), issued: day, days: orNull(number(1, 730)), crew: list(id, 30), urgent: yes, limit: orNull(money), note: text(4000) }
+const bill = { job: id, what: text(2000, 1), amount: money, taxRate: orNull(number(0, 100, 3)) }
 const only = { id }
+export const companyName = text(80, 1)
+/** Two letters, or nothing. */
+const state: Check<string> = (v) => { const s = text(2)(v).toUpperCase(); return /^([A-Z]{2})?$/.test(s) ? s : fail() }
+const zip: Check<string> = (v) => { const z = text(10)(v); return /^(\d{5}(-\d{4})?)?$/.test(z) ? z : fail() }
+const folder = oneOf(...FOLDERS)
+/** Letters of any language, without the signs that a computer reads as a path or that turn the text around. */
+export const fileName: Check<string> = (v) => { const name = text(200, 1)(v); return /[/\\\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name) ? fail() : name }
 
 const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do'>> } = {
   addOrder: object({ id, order: object({ ...order, quote: yes }), tasks: list(object({ id, what: text(200, 1) }), 60) }),
   editOrder: object({ id, set: some(order) }),
   startOrder: object({ id, day }),
   holdOrder: object(only),
-  closeOrder: object({ id, day }),
-  reopenOrder: object(only),
+  moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day }),
+  setHold: object({ id, hold: text(200) }),
   cancelOrder: object(only),
   addTask: object({ id, job: id, what: text(200, 1) }),
+  editTask: object({ id, set: some({ what: text(200, 1), who: orNull(id), due: orNull(day) }) }),
   removeTask: object(only),
   planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: list(id, 30), plan: text(1000) }) }),
   removeVisit: object(only),
@@ -66,12 +75,17 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   addPayment: object({ id, payment: object({ invoice: id, day, amount: number(0.01, 9_999_999, 2), how: text(120) }) }),
   removePayment: object(only),
   savePerson: object({ id, person: object({ name: text(80, 1), email: orNull(email), role: oneOf('owner', 'crew'), active: yes }) }),
-  savePlace: object({ id, place: object({ name: text(120, 1), town: text(80), address: text(300), contact: text(120), phone: text(40), active: yes }) }),
-  saveSettings: object({ company: text(80, 1), contact: text(300), taxRate: orNull(number(0, 100, 2)), payDays: number(0, 365) }),
+  savePlace: object({ id, place: object({ name: text(120, 1), town: text(80), state, zip, address: text(300), contact: text(120), phone: text(40), active: yes }) }),
+  saveSettings: object({ company: companyName, contact: text(300), zone: oneOf(...ZONES), state, taxName: text(40, 1), taxRate: orNull(number(0, 100, 3)), payDays: number(0, 365) }),
   setTask: object({ id, done: yes }),
   reportVisit: object({ id, job: id, day, people: list(id, 30), report: text(4000, 1), tasks: list(id, 60) }),
-  askReview: object(only),
+  comment: object({ id, job: id, text: text(2000, 1), private: yes }),
+  removeComment: object(only),
+  editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),
+  removeFile: object(only),
 }
+/** What a phone says about a file before sending it. src/domain/files.ts decides the rest. */
+export const readFile = object({ id, job: orNull(id), folder, name: fileName, type: text(200), size: number(0, Number.MAX_SAFE_INTEGER), private: yes })
 
 export function readAction(v: unknown): Action {
   const { do: name, ...rest } = (typeof v === 'object' && v ? v : {}) as { do?: unknown }

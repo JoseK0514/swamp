@@ -1,81 +1,147 @@
-import { addDays } from './time.ts'
-import type { Day, Estimate, Invoice, Order, State } from './types.ts'
+import { addDays, dayOf } from './time.ts'
+import type { Day, Estimate, Event, File, Folder, Invoice, Note, Order, State, Task, Zone } from './types.ts'
 
 // Made-up people, places, jobs and amounts for the example preview. Nothing here comes from a real business.
+
+const HERE: Zone = 'America/Chicago', THERE: Zone = 'America/Phoenix'
+/** The two companies of the example, each one on its own day. */
+export const examples = (at: number): Record<'main' | 'other', State> => ({ main: seed(dayOf(at, HERE)), other: seedOther(dayOf(at, THERE)) })
 
 export function seed(today: Day): State {
   const d = (n: number) => addDays(today, n)
   const year = d(-60).slice(0, 4)
   const order = (id: string, number: string, place: string, title: string, issued: number, crew: string[], more: Partial<Order> = {}): Order =>
-    ({ id, number, place, title, about: '', issued: d(issued), days: 30, crew, quote: false, started: null, stage: 'open', closed: null, limit: null, note: '', ...more })
-  const task = (job: string, position: number, what: string, done?: number, doneBy = 'marta') => ({ id: `${job}-t${position}`, job, position, what, done: done === undefined ? null : d(done), doneBy: done === undefined ? null : doneBy })
+    ({ id, number, place, title, about: '', issued: d(issued), days: 30, crew, quote: false, started: null, begun: null, stage: 'open', closed: null, hold: '', urgent: false, limit: null, note: '', ...more })
+  const task = (job: string, position: number, what: string, done?: number, doneBy = 'marta'): Task => ({ id: `${job}-t${position}`, job, position, what, done: done === undefined ? null : d(done), doneBy: done === undefined ? null : doneBy, who: null, due: null })
+  const next = (job: string, position: number, what: string, who: string | null, due: number): Task => ({ ...task(job, position, what), who, due: d(due) })
+  /** Central time in winter. In summer it reads one hour later, still on the same day. */
+  const at = (day: number, time: string) => new Date(`${d(day)}T${time}:00-06:00`).toISOString()
+  let n = 0
+  const comment = (job: string, by: string, day: number, time: string, text: string, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'comment', text, data: null, private: secret })
+  const event = (job: string, by: string, day: number, time: string, data: Event, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'event', text: '', data, private: secret })
+  const file = (id: string, job: string | null, folder: Folder, name: string, type: string, size: number, by: string, day: number, secret = false): File => ({ id, job, folder, name, type, size, by, at: at(day, '15:20'), private: secret, ready: true })
   const invoice = (id: string, job: string, n: number | null, what: string, amount: number, sent: number | null, more: Partial<Invoice> = {}): Invoice =>
-    ({ id, job, number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 11.5, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, ...more })
+    ({ id, job, number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 7, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, ...more })
   const estimate = (id: string, job: string, n: number, what: string, amount: number, sent: number, answer: Estimate['answer'], answered: number | null, who = ''): Estimate =>
-    ({ id, job, number: `E${year}-${String(n).padStart(3, '0')}`, what, amount, taxRate: 11.5, sent: d(sent), answer, answered: answered === null ? null : d(answered), who })
+    ({ id, job, number: `E${year}-${String(n).padStart(3, '0')}`, what, amount, taxRate: 7, sent: d(sent), answer, answered: answered === null ? null : d(answered), who })
   return {
-    settings: [{ id: 'main', company: 'Taller Ejemplo', contact: 'Calle Ejemplo 1, Arecibo\n787-555-0100', taxRate: 11.5, payDays: 30 }],
+    settings: [{ id: 'main', company: 'Example Repair Co.', contact: '1 Example St, Kansas City, MO 64105\n816-555-0100', zone: HERE, state: 'MO', taxName: 'Sales tax', taxRate: 7, payDays: 30 }],
     people: [
       { id: 'elena', name: 'Elena Rosado', email: 'elena@example.com', role: 'owner', active: true },
-      { id: 'marta', name: 'Marta Cruz', email: 'marta@example.com', role: 'crew', active: true },
+      { id: 'marta', name: 'Marta Kowalski', email: 'marta@example.com', role: 'crew', active: true },
       { id: 'ivan', name: 'Iván Soto', email: 'ivan@example.com', role: 'crew', active: true },
-      { id: 'noel', name: 'Noel Vega', email: null, role: 'crew', active: true },
+      { id: 'noel', name: 'Noel Bennett', email: null, role: 'crew', active: true },
     ],
     places: [
-      { id: 'faro', name: 'Panadería El Faro', town: 'Arecibo', address: 'Calle Ejemplo 14', contact: 'Rosa, gerente', phone: '787-555-0114', active: true },
-      { id: 'norte', name: 'Farmacia Norte', town: 'Manatí', address: 'Ave. Muestra 220', contact: 'Luis', phone: '787-555-0126', active: true },
-      { id: 'brisa', name: 'Café La Brisa', town: 'Dorado', address: 'Calle Prueba 8', contact: 'Ana, turno de mañana', phone: '787-555-0139', active: true },
-      { id: 'colmena', name: 'Oficinas Colmena', town: 'Bayamón', address: 'Edificio Modelo, piso 3', contact: 'Recepción', phone: '787-555-0141', active: true },
+      { id: 'faro', name: 'Sample Bakery', town: 'Kansas City', state: 'MO', zip: '64108', address: '14 Example St', contact: 'Rose, manager', phone: '816-555-0114', active: true },
+      { id: 'norte', name: 'Example Pharmacy', town: 'Overland Park', state: 'KS', zip: '66210', address: '220 Sample Ave', contact: 'Luis', phone: '913-555-0126', active: true },
+      { id: 'brisa', name: 'Test Kitchen Café', town: 'Independence', state: 'MO', zip: '64050', address: '8 Test Rd', contact: 'Anna, morning shift', phone: '816-555-0139', active: true },
+      { id: 'colmena', name: 'Model Office Park', town: 'Olathe', state: 'KS', zip: '66061', address: '300 Model Pkwy, Floor 3', contact: 'Front desk', phone: '913-555-0141', active: true },
     ],
     orders: [
-      order('o1', 'A-1042', 'faro', 'Cambiar losas rotas en la cocina', -37, ['marta', 'ivan'], { about: 'Seis losas junto al horno y la lechada de la entrada. Trabajar después de las 6 p. m.', limit: 1800 }),
-      order('o2', 'A-1047', 'norte', 'Reparar puerta de cristal del frente', -16, ['ivan'], { about: 'La puerta roza el piso y no cierra sola.', limit: 650 }),
-      order('o3', 'A-1051', 'brisa', 'Pintar fachada y letrero', -9, ['marta', 'noel'], { about: 'Color exterior aprobado por el cliente. Llevar escalera de 12 pies.', quote: true, started: d(-5), limit: 3200, note: 'El cliente preguntó por un segundo letrero.' }),
-      order('o4', 'A-1053', 'colmena', 'Instalar lámparas del pasillo', -4, ['ivan'], { days: 15, about: 'Ocho lámparas. El material ya está en la oficina.' }),
-      order('o5', 'A-1054', 'faro', 'Destapar drenaje del fregadero', -1, [], { days: 7 }),
-      order('o11', 'A-1055', 'colmena', 'Dividir la sala de reuniones', -8, ['marta'], { days: 20, quote: true, about: 'Pared en yeso con una puerta. El cliente tiene que aprobarlo primero.' }),
-      order('o12', 'A-1056', 'brisa', 'Reparar techo de la terraza', -2, [], { quote: true }),
-      order('o6', 'A-1038', 'norte', 'Reemplazar plafones con humedad', -28, ['marta'], { stage: 'review', limit: 900 }),
-      order('o7', 'A-1031', 'colmena', 'Cerraduras de dos oficinas', -41, ['ivan'], { stage: 'done', closed: d(-12), limit: 480 }),
-      order('o8', 'A-1026', 'brisa', 'Sellar ventanas del comedor', -58, ['marta'], { stage: 'done', closed: d(-40), limit: 1100 }),
-      order('o9', 'A-1029', 'faro', 'Arreglar rampa de entrada', -52, ['noel', 'ivan'], { stage: 'done', closed: d(-25), limit: 2400 }),
-      order('o10', 'A-1019', 'norte', 'Cambiar grifo del baño', -75, ['ivan'], { stage: 'done', closed: d(-59), limit: 300 }),
+      order('o1', 'A-1042', 'faro', 'Replace broken kitchen tiles', -37, ['marta', 'ivan'], { about: 'Six tiles next to the oven, and the grout at the entrance. Work after 6 p.m.', begun: d(-20), urgent: true, limit: 1800 }),
+      order('o2', 'A-1047', 'norte', 'Repair front glass door', -16, ['ivan'], { about: 'The door drags on the floor and doesn’t close by itself.', begun: d(-3), hold: 'Waiting for the door closer. The supplier delivers it on Thursday.', limit: 650 }),
+      order('o3', 'A-1051', 'brisa', 'Paint front wall and sign', -9, ['marta', 'noel'], { about: 'The customer approved the outside color. Bring the 12 ft ladder.', quote: true, started: d(-5), limit: 3200, note: 'The customer asked about a second sign.' }),
+      order('o4', 'A-1053', 'colmena', 'Install hallway lights', -4, ['ivan'], { days: 15, about: 'Eight lights. The material is already at the office.' }),
+      order('o5', 'A-1054', 'faro', 'Clear kitchen sink drain', -1, [], { days: 7, urgent: true }),
+      order('o11', 'A-1055', 'colmena', 'Divide the meeting room', -8, ['marta'], { days: 20, quote: true, about: 'Drywall partition with a door. The customer wants to see the price first.' }),
+      order('o12', 'A-1056', 'brisa', 'Repair patio roof', -2, [], { quote: true }),
+      order('o6', 'A-1038', 'norte', 'Replace water-stained ceiling tiles', -28, ['marta'], { begun: d(-8), stage: 'review', limit: 900 }),
+      order('o7', 'A-1031', 'colmena', 'New locks for two offices', -41, ['ivan'], { stage: 'done', begun: d(-12), closed: d(-12), limit: 480 }),
+      order('o8', 'A-1026', 'brisa', 'Seal dining room windows', -58, ['marta'], { stage: 'done', begun: d(-40), closed: d(-40), limit: 1100 }),
+      order('o9', 'A-1029', 'faro', 'Fix entrance ramp', -52, ['noel', 'ivan'], { stage: 'done', begun: d(-27), closed: d(-25), limit: 2400 }),
+      order('o10', 'A-1019', 'norte', 'Replace bathroom faucet', -75, ['ivan'], { stage: 'done', begun: d(-59), closed: d(-59), limit: 300 }),
     ],
     tasks: [
-      task('o1', 0, 'Quitar las seis losas rotas', -20), task('o1', 1, 'Nivelar el piso', -20, 'ivan'), task('o1', 2, 'Instalar losas nuevas', -6), task('o1', 3, 'Lechada de la entrada'),
-      task('o2', 0, 'Ajustar bisagras', -3, 'ivan'), task('o2', 1, 'Cambiar el brazo de cierre'),
-      task('o3', 0, 'Lavar y raspar la fachada'), task('o3', 1, 'Dos manos de pintura'), task('o3', 2, 'Pintar el marco del letrero'),
-      task('o4', 0, 'Desmontar lámparas viejas'), task('o4', 1, 'Instalar ocho lámparas'), task('o4', 2, 'Probar interruptores'),
-      task('o11', 0, 'Levantar la pared'), task('o11', 1, 'Instalar la puerta'), task('o11', 2, 'Pintar'),
-      task('o6', 0, 'Quitar plafones dañados', -8), task('o6', 1, 'Instalar plafones nuevos', -2),
-      task('o7', 0, 'Cambiar dos cerraduras', -12, 'ivan'), task('o7', 1, 'Entregar llaves', -12, 'ivan'),
-      task('o8', 0, 'Sellar cuatro ventanas', -40), task('o9', 0, 'Romper y vaciar cemento', -27, 'noel'), task('o9', 1, 'Pintar líneas', -25, 'ivan'), task('o10', 0, 'Cambiar grifo', -59, 'ivan'),
+      task('o1', 0, 'Remove the six broken tiles', -20), task('o1', 1, 'Level the floor', -20, 'ivan'), task('o1', 2, 'Install new tiles', -6), next('o1', 3, 'Grout at the entrance', 'marta', 0),
+      task('o2', 0, 'Adjust hinges', -3, 'ivan'), next('o2', 1, 'Replace the door closer', 'ivan', 4),
+      next('o3', 0, 'Wash and scrape the front wall', 'marta', 2), next('o3', 1, 'Two coats of paint', 'noel', 5), task('o3', 2, 'Paint the sign frame'),
+      next('o4', 0, 'Take down old lights', 'ivan', 0), task('o4', 1, 'Install eight lights'), task('o4', 2, 'Test the switches'),
+      task('o11', 0, 'Build the wall'), task('o11', 1, 'Hang the door'), task('o11', 2, 'Paint'),
+      task('o6', 0, 'Remove damaged ceiling tiles', -8), task('o6', 1, 'Install new ceiling tiles', -2),
+      task('o7', 0, 'Replace two locks', -12, 'ivan'), task('o7', 1, 'Hand over the keys', -12, 'ivan'),
+      task('o8', 0, 'Seal four windows', -40), task('o9', 0, 'Break up and pour concrete', -27, 'noel'), task('o9', 1, 'Paint the lines', -25, 'ivan'), task('o10', 0, 'Replace the faucet', -59, 'ivan'),
     ],
     visits: [
-      { id: 'v1', job: 'o1', day: d(-20), time: '18:30', people: ['marta', 'ivan'], plan: '', report: 'Se quitaron las losas rotas y se niveló el piso. Falta comprar la losa.', by: 'marta' },
-      { id: 'v2', job: 'o1', day: d(-6), time: '18:30', people: ['marta'], plan: '', report: 'Losas instaladas. Hay que dejar secar antes de la lechada.', by: 'marta' },
-      { id: 'v3', job: 'o1', day: d(0), time: '18:30', people: ['marta', 'ivan'], plan: 'Terminar la lechada de la entrada', report: null, by: null },
-      { id: 'v4', job: 'o2', day: d(-3), time: '09:00', people: ['ivan'], plan: '', report: 'Bisagras ajustadas. El brazo de cierre está dañado y hay que pedirlo.', by: 'ivan' },
-      { id: 'v5', job: 'o3', day: d(2), time: '07:00', people: ['marta', 'noel'], plan: 'Lavar y raspar. Pintar si no llueve.', report: null, by: null },
-      { id: 'v9', job: 'o11', day: d(-7), time: '15:00', people: ['marta'], plan: '', report: 'Se midió la sala: 14 pies de pared. La puerta va a la izquierda.', by: 'marta' },
-      { id: 'v6', job: 'o4', day: d(0), time: '10:00', people: ['ivan'], plan: 'Desmontar e instalar las primeras cuatro', report: null, by: null },
-      { id: 'v7', job: 'o6', day: d(-2), time: '08:00', people: ['marta'], plan: '', report: 'Plafones nuevos puestos. El área quedó limpia.', by: 'marta' },
-      { id: 'v8', job: 'o7', day: d(-12), time: '13:00', people: ['ivan'], plan: '', report: 'Dos cerraduras cambiadas. Llaves entregadas en recepción.', by: 'ivan' },
+      { id: 'v1', job: 'o1', day: d(-20), time: '18:30', people: ['marta', 'ivan'], plan: '', report: 'Took out the broken tiles and leveled the floor. We still need to buy the tile.', by: 'marta' },
+      { id: 'v2', job: 'o1', day: d(-6), time: '18:30', people: ['marta'], plan: '', report: 'Tiles are in. They need to dry before the grout.', by: 'marta' },
+      { id: 'v3', job: 'o1', day: d(0), time: '18:30', people: ['marta', 'ivan'], plan: 'Finish the grout at the entrance', report: null, by: null },
+      { id: 'v4', job: 'o2', day: d(-3), time: '09:00', people: ['ivan'], plan: '', report: 'Hinges adjusted. The door closer is broken and has to be ordered.', by: 'ivan' },
+      { id: 'v5', job: 'o3', day: d(2), time: '07:00', people: ['marta', 'noel'], plan: 'Wash and scrape. Paint if it doesn’t rain.', report: null, by: null },
+      { id: 'v9', job: 'o11', day: d(-7), time: '15:00', people: ['marta'], plan: '', report: 'Measured the room: 14 ft of wall. The door goes on the left.', by: 'marta' },
+      { id: 'v6', job: 'o4', day: d(0), time: '10:00', people: ['ivan'], plan: 'Take down the old ones and install the first four', report: null, by: null },
+      { id: 'v7', job: 'o6', day: d(-2), time: '08:00', people: ['marta'], plan: '', report: 'New ceiling tiles are up. The area is clean.', by: 'marta' },
+      { id: 'v8', job: 'o7', day: d(-12), time: '13:00', people: ['ivan'], plan: '', report: 'Two locks replaced. Keys left at the front desk.', by: 'ivan' },
     ],
     photos: [],
     estimates: [
-      estimate('e1', 'o3', 1, 'Pintura de fachada, 280 pies cuadrados', 3150, -8, 'approved', -5, 'Ana, por teléfono'),
-      estimate('e2', 'o11', 2, 'Pared en yeso de 14 pies con puerta y pintura', 2480, -6, null, null),
+      estimate('e1', 'o3', 1, 'Front wall painting, 280 sq ft', 3150, -8, 'approved', -5, 'Anna, by phone'),
+      estimate('e2', 'o11', 2, '14 ft drywall partition with door and paint', 2480, -6, null, null),
     ],
     invoices: [
-      invoice('i1', 'o10', 11, 'Cambio de grifo', 285, -57),
-      invoice('i2', 'o8', 12, 'Sellado de cuatro ventanas', 1150, -38),
-      invoice('i3', 'o9', 13, 'Reparación de rampa', 2360, -22),
-      invoice('i4', 'o6', null, 'Reemplazo de plafones', 840, null),
+      invoice('i1', 'o10', 11, 'Faucet replacement', 285, -57),
+      invoice('i2', 'o8', 12, 'Sealing of four windows', 1150, -38),
+      invoice('i3', 'o9', 13, 'Ramp repair', 2360, -22),
+      invoice('i4', 'o6', null, 'Ceiling tile replacement', 840, null),
     ],
     payments: [
-      { id: 'p1', invoice: 'i1', day: d(-30), amount: 317.78, how: 'Cheque 1180' },
-      { id: 'p2', invoice: 'i3', day: d(-5), amount: 1200, how: 'Transferencia' },
+      { id: 'p1', invoice: 'i1', day: d(-30), amount: 304.95, how: 'Check 1180' },
+      { id: 'p2', invoice: 'i3', day: d(-5), amount: 1200, how: 'Bank transfer' },
     ],
+    notes: [
+      ...([['o1', -37], ['o2', -16], ['o3', -9], ['o4', -4], ['o5', -1], ['o11', -8], ['o12', -2], ['o6', -28], ['o7', -41], ['o8', -58], ['o9', -52], ['o10', -75]] as const).map(([job, day]) => event(job, 'elena', day, '09:10', { code: 'created' })),
+      event('o1', 'elena', -21, '10:02', { code: 'crew', added: ['ivan'], removed: [] }),
+      event('o1', 'marta', -20, '20:40', { code: 'visit', visit: 'v1', day: d(-20), tasks: ['Remove the six broken tiles', 'Level the floor'] }),
+      event('o1', 'marta', -20, '20:40', { code: 'moved', from: 'todo', to: 'working' }),
+      event('o1', 'marta', -19, '08:15', { code: 'hold', hold: 'We still need to buy the tile' }),
+      comment('o1', 'marta', -19, '08:20', 'The old tile is 12 x 12. Who buys the new one?'),
+      comment('o1', 'elena', -19, '11:05', 'I’ll buy it tomorrow and leave it at the bakery.'),
+      event('o1', 'elena', -8, '12:30', { code: 'hold', hold: '' }),
+      event('o1', 'marta', -6, '20:55', { code: 'visit', visit: 'v2', day: d(-6), tasks: ['Install new tiles'] }),
+      comment('o1', 'elena', -3, '09:45', 'Rose asked to finish this week. Bill the grout separately.', true),
+      comment('o1', 'ivan', -1, '16:10', 'I’ll bring the gray grout tomorrow at 6.'),
+      event('o2', 'ivan', -3, '11:30', { code: 'visit', visit: 'v4', day: d(-3), tasks: ['Adjust hinges'] }),
+      event('o2', 'ivan', -3, '11:30', { code: 'moved', from: 'todo', to: 'working' }),
+      event('o2', 'ivan', -3, '11:35', { code: 'hold', hold: 'Waiting for the door closer. The supplier delivers it on Thursday.' }),
+      comment('o2', 'ivan', -3, '11:36', 'I left the door locked with the bottom latch.'),
+      event('o3', 'elena', -8, '10:00', { code: 'estimate', number: `E${year}-001`, total: 3370.5 }, true),
+      event('o3', 'elena', -5, '14:12', { code: 'answer', number: `E${year}-001`, answer: 'approved' }, true),
+      event('o3', 'elena', -5, '14:12', { code: 'moved', from: 'quote', to: 'todo' }),
+      event('o11', 'elena', -6, '10:40', { code: 'estimate', number: `E${year}-002`, total: 2653.6 }, true),
+      event('o6', 'marta', -2, '12:05', { code: 'moved', from: 'working', to: 'review' }),
+      comment('o6', 'marta', -2, '12:06', 'I left two spare ceiling tiles in the pharmacy’s storage room.'),
+    ],
+    files: [
+      file('f1', 'o1', 'plans', 'Kitchen measurements.pdf', 'application/pdf', 184_320, 'marta', -20),
+      file('f2', 'o1', 'receipts', 'Tile receipt.pdf', 'application/pdf', 96_200, 'elena', -8, true),
+      file('f3', 'o3', 'contracts', 'Approved estimate.pdf', 'application/pdf', 142_800, 'elena', -5, true),
+      file('f4', 'o3', 'other', 'Front wall colors.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 58_300, 'elena', -5),
+      file('f5', 'o11', 'plans', 'Meeting room plan.dwg', 'image/vnd.dwg', 1_310_720, 'marta', -7),
+      file('f6', 'o11', 'permits', 'Building permit.pdf', 'application/pdf', 210_400, 'elena', -7),
+      file('f7', null, 'permits', 'Business license.pdf', 'application/pdf', 320_500, 'elena', -40, true),
+      file('f8', null, 'other', 'Blank visit sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 21_900, 'elena', -40, true),
+    ],
+  }
+}
+
+/** A second made-up company of the same owner. It repeats ids, a number and an email on purpose: nothing of one reaches the other. */
+export function seedOther(today: Day): State {
+  const s = seed(today)
+  const [o1, o2] = s.orders
+  return {
+    ...s,
+    settings: [{ id: 'main', company: 'Sample Painting Co.', contact: '2 Sample Ave, Mesa, AZ 85201\n480-555-0190', zone: THERE, state: 'AZ', taxName: 'Sales tax', taxRate: 6, payDays: 15 }],
+    people: [
+      { id: 'elena', name: 'Elena Rosado', email: 'elena@example.com', role: 'owner', active: true },
+      { id: 'marta', name: 'Pablo Ríos', email: 'pablo@example.com', role: 'crew', active: true },
+    ],
+    places: [{ id: 'faro', name: 'Example School', town: 'Mesa', state: 'AZ', zip: '85201', address: '30 Sample Ave', contact: 'Office', phone: '480-555-0177', active: true }],
+    orders: [
+      { ...o1, place: 'faro', title: 'Paint the library', about: 'Two walls and the ceiling.', crew: ['marta'], begun: null, urgent: false },
+      { ...o2, place: 'faro', title: 'Paint the gates', about: '', crew: [], begun: null, hold: '' },
+    ],
+    tasks: [{ id: 'o1-t0', job: 'o1', position: 0, what: 'Cover the bookcases', done: null, doneBy: null, who: 'marta', due: today }],
+    visits: [], estimates: [], invoices: [], payments: [], files: [],
+    notes: [{ ...s.notes[0], id: 'n1' }],
   }
 }

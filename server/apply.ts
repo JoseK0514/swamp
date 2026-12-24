@@ -24,7 +24,7 @@ export async function applyFiles(db: pg.ClientBase, from?: string) {
     for (const file of ran) await db.query(readFileSync(`db/${file}`, 'utf8'))
     for (const file of [...noted, ...ran]) await db.query('insert into applied (file) values ($1)', [file])
     // Reads every column that the software uses, so a wrong --from fails here and changes nothing.
-    await load(db)
+    await load(db, 'main')
     await db.query('commit')
     return { noted, ran }
   } catch (error) {

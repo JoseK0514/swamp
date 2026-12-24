@@ -13,8 +13,8 @@ const sendLink = (env: Env) => async (to: string, url: string) => {
   if (!mailer) return console.log(`Sign-in link for ${to}: ${url}`)
   const sent = mailer.send({
     to: [to],
-    subject: 'Swamp: tu enlace para entrar / your sign-in link',
-    text: `Abre este enlace para entrar a Swamp. Dura ${LINK_MINUTES} minutos y sirve una sola vez.\nOpen this link to sign in to Swamp. It lasts ${LINK_MINUTES} minutes and works once.\n\n${url}\n\nSi no lo pediste, ignora este correo.\nIf you didn’t ask for it, ignore this email.`,
+    subject: 'Swamp: your sign-in link / tu enlace para entrar',
+    text: `Open this link to sign in to Swamp. It lasts ${LINK_MINUTES} minutes and works once.\nAbre este enlace para entrar a Swamp. Dura ${LINK_MINUTES} minutos y sirve una sola vez.\n\n${url}\n\nIf you didn’t ask for it, ignore this email.\nSi no lo pediste, ignora este correo.`,
   })
   // Nobody waits for it. A failure or a delay in the answer would tell a stranger who works here.
   waitUntil(sent.catch((error) => console.error('swamp: a sign-in email was not sent:', why(error))))

@@ -20,7 +20,8 @@ const MAX_LINKS = 5
 
 export function createAuth({ pool, site, secret, sendLink }: AuthOptions) {
   const clean = (email: unknown) => (typeof email === 'string' ? email.trim().toLowerCase() : '')
-  const mayEnter = async (email: unknown) => (await pool.query('select 1 from people where email = $1 and active', [clean(email)])).rowCount === 1
+  // One email can work in several companies, and signs in once for all of them.
+  const mayEnter = async (email: unknown) => (await pool.query('select company from people where email = $1 and active limit 1', [clean(email)])).rowCount === 1
 
   const auth = betterAuth({
     baseURL: site,

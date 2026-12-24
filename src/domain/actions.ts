@@ -1,21 +1,24 @@
-import { balanceOf, nextNumber } from './money.ts'
+import { privateByDefault, typeOf } from './files.ts'
+import { balanceOf, nextNumber, totalOf } from './money.ts'
+import { forOwner, note } from './notes.ts'
 import { addDays } from './time.ts'
-import type { Day, Estimate, Invoice, Order, Payment, Person, Place, Problem, State, Visit } from './types.ts'
-import { phaseOf, waiting } from './work.ts'
+import { DEFAULTS, type Day, type Estimate, type File, type Invoice, type Note, type Now, type Order, type Payment, type Person, type Phase, type Place, type Problem, type Result, type Settings, type State, type Task, type Visit } from './types.ts'
+import { isOpen, phaseOf, waiting } from './work.ts'
 
 // Every change, by name. The server and the example preview run the same code.
 // New things arrive with their id, so sending one twice after a lost answer saves it once.
+// A change to a job also writes its own line in the history, only when something really changed.
 
-export type OrderFields = Pick<Order, 'number' | 'place' | 'title' | 'about' | 'issued' | 'days' | 'crew' | 'limit' | 'note'>
+export type OrderFields = Pick<Order, 'number' | 'place' | 'title' | 'about' | 'issued' | 'days' | 'crew' | 'urgent' | 'limit' | 'note'>
 export type Action =
   | { do: 'addOrder'; id: string; order: OrderFields & { quote: boolean }; tasks: { id: string; what: string }[] }
   | { do: 'editOrder'; id: string; set: Partial<OrderFields> }
   | { do: 'startOrder'; id: string; day: Day }
+  /** Puts a job back to wait for an estimate. `setHold` is the one that says why the work is stopped. */
   | { do: 'holdOrder'; id: string }
-  | { do: 'closeOrder'; id: string; day: Day }
-  | { do: 'reopenOrder'; id: string }
   | { do: 'cancelOrder'; id: string }
   | { do: 'addTask'; id: string; job: string; what: string }
+  | { do: 'editTask'; id: string; set: Partial<Pick<Task, 'what' | 'who' | 'due'>> }
   | { do: 'removeTask'; id: string }
   | { do: 'planVisit'; id: string; visit: Pick<Visit, 'job' | 'day' | 'time' | 'people' | 'plan'> }
   | { do: 'removeVisit'; id: string }
@@ -32,15 +35,21 @@ export type Action =
   | { do: 'removePayment'; id: string }
   | { do: 'savePerson'; id: string; person: Omit<Person, 'id'> }
   | { do: 'savePlace'; id: string; place: Omit<Place, 'id'> }
-  | { do: 'saveSettings'; company: string; contact: string; taxRate: number | null; payDays: number }
-  // The crew may send these three, for the jobs they are on.
+  | ({ do: 'saveSettings' } & Omit<Settings, 'id'>)
+  | { do: 'editFile'; id: string; set: Partial<Pick<File, 'name' | 'folder' | 'private'>> }
+  // The crew may send these too, for the jobs they are on.
+  | { do: 'moveOrder'; id: string; to: Goal; day: Day }
+  | { do: 'setHold'; id: string; hold: string }
   | { do: 'setTask'; id: string; done: boolean }
   | { do: 'reportVisit'; id: string; job: string; day: Day; people: string[]; report: string; tasks: string[] }
-  | { do: 'askReview'; id: string }
+  | { do: 'comment'; id: string; job: string; text: string; private: boolean }
+  | { do: 'removeComment'; id: string }
+  | { do: 'removeFile'; id: string }
+/** Where a card can be moved. Only an approval, or the owner, takes a job out of `quote`. */
+export type Goal = Exclude<Phase, 'quote' | 'cancelled'>
 
-export const CREW_ACTIONS: Action['do'][] = ['setTask', 'reportVisit', 'askReview']
+export const CREW_ACTIONS: Action['do'][] = ['moveOrder', 'setHold', 'setTask', 'reportVisit', 'comment', 'removeComment', 'removeFile']
 
-export type Result = { ok: true; state: State } | { ok: false; problem: Problem }
 const no = (problem: Problem): Result => ({ ok: false, problem })
 
 type Row = { id: string }
@@ -49,15 +58,27 @@ const drop = <T extends Row>(rows: T[], id: string) => rows.filter((r) => r.id !
 const find = <T extends Row>(rows: T[], id: string) => rows.find((r) => r.id === id)
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-export function act(s: State, me: Person, a: Action, today: Day): Result {
+export function act(s: State, me: Person, a: Action, now: Now): Result {
+  const { today } = now
   if (me.role !== 'owner' && !CREW_ACTIONS.includes(a.do)) return no('notAllowed')
   const yes = (change: Partial<State>): Result => ({ ok: true, state: { ...s, ...change } })
   const mine = (o: Order) => me.role === 'owner' || (o.crew.includes(me.id) && o.stage !== 'cancelled')
   const known = (ids: string[]) => ids.every((id) => find(s.people, id))
   const taken = (number: string, id: string) => s.orders.some((o) => o.id !== id && same(o.number, number))
-  const stage = (id: string, set: Partial<Order>) => {
-    const o = find(s.orders, id)
-    return o ? yes({ orders: put(s.orders, { ...o, ...set }) }) : no('gone')
+  /** Saves the change and writes in the history where the card went, if it went anywhere. */
+  const moved = (o: Order, change: Partial<State>): Result => {
+    const state = { ...s, ...change }
+    const from = phaseOf(o), to = phaseOf(find(state.orders, o.id)!)
+    return { ok: true, state: from === to ? state : note(state, me, now, o.id, { code: 'moved', from, to }) }
+  }
+  const move = (o: Order, set: Partial<Order>) => moved(o, { orders: put(s.orders, { ...o, ...set }) })
+
+  /** The first sign of work moves the card out of `todo` by itself. */
+  const begin = (state: State, o: Order, day: Day): Result => {
+    if (o.begun) return { ok: true, state }
+    const next = { ...o, begun: day }
+    const begun = { ...state, orders: put(state.orders, next) }
+    return { ok: true, state: phaseOf(o) === 'todo' ? note(begun, me, now, o.id, { code: 'moved', from: 'todo', to: phaseOf(next) }) : begun }
   }
 
   switch (a.do) {
@@ -65,48 +86,83 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (find(s.orders, a.id)) return yes({})
       if (!find(s.places, a.order.place) || !known(a.order.crew)) return no('missing')
       if (taken(a.order.number, a.id)) return no('sameNumber')
-      const tasks = a.tasks.map((t, position) => ({ ...t, job: a.id, position, done: null, doneBy: null }))
-      return yes({ orders: [...s.orders, { ...a.order, id: a.id, started: null, stage: 'open', closed: null }], tasks: [...s.tasks, ...tasks] })
+      const tasks = a.tasks.map((t, position) => ({ ...t, job: a.id, position, done: null, doneBy: null, who: null, due: null }))
+      const order: Order = { ...a.order, id: a.id, started: null, begun: null, stage: 'open', closed: null, hold: '' }
+      return { ok: true, state: note({ ...s, orders: [...s.orders, order], tasks: [...s.tasks, ...tasks] }, me, now, a.id, { code: 'created' }) }
     }
     case 'editOrder': {
+      const o = find(s.orders, a.id)
+      if (!o) return no('gone')
       if (a.set.place !== undefined && !find(s.places, a.set.place)) return no('missing')
       if (a.set.crew && !known(a.set.crew)) return no('missing')
       if (a.set.number !== undefined && taken(a.set.number, a.id)) return no('sameNumber')
-      return stage(a.id, a.set)
+      const crew = a.set.crew ?? o.crew
+      const added = crew.filter((id) => !o.crew.includes(id)), removed = o.crew.filter((id) => !crew.includes(id))
+      const state = { ...s, orders: put(s.orders, { ...o, ...a.set }) }
+      if (!added.length && !removed.length) return { ok: true, state }
+      // Somebody who left the job no longer has a task waiting in it.
+      state.tasks = s.tasks.map((t) => (t.job === a.id && !t.done && t.who && removed.includes(t.who) ? { ...t, who: null } : t))
+      return { ok: true, state: note(state, me, now, a.id, { code: 'crew', added, removed }) }
     }
     case 'startOrder': {
       const o = find(s.orders, a.id)
       if (!o) return no('gone')
       if (a.day > today) return no('future')
-      return waiting(o) ? stage(a.id, { started: a.day }) : yes({})
+      return waiting(o) ? move(o, { started: a.day }) : yes({})
     }
     case 'holdOrder': {
       const o = find(s.orders, a.id)
       if (!o) return no('gone')
       if (waiting(o)) return yes({})
       // Only before anybody works on it, and not against an approval already given.
-      if (phaseOf(s, o) !== 'todo' || s.estimates.some((e) => e.job === a.id && e.answer === 'approved')) return no('locked')
-      return stage(a.id, { quote: true, started: null })
+      if (phaseOf(o) !== 'todo' || s.estimates.some((e) => e.job === a.id && e.answer === 'approved')) return no('locked')
+      return move(o, { quote: true, started: null })
     }
-    case 'closeOrder': {
+    case 'moveOrder': {
       const o = find(s.orders, a.id)
-      if (o && waiting(o)) return no('waiting')
-      return a.day > today ? no('future') : stage(a.id, { stage: 'done', closed: a.day })
+      if (!o || !mine(o)) return no('gone')
+      const from = phaseOf(o)
+      if (from === a.to) return yes({})
+      if (me.role !== 'owner' && a.to === 'done') return no('notAllowed')
+      if (me.role !== 'owner' && from === 'done') return no('locked')
+      if (a.day > today) return no('future')
+      const back = from === 'cancelled'
+      // A cancelled job without its approval goes back to wait for it.
+      if (waiting({ ...o, stage: 'open' }) && !(back && a.to === 'todo')) return no('waiting')
+      if (back && a.to !== 'todo' && a.to !== 'working') return no('locked')
+      const begun = a.to === 'todo' ? null : o.begun ?? a.day
+      if (a.to === 'done') return move(o, { stage: 'done', begun, closed: a.day, hold: '' })
+      return move(o, { stage: a.to === 'review' ? 'review' : 'open', begun, closed: null })
     }
-    case 'reopenOrder': return stage(a.id, { stage: 'open', closed: null })
-    case 'cancelOrder':
+    case 'setHold': {
+      const o = find(s.orders, a.id)
+      if (!o || !mine(o)) return no('gone')
+      if (a.hold === o.hold) return yes({})
+      if (!isOpen(o)) return no('locked')
+      return { ok: true, state: note({ ...s, orders: put(s.orders, { ...o, hold: a.hold }) }, me, now, a.id, { code: 'hold', hold: a.hold }) }
+    }
+    case 'cancelOrder': {
+      const o = find(s.orders, a.id)
+      if (!o) return no('gone')
+      if (o.stage === 'cancelled') return yes({})
       // Money already asked for has to be settled or voided first.
       if (s.invoices.some((i) => i.job === a.id && i.sent && !i.void)) return no('locked')
-      if (!find(s.orders, a.id)) return no('gone')
-      return yes({
-        orders: s.orders.map((o) => (o.id === a.id ? { ...o, stage: 'cancelled', closed: today } : o)),
+      return moved(o, {
+        orders: put(s.orders, { ...o, stage: 'cancelled', closed: today }),
         estimates: s.estimates.map((e) => (e.job === a.id && e.sent && !e.answer ? { ...e, answer: 'withdrawn', answered: today } : e)),
       })
+    }
     case 'addTask': {
       if (!find(s.orders, a.job)) return no('gone')
       if (find(s.tasks, a.id)) return yes({})
       const last = Math.max(-1, ...s.tasks.filter((t) => t.job === a.job).map((t) => t.position))
-      return yes({ tasks: [...s.tasks, { id: a.id, job: a.job, position: last + 1, what: a.what, done: null, doneBy: null }] })
+      return yes({ tasks: [...s.tasks, { id: a.id, job: a.job, position: last + 1, what: a.what, done: null, doneBy: null, who: null, due: null }] })
+    }
+    case 'editTask': {
+      const t = find(s.tasks, a.id)
+      if (!t) return no('gone')
+      if (a.set.who && a.set.who !== t.who && !find(s.orders, t.job)!.crew.includes(a.set.who)) return no('missing')
+      return yes({ tasks: put(s.tasks, { ...t, ...a.set }) })
     }
     case 'removeTask': return yes({ tasks: drop(s.tasks, a.id) })
     case 'planVisit': {
@@ -125,7 +181,8 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (me.role !== 'owner' && o.stage === 'done') return no('locked')
       if (waiting(o)) return no('waiting')
       if (a.done === !!t.done) return yes({})
-      return yes({ tasks: put(s.tasks, { ...t, done: a.done ? today : null, doneBy: a.done ? me.id : null }) })
+      const state = note({ ...s, tasks: put(s.tasks, { ...t, done: a.done ? today : null, doneBy: a.done ? me.id : null }) }, me, now, o.id, { code: 'task', what: t.what, done: a.done })
+      return a.done ? begin(state, o, today) : { ok: true, state }
     }
     case 'reportVisit': {
       const o = find(s.orders, a.job)
@@ -143,16 +200,54 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (!a.people.length || !a.people.every((id) => may.includes(id))) return no('missing')
       const visit: Visit = { id: a.id, job: a.job, day: a.day, time: old?.time ?? null, plan: old?.plan ?? '', people: a.people, report: a.report, by: old?.by ?? me.id }
       const doneBy = a.people.includes(me.id) ? me.id : a.people[0]
+      const finished = s.tasks.filter((t) => t.job === a.job && a.tasks.includes(t.id) && !t.done)
+      let state: State = { ...s, visits: put(s.visits, visit), tasks: s.tasks.map((t) => (finished.includes(t) ? { ...t, done: a.day, doneBy } : t)) }
+      const first = !old || old.report === null
+      // Correcting the words of a report is not news.
+      if (first) state = note(state, me, now, a.job, { code: 'visit', visit: a.id, day: a.day, tasks: finished.map((t) => t.what) })
+      else for (const t of finished) state = note(state, me, now, a.job, { code: 'task', what: t.what, done: true })
+      // A visit before the approval was only to look, even on the same day and even if somebody corrects its words later.
+      return !waiting(o) && (finished.length || (first && a.day >= (o.started ?? ''))) ? begin(state, o, a.day) : { ok: true, state }
+    }
+    case 'comment': {
+      const o = find(s.orders, a.job)
+      if (!o || !mine(o)) return no('gone')
+      if (me.role !== 'owner' && a.private) return no('notAllowed')
+      const old = find(s.notes, a.id)
+      if (old) return old.job === a.job && old.by === me.id ? yes({}) : no('gone')
+      const row: Note = { id: a.id, job: a.job, by: me.id, at: now.at, kind: 'comment', text: a.text, data: null, private: a.private }
+      return yes({ notes: [...s.notes, row] })
+    }
+    case 'removeComment': {
+      const n = find(s.notes, a.id)
+      if (!n) return yes({})
+      if (n.kind !== 'comment' || !mine(find(s.orders, n.job)!) || (me.role !== 'owner' && forOwner(n))) return no('gone')
+      return me.role === 'owner' || n.by === me.id ? yes({ notes: drop(s.notes, a.id) }) : no('notAllowed')
+    }
+    case 'editFile': {
+      const f = find(s.files, a.id)
+      if (!f) return no('gone')
+      const { name = f.name, folder = f.folder } = a.set
+      // Into a folder that is private by itself, a file goes in private, unless the owner says otherwise.
+      const hidden = a.set.private ?? (f.private || (folder !== f.folder && privateByDefault(folder)))
       return yes({
-        visits: put(s.visits, visit),
-        tasks: s.tasks.map((t) => (t.job === a.job && a.tasks.includes(t.id) && !t.done ? { ...t, done: a.day, doneBy } : t)),
+        // The type never changes, so the end of the name does not either.
+        files: put(s.files, { ...f, name: typeOf(name) === f.type ? name : name + f.name.slice(f.name.lastIndexOf('.')), folder, private: hidden }),
+        // Its line in the history says its name, so the same people see both.
+        notes: hidden === f.private ? s.notes : s.notes.map((n) => (n.data?.code === 'file' && n.data.file === f.id ? { ...n, private: hidden } : n)),
       })
     }
-    case 'askReview': {
-      const o = find(s.orders, a.id)
-      if (!o || !mine(o)) return no('gone')
-      if (waiting(o)) return no('waiting')
-      return o.stage === 'open' ? stage(a.id, { stage: 'review' }) : yes({})
+    case 'removeFile': {
+      const f = find(s.files, a.id)
+      if (!f) return yes({})
+      if (me.role !== 'owner') {
+        const o = f.job ? find(s.orders, f.job) : undefined
+        if (!o || !mine(o) || f.private) return no('gone')
+        if (f.by !== me.id) return no('notAllowed')
+        if (o.stage === 'done') return no('locked')
+      }
+      const state = { ...s, files: drop(s.files, a.id) }
+      return { ok: true, state: f.job && f.ready ? note(state, me, now, f.job, { code: 'file', file: f.id, name: f.name, folder: f.folder, removed: true }, f.private) : state }
     }
 
     case 'saveEstimate': {
@@ -170,7 +265,8 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (e.amount <= 0) return no('missing')
       if (find(s.orders, e.job)!.stage === 'cancelled') return no('locked')
       if (s.estimates.some((x) => x.job === e.job && x.sent && !x.answer)) return no('pending')
-      return yes({ estimates: put(s.estimates, { ...e, number: nextNumber(s.estimates, a.day, 'E'), sent: a.day }) })
+      const number = nextNumber(s.estimates, a.day, 'E')
+      return { ok: true, state: note({ ...s, estimates: put(s.estimates, { ...e, number, sent: a.day }) }, me, now, e.job, { code: 'estimate', number, total: totalOf(e) }) }
     }
     case 'answerEstimate': {
       const e = find(s.estimates, a.id)
@@ -179,8 +275,9 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (a.day > today) return no('future')
       if (a.day < e.sent) return no('early')
       const o = find(s.orders, e.job)!
-      return yes({
+      return moved(o, {
         estimates: put(s.estimates, { ...e, answer: a.answer, answered: a.day, who: a.who }),
+        notes: note(s, me, now, e.job, { code: 'answer', number: e.number!, answer: a.answer }).notes,
         ...(a.answer === 'approved' && waiting(o) && { orders: put(s.orders, { ...o, started: a.day }) }),
       })
     }
@@ -192,10 +289,13 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       const others = s.estimates.filter((x) => x.job === e.job && x.id !== e.id)
       if (o.stage === 'cancelled') return no('locked')
       if (others.some((x) => x.sent && !x.answer)) return no('pending')
-      const estimates = put(s.estimates, { ...e, answer: null, answered: null, who: '' })
+      const back = {
+        estimates: put(s.estimates, { ...e, answer: null, answered: null, who: '' }),
+        notes: note(s, me, now, e.job, { code: 'answer', number: e.number!, answer: null }).notes,
+      }
       // This approval is what started the job, so without it the job waits again. Too late once somebody worked.
-      if (e.answer !== 'approved' || !o.quote || o.started !== e.answered || others.some((x) => x.answer === 'approved')) return yes({ estimates })
-      return phaseOf(s, o) === 'todo' ? yes({ estimates, orders: put(s.orders, { ...o, started: null }) }) : no('locked')
+      if (e.answer !== 'approved' || !o.quote || o.started !== e.answered || others.some((x) => x.answer === 'approved')) return yes(back)
+      return phaseOf(o) === 'todo' ? moved(o, { ...back, orders: put(s.orders, { ...o, started: null }) }) : no('locked')
     }
 
     case 'saveDraft': {
@@ -213,13 +313,16 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (i.sent) return yes({})
       if (a.day > today) return no('future')
       if (i.amount <= 0) return no('missing')
-      return yes({ invoices: put(s.invoices, { ...i, number: nextNumber(s.invoices, a.day), sent: a.day, due: addDays(a.day, s.settings[0]?.payDays ?? 30) }) })
+      const number = nextNumber(s.invoices, a.day)
+      const invoices = put(s.invoices, { ...i, number, sent: a.day, due: addDays(a.day, (s.settings[0] ?? DEFAULTS).payDays) })
+      return { ok: true, state: note({ ...s, invoices }, me, now, i.job, { code: 'invoice', number, total: totalOf(i), void: false }) }
     }
     case 'voidInvoice': {
       const i = find(s.invoices, a.id)
       if (!i?.sent) return no('gone')
+      if (i.void) return yes({})
       if (s.payments.some((p) => p.invoice === a.id)) return no('locked')
-      return yes({ invoices: put(s.invoices, { ...i, void: true }) })
+      return { ok: true, state: note({ ...s, invoices: put(s.invoices, { ...i, void: true }) }, me, now, i.job, { code: 'invoice', number: i.number!, total: totalOf(i), void: true }) }
     }
     case 'addPayment': {
       if (find(s.payments, a.id)) return yes({})
@@ -227,9 +330,14 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       if (!i?.sent || i.void) return no('gone')
       if (a.payment.day > today) return no('future')
       if (a.payment.amount > balanceOf(s.payments, i)) return no('tooMuch')
-      return yes({ payments: [...s.payments, { ...a.payment, id: a.id }] })
+      return { ok: true, state: note({ ...s, payments: [...s.payments, { ...a.payment, id: a.id }] }, me, now, i.job, { code: 'payment', number: i.number!, amount: a.payment.amount, removed: false }) }
     }
-    case 'removePayment': return yes({ payments: drop(s.payments, a.id) })
+    case 'removePayment': {
+      const p = find(s.payments, a.id)
+      if (!p) return yes({})
+      const i = find(s.invoices, p.invoice)!
+      return { ok: true, state: note({ ...s, payments: drop(s.payments, a.id) }, me, now, i.job, { code: 'payment', number: i.number!, amount: p.amount, removed: true }) }
+    }
 
     case 'savePerson': {
       const email = a.person.email?.trim().toLowerCase() || null
@@ -240,6 +348,9 @@ export function act(s: State, me: Person, a: Action, today: Day): Result {
       return yes({ people })
     }
     case 'savePlace': return yes({ places: put(s.places, { ...a.place, id: a.id }) })
-    case 'saveSettings': return yes({ settings: [{ id: 'main', company: a.company, contact: a.contact, taxRate: a.taxRate, payDays: a.payDays }] })
+    case 'saveSettings': {
+      const { do: _, ...settings } = a
+      return yes({ settings: [{ ...settings, id: 'main' }] })
+    }
   }
 }

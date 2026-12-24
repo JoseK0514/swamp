@@ -1,0 +1,66 @@
+import { note } from './notes.ts'
+import type { File, Folder, Now, Person, Result, State } from './types.ts'
+
+// What may be stored as a file, and who may add and see it. The picture or paper itself is kept by server/storage.ts.
+
+/** Files by the end of their name. HTML and SVG are left out, because they can carry a program. */
+export const ALLOWED: Record<string, string> = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv',
+  txt: 'text/plain',
+  dwg: 'image/vnd.dwg',
+  dxf: 'image/vnd.dxf',
+  zip: 'application/zip',
+}
+export const MAX_FILE = 25 * 1024 ** 2
+export const MAX_COMPANY = 2 * 1024 ** 3
+
+const ending = (name: string) => name.toLowerCase().match(/[^.]\.([a-z]+)$/)?.[1] ?? ''
+/** The type comes from the name. Phones and browsers do not agree on the type of a plan or a sheet. */
+export const typeOf = (name: string): string | null => (Object.hasOwn(ALLOWED, ending(name)) ? ALLOWED[ending(name)] : null)
+export const isPicture = (type: string) => ['image/jpeg', 'image/png', 'image/webp'].includes(type)
+
+export const privateByDefault = (folder: Folder) => folder === 'contracts' || folder === 'receipts'
+
+type Where = Pick<File, 'job' | 'folder' | 'private'>
+const jobOf = (s: Pick<State, 'orders'>, person: Person, job: string | null) => s.orders.find((o) => o.id === job && o.stage !== 'cancelled' && o.crew.includes(person.id))
+
+export function mayAdd(s: State, person: Person, { job, folder, private: hidden }: Where): boolean {
+  if (person.role === 'owner') return job === null || s.orders.some((o) => o.id === job)
+  const o = jobOf(s, person, job)
+  return !!o && o.stage !== 'done' && !hidden && !privateByDefault(folder)
+}
+/** A file that is still arriving shows to nobody. */
+export function maySee(s: Pick<State, 'orders'>, person: Person, file: File): boolean {
+  return file.ready && (person.role === 'owner' || (!file.private && !!jobOf(s, person, file.job)))
+}
+
+/** The first step: the row is saved before the file arrives. Trying again with the same id begins again, perhaps in another folder. */
+export function startFile(s: State, me: Person, file: Pick<File, 'id' | 'job' | 'folder' | 'name' | 'size' | 'private'>, now: Now): Result {
+  const { id, job, folder, name, size } = file
+  const old = s.files.find((f) => f.id === id), others = s.files.filter((f) => f !== old)
+  if (old && (old.by !== me.id || old.job !== job || old.name !== name || old.size !== size)) return { ok: false, problem: 'gone' }
+  if (old?.ready) return { ok: true, state: s }
+  if (!mayAdd(s, me, file)) return { ok: false, problem: 'notAllowed' }
+  const type = typeOf(name)
+  if (!type) return { ok: false, problem: 'fileType' }
+  if (size < 1 || size > MAX_FILE) return { ok: false, problem: 'fileSize' }
+  if (others.reduce((n, f) => n + f.size, size) > MAX_COMPANY) return { ok: false, problem: 'full' }
+  return { ok: true, state: { ...s, files: [...others, { id, job, folder, name, type, size, by: me.id, at: now.at, private: file.private, ready: false }] } }
+}
+/** The last step, once the file is in its place. Only the person who sent it can finish it. */
+export function finishFile(s: State, me: Person, id: string, now: Now): Result {
+  const f = s.files.find((x) => x.id === id)
+  if (!f || f.by !== me.id) return { ok: false, problem: 'gone' }
+  if (f.ready) return { ok: true, state: s }
+  if (!mayAdd(s, me, f)) return { ok: false, problem: 'notAllowed' }
+  const state = { ...s, files: s.files.map((x) => (x.id === id ? { ...f, ready: true } : x)) }
+  return { ok: true, state: f.job ? note(state, me, now, f.job, { code: 'file', file: id, name: f.name, folder: f.folder, removed: false }, f.private) : state }
+}

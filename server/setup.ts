@@ -1,25 +1,52 @@
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
-import { dayOf } from '../src/domain/time.ts'
+import { DEFAULTS, type Company } from '../src/domain/types.ts'
+import type { Action } from '../src/domain/actions.ts'
 import { applyFiles } from './apply.ts'
-import { change } from './data.ts'
-import { BadInput, readAction } from './input.ts'
+import { addCompany, change } from './data.ts'
+import { BadInput, companyName, readAction } from './input.ts'
 
 // The commands that prepare a database: npm run db:apply and npm run db:owner. README.md explains both.
 
-const HELP = 'npm run db:apply [-- --from 003]\nnpm run db:owner -- "Name" name@example.com'
+const HELP = 'npm run db:apply [-- --from 003]\nnpm run db:owner -- "Name" name@example.com ["Company"]'
+
+const command = { id: 'command', name: '', email: null, role: 'owner', active: true } as const
+/** The same rules as in the site, but nobody has to be there yet. */
+async function run(pool: pg.Pool, company: string, action: Action) {
+  const done = await change(pool, { company, me: () => command }, action, Date.now())
+  return done!.result.ok
+}
+
+/**
+ * The id of the company with this name, or of a new one. Nobody can make one from the site.
+ * Without a name it is the only company, or the first one.
+ */
+async function companyFor(pool: pg.Pool, name?: string) {
+  const { rows } = await pool.query<Company>('select c.id, coalesce(s.name, c.name) as name from companies c left join settings s on s.company = c.id order by c.created')
+  const id = randomUUID()
+  if (name === undefined) {
+    if (rows.length > 1) throw new Error(`Say which company, after the email: ${rows.map((r) => `"${r.name}"`).join(', ')}. Another name makes a new one.`)
+    if (!rows.length) await addCompany(pool, { id: 'main', name: 'Main' })
+    return rows[0]?.id ?? 'main'
+  }
+  const same = rows.filter((r) => r.name.toLowerCase() === name.toLowerCase())
+  if (same.length > 1) throw new Error('Two companies have that name. Change one in its settings first.')
+  if (same.length) return same[0].id
+  await addCompany(pool, { id, name })
+  await run(pool, id, { do: 'saveSettings', company: name, ...DEFAULTS })
+  console.log(`New company: ${name}`)
+  return id
+}
 
 /** An owner adds the other people in the software. The first one has nobody to add them. */
-async function addOwner(pool: pg.Pool, name: string, email: string) {
+async function addOwner(pool: pg.Pool, name: string, email: string, company?: string) {
   const action = readAction({ do: 'savePerson', id: randomUUID(), person: { name, email, role: 'owner', active: true } })
-  const command = { id: 'command', name: '', email: null, role: 'owner', active: true } as const
-  const done = await change(pool, () => command, action, dayOf(Date.now()))
-  if (!done!.result.ok) throw new Error('Somebody already has that email.')
+  if (!(await run(pool, await companyFor(pool, company === undefined ? company : companyName(company)), action))) throw new Error('Somebody already has that email.')
 }
 
 async function main([command, ...rest]: string[]) {
   const apply = command === 'apply' && (!rest.length || (rest.length === 2 && rest[0] === '--from'))
-  if (!apply && !(command === 'owner' && rest.length === 2)) throw new Error(HELP)
+  if (!apply && !(command === 'owner' && (rest.length === 2 || rest.length === 3))) throw new Error(HELP)
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is missing. Put it in .env.local or before the command.')
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 15_000 })
   try {
@@ -31,7 +58,7 @@ async function main([command, ...rest]: string[]) {
         console.log(ran.length ? `Applied: ${ran.join(', ')}` : 'Nothing to apply.')
       } finally { db.release() }
     } else {
-      await addOwner(pool, rest[0], rest[1])
+      await addOwner(pool, rest[0], rest[1], rest[2])
       console.log('Owner added. They can sign in with that email.')
     }
   } finally { await pool.end() }

@@ -1,63 +1,74 @@
 import pg from 'pg'
-import { act, type Action, type Result } from '../src/domain/actions.ts'
-import type { Day, Person, State } from '../src/domain/types.ts'
+import { act, type Action } from '../src/domain/actions.ts'
+import { nowFor } from '../src/domain/time.ts'
+import type { Company, Person, Result, State } from '../src/domain/types.ts'
 
-// Loads the state, runs a rule from src/domain on it and saves the rows that changed.
+// Loads the state of one company, runs a rule from src/domain on it and saves the rows that changed.
+// Every query here names the company. server/api.check.ts fails when one does not.
 
 pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v)
 pg.types.setTypeParser(pg.types.builtins.NUMERIC, Number)
 
-/** The fields of each list, parents first. A field's column has the same name in snake_case. */
+/** The fields of each list, parents first. A field's column has the same name in snake_case. Every table also has `company`. */
 const TABLES = {
-  settings: ['id', 'company', 'contact', 'taxRate', 'payDays'],
+  settings: ['id', 'company', 'contact', 'zone', 'state', 'taxName', 'taxRate', 'payDays'],
   people: ['id', 'name', 'email', 'role', 'active'],
-  places: ['id', 'name', 'town', 'address', 'contact', 'phone', 'active'],
-  orders: ['id', 'number', 'place', 'title', 'about', 'issued', 'days', 'crew', 'quote', 'started', 'stage', 'closed', 'limit', 'note'],
-  tasks: ['id', 'job', 'position', 'what', 'done', 'doneBy'],
+  places: ['id', 'name', 'town', 'state', 'zip', 'address', 'contact', 'phone', 'active'],
+  orders: ['id', 'number', 'place', 'title', 'about', 'issued', 'days', 'crew', 'quote', 'started', 'begun', 'stage', 'closed', 'hold', 'urgent', 'limit', 'note'],
+  tasks: ['id', 'job', 'position', 'what', 'done', 'doneBy', 'who', 'due'],
   visits: ['id', 'job', 'day', 'time', 'people', 'plan', 'report', 'by'],
   photos: ['id', 'visit'],
   estimates: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'answer', 'answered', 'who'],
   invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void'],
   payments: ['id', 'invoice', 'day', 'amount', 'how'],
+  notes: ['id', 'job', 'by', 'at', 'kind', 'text', 'data', 'private'],
+  files: ['id', 'job', 'folder', 'name', 'type', 'size', 'by', 'at', 'private', 'ready'],
 } satisfies { [K in keyof State]: (keyof State[K][number])[] }
 type Name = keyof typeof TABLES
 const NAMES = Object.keys(TABLES) as Name[]
-const column = (field: string) => `"${field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}"`
+/** The name of the business is the only exception: in the table, `company` says whose row it is. */
+const column = (field: string) => (field === 'company' ? 'name' : `"${field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}"`)
+type Db = pg.ClientBase | pg.Pool
 
-const READ = NAMES.map((name) => `select ${TABLES[name].map((f) => `${column(f)} as "${f}"`).join(', ')} from ${name} order by seq`).join(';')
+const READ = `select ${NAMES.map((name) => `(select coalesce(json_agg(row order by seq), '[]') from (select seq, ${TABLES[name].map((f) => `${column(f)} as "${f}"`).join(', ')} from ${name} where company = $1) as row) as ${name}`).join(', ')}`
 
-/** Every list in one trip. `locked` already keeps others from writing. Outside it, all lists must come from the same moment. */
-export async function load(db: pg.ClientBase | pg.Pool): Promise<State> {
-  const alone = db instanceof pg.Pool
-  const answers = (await db.query(alone ? `begin isolation level repeatable read read only;${READ};commit` : READ)) as unknown as pg.QueryResult[]
-  return Object.fromEntries(NAMES.map((name, i) => [name, answers[alone ? i + 1 : i].rows])) as unknown as State
+/** Every list of one company in one trip and from one moment. */
+export async function load(db: Db, company: string): Promise<State> {
+  const lists = (await db.query(READ, [company])).rows[0] as Record<Name, Record<string, unknown>[]>
+  for (const row of Object.values(lists).flat()) {
+    delete row.seq
+    // The moment of a note or a file reads the same as in the browser.
+    if ('at' in row) row.at = new Date(row.at as string).toISOString()
+  }
+  return lists as unknown as State
 }
 
 type Row = Record<string, unknown> & { id: string }
 
 /** Rules never change a row in place, so a row that is still the same object needs no saving. */
-export async function save(db: pg.ClientBase, before: State, after: State) {
+export async function save(db: pg.ClientBase, company: string, before: State, after: State) {
   const rows = (s: State, name: Name) => s[name] as unknown as Row[]
   for (const name of [...NAMES].reverse()) {
     const kept = new Set(rows(after, name).map((r) => r.id))
     const gone = rows(before, name).filter((r) => !kept.has(r.id)).map((r) => r.id)
-    if (gone.length) await db.query(`delete from ${name} where id = any($1)`, [gone])
+    if (gone.length) await db.query(`delete from ${name} where company = $1 and id = any($2)`, [company, gone])
   }
   for (const name of NAMES) {
     if (name === 'photos') continue // The photo address saves the picture itself.
     const old = new Set(rows(before, name))
     const fields = TABLES[name]
-    const sql = `insert into ${name} (${fields.map(column).join(', ')}) values (${fields.map((_, i) => `$${i + 1}`).join(', ')}) on conflict (id) do update set ${fields.slice(1).map((f) => `${column(f)} = excluded.${column(f)}`).join(', ')}`
-    for (const row of rows(after, name)) if (!old.has(row)) await db.query(sql, fields.map((f) => row[f]))
+    const sql = `insert into ${name} (company, ${fields.map(column).join(', ')}) values ($1, ${fields.map((_, i) => `$${i + 2}`).join(', ')}) on conflict (company, id) do update set ${fields.slice(1).map((f) => `${column(f)} = excluded.${column(f)}`).join(', ')}`
+    for (const row of rows(after, name)) if (!old.has(row)) await db.query(sql, [company, ...fields.map((f) => row[f])])
   }
 }
 
-/** One change at a time, so two people never overwrite each other or take the same invoice number. */
-export async function locked<T>(pool: pg.Pool, work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+/** One change at a time in each company, so two people never overwrite each other or take the same invoice number. */
+export async function locked<T>(pool: pg.Pool, company: string, work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
   const db = await pool.connect()
   try {
     await db.query('begin')
-    await db.query('select pg_advisory_xact_lock(1)')
+    const { rowCount } = await db.query('select 1 from companies where id = $1 for no key update', [company])
+    if (!rowCount) throw new Error('no such company')
     const answer = await work(db)
     await db.query('commit')
     return answer
@@ -69,13 +80,31 @@ export async function locked<T>(pool: pg.Pool, work: (db: pg.PoolClient) => Prom
   }
 }
 
-/** `who` is found again inside the lock: somebody who was just taken out cannot save. */
-export const change = (pool: pg.Pool, who: (s: State) => Person | null, action: Action, today: Day): Promise<{ me: Person; result: Result; state: State } | null> =>
-  locked(pool, async (db) => {
-    const before = await load(db)
-    const me = who(before)
+/** Saves nothing when the company is already there. */
+export const addCompany = (db: Db, { id, name }: Company) => db.query('insert into companies (id, name) values ($1, $2) on conflict (id) do nothing', [id, name])
+
+/** The companies where this email may work, oldest first. */
+export async function companiesOf(db: Db, email: string): Promise<Company[]> {
+  return (await db.query(`select c.id, coalesce(s.name, c.name) as name from people p join companies c on c.id = p.company left join settings s on s.company = c.id where p.email = $1 and p.active order by c.created, c.id`, [email])).rows
+}
+
+/** Somebody who is asking, in one of their companies. `me` finds them in a state of that company, or null once they were taken out. */
+export interface Caller { company: string; companies: Company[]; me: (s: State) => Person | null }
+
+/** `asked` is the company that the request names. Without it, the first one. One that is not theirs gives null. */
+export async function findCaller(db: Db, email: string, asked: string | null): Promise<Caller | null> {
+  const companies = await companiesOf(db, email)
+  const company = asked === null ? companies[0] : companies.find((c) => c.id === asked)
+  return company ? { company: company.id, companies, me: (s) => s.people.find((p) => p.active && p.email === email) ?? null } : null
+}
+
+/** The person is found again inside the lock: somebody who was just taken out cannot save. `at` becomes the day of this company. */
+export const change = (pool: pg.Pool, { company, me: find }: Pick<Caller, 'company' | 'me'>, action: Action, at: number): Promise<{ me: Person; result: Result; state: State } | null> =>
+  locked(pool, company, async (db) => {
+    const before = await load(db, company)
+    const me = find(before)
     if (!me) return null
-    const result = act(before, me, action, today)
-    if (result.ok) await save(db, before, result.state)
+    const result = act(before, me, action, nowFor(before, at))
+    if (result.ok) await save(db, company, before, result.state)
     return { me, result, state: result.ok ? result.state : before }
   })

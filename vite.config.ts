@@ -4,12 +4,15 @@ import { defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { workApi } from './server/dev.ts'
 
-const about = 'Working preview of Swamp, work order software for a small field crew, in Spanish and English. The owner tracks jobs, estimates, visits, tasks, invoices and payments. An employee sees only their own jobs, without prices, and writes visit reports with photos. All data is made up.'
-const describe = { name: 'describe-demo', transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'claude:search', content: about }, injectTo: 'head' as const }] }
+const about = 'Working preview of Swamp, job software for small service companies, in Spanish and English. The owner tracks jobs on a board, with estimates, visits, tasks, invoices and payments. An employee sees only their own jobs, without prices, and writes visit reports with photos. All data is made up.'
+// The example is one file, so the icons beside it are left out.
+const describe = { name: 'describe-demo', transformIndexHtml: (html: string) => ({ html: html.replace(/ *<link rel="(apple-touch-icon|manifest)".*\n/g, ''), tags: [{ tag: 'meta', attrs: { name: 'claude:search', content: about }, injectTo: 'head' as const }] }) }
+
+const resolve = { alias: { '@': new URL('./src', import.meta.url).pathname } }
 
 // "demo" builds one HTML file with example data, so it can be opened or shared without a server.
 export default defineConfig(({ mode }) =>
   mode === 'demo'
-    ? { plugins: [react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
-    : { plugins: [react(), tailwindcss(), workApi()] },
+    ? { resolve, publicDir: false, plugins: [react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
+    : { resolve, plugins: [react(), tailwindcss(), workApi()] },
 )

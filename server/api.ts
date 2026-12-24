@@ -1,12 +1,14 @@
 import type pg from 'pg'
-import { dayOf } from '../src/domain/time.ts'
-import type { Day, Problem, State, View } from '../src/domain/types.ts'
+import { nowFor } from '../src/domain/time.ts'
+import type { Day, Person, Problem, State, View } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
 import type { Auth } from './auth.ts'
-import { change, load, locked } from './data.ts'
+import { change, findCaller, load, locked, type Caller } from './data.ts'
 import { BadInput, id, readAction } from './input.ts'
+import type { Storage } from './storage.ts'
 
-// The two addresses of the software. Each one finds the person first, and answers only with viewFor.
+// The addresses for work and photos. Each one finds the person and the company first, and answers only with viewFor.
+// server/files.ts uses the same first steps for files.
 
 /** "problem" means that nothing was saved. */
 export interface Reply { today: Day; view: View; problem?: Problem }
@@ -14,17 +16,18 @@ export interface Reply { today: Day; view: View; problem?: Problem }
 const MAX_BODY = 60_000
 /** Phones send about half a megabyte. Vercel stops at 4.5. */
 const MAX_PHOTO = 3_000_000
-/** All photos together, so they never fill the free database. */
+/** All photos of a company together, so they never fill the database. */
 const MAX_PHOTOS_SIZE = 300_000_000
 const MAX_PER_VISIT = 12
 
-class Refused extends Error {
+/** Ends a request with this status. */
+export class Refused extends Error {
   status: number
   constructor(status: number, reason: string) { super(reason); this.status = status }
 }
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 
-const guard = (work: (request: Request) => Promise<Reply | Response>) => async (request: Request): Promise<Response> => {
+export const guard = (work: (request: Request) => Promise<object>) => async (request: Request): Promise<Response> => {
   try {
     const answer = await work(request)
     return answer instanceof Response ? answer : json(answer)
@@ -36,55 +39,67 @@ const guard = (work: (request: Request) => Promise<Reply | Response>) => async (
   }
 }
 
-const personIn = (email: string) => (s: State) => s.people.find((p) => p.active && p.email === email) ?? null
-async function emailFrom(auth: Pick<Auth, 'emailOf'>, request: Request) {
+export type Session = Pick<Auth, 'emailOf' | 'site'>
+export const signedOut = (): never => { throw new Refused(401, 'signed-out') }
+/** Who asks, and in which company. A picture or a download cannot send a header, so its address names the company. */
+export async function enter(pool: pg.Pool, auth: Session, request: Request): Promise<Caller> {
   const email = await auth.emailOf(request.headers)
-  if (!email) throw new Refused(401, 'signed-out')
-  return email
+  const asked = request.headers.get('x-company') ?? new URL(request.url).searchParams.get('company')
+  return (email && (await findCaller(pool, email, asked))) || signedOut()
 }
-const signedOut = (): never => { throw new Refused(401, 'signed-out') }
 /** Browsers name the page that sends a change. Another website is refused, whatever cookie comes with it. */
-function sameSite(auth: Pick<Auth, 'site'>, request: Request) {
+export function sameSite(auth: Session, request: Request) {
   const from = request.headers.get('origin')
   if (from !== null && from !== auth.site) throw new Refused(403, 'origin')
 }
+/** The body of a change, already parsed. */
+export async function bodyOf(request: Request): Promise<unknown> {
+  if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Refused(415, 'type')
+  const body = await request.text()
+  if (body.length > MAX_BODY) throw new Refused(413, 'size')
+  try { return JSON.parse(body) } catch { throw new Refused(400, 'input') }
+}
+/** What a person receives after any request. The day is the one of this company. */
+export const reply = (at: number, state: State, me: Person, caller: Caller, problem?: Problem): Reply =>
+  ({ today: nowFor(state, at).today, view: viewFor(state, me, caller), ...(problem && { problem }) })
 
-/** GET reads. POST does one action from src/domain/actions.ts. */
-export const createWorkApi = (pool: pg.Pool, auth: Pick<Auth, 'emailOf' | 'site'>, clock = Date.now) =>
+/** GET reads. POST does one action from src/domain/actions.ts. Without `storage` the files stay where they are. */
+export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, storage: Pick<Storage, 'remove'> | null = null) =>
   guard(async (request) => {
-    const today = dayOf(clock())
-    const who = personIn(await emailFrom(auth, request))
+    const at = clock()
+    const caller = await enter(pool, auth, request)
     if (request.method === 'GET') {
-      const state = await load(pool)
-      return { today, view: viewFor(state, who(state) ?? signedOut()) }
+      const state = await load(pool, caller.company)
+      return reply(at, state, caller.me(state) ?? signedOut(), caller)
     }
     if (request.method !== 'POST') throw new Refused(405, 'method')
     sameSite(auth, request)
-    if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Refused(415, 'type')
-    const body = await request.text()
-    if (body.length > MAX_BODY) throw new Refused(413, 'size')
+    const body = await bodyOf(request)
     let action
-    try { action = readAction(JSON.parse(body)) } catch (error) {
-      if (error instanceof BadInput || error instanceof SyntaxError) throw new Refused(400, 'input')
+    try { action = readAction(body) } catch (error) {
+      if (error instanceof BadInput) throw new Refused(400, 'input')
       throw error
     }
-    const done = (await change(pool, who, action, today)) ?? signedOut()
-    return { today, view: viewFor(done.state, done.me), ...(!done.result.ok && { problem: done.result.problem }) }
+    const { me, result, state } = (await change(pool, caller, action, at)) ?? signedOut()
+    // Only after the row is gone for good. The person does not wait for a retry: sending it again removes it again.
+    if (action.do === 'removeFile' && result.ok) await storage?.remove(`${caller.company}/${action.id}`).catch((error) => console.error('swamp: a removed file is still stored:', error instanceof Error ? error.message : 'unknown error'))
+    return reply(at, state, me, caller, result.ok ? undefined : result.problem)
   })
 
 /** GET opens a photo. POST adds one to a visit. Both only for somebody who can see that visit. */
-export const createPhotoApi = (pool: pg.Pool, auth: Pick<Auth, 'emailOf' | 'site'>, clock = Date.now) =>
+export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =>
   guard(async (request) => {
-    const who = personIn(await emailFrom(auth, request))
+    const caller = await enter(pool, auth, request)
+    const { company } = caller
     const url = new URL(request.url)
     const read = (name: string) => { try { return id(url.searchParams.get(name)) } catch { throw new Refused(400, 'input') } }
     const photo = read('id')
 
     if (request.method === 'GET') {
-      const state = await load(pool)
-      const seen = viewFor(state, who(state) ?? signedOut())
+      const state = await load(pool, company)
+      const seen = viewFor(state, caller.me(state) ?? signedOut(), caller)
       if (!seen.photos.some((p) => p.id === photo)) throw new Refused(404, 'photo')
-      const { rows } = await pool.query('select data from photos where id = $1', [photo])
+      const { rows } = await pool.query('select data from photos where company = $1 and id = $2', [company, photo])
       return new Response(new Uint8Array(rows[0].data), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } })
     }
     if (request.method !== 'POST') throw new Refused(405, 'method')
@@ -95,18 +110,18 @@ export const createPhotoApi = (pool: pg.Pool, auth: Pick<Auth, 'emailOf' | 'site
     if (data.length > MAX_PHOTO) throw new Refused(413, 'size')
     // The start of every JPEG. Nothing else is kept or served.
     if (request.headers.get('content-type') !== 'image/jpeg' || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new Refused(415, 'type')
-    return locked(pool, async (db) => {
-      const before = await load(db)
-      const me = who(before) ?? signedOut()
-      const seen = viewFor(before, me)
+    return locked(pool, company, async (db) => {
+      const before = await load(db, company)
+      const me = caller.me(before) ?? signedOut()
+      const seen = viewFor(before, me, caller)
       const v = seen.visits.find((x) => x.id === visit)
       if (!v) throw new Refused(404, 'visit')
       if (me.role !== 'owner' && seen.orders.find((o) => o.id === v.job)!.stage === 'done') throw new Refused(409, 'locked')
       if (!before.photos.some((p) => p.id === photo)) {
-        const { rows } = await db.query('select coalesce(sum(size), 0)::float8 as total from photos')
+        const { rows } = await db.query('select coalesce(sum(size), 0)::float8 as total from photos where company = $1', [company])
         if (rows[0].total + data.length > MAX_PHOTOS_SIZE || before.photos.filter((p) => p.visit === visit).length >= MAX_PER_VISIT) throw new Refused(507, 'full')
-        await db.query('insert into photos (id, visit, size, data) values ($1, $2, $3, $4)', [photo, visit, data.length, data])
+        await db.query('insert into photos (company, id, visit, size, data) values ($1, $2, $3, $4, $5)', [company, photo, visit, data.length, data])
       }
-      return { today: dayOf(clock()), view: viewFor(await load(db), me) }
+      return reply(clock(), await load(db, company), me, caller)
     })
   })

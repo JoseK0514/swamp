@@ -4,7 +4,9 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import pg from 'pg'
+import { examples } from '../src/domain/seed.ts'
 import { applyFiles } from './apply.ts'
+import { addCompany, load, locked, save } from './data.ts'
 
 // A temporary Postgres for tests and for trying the software on this computer.
 
@@ -48,5 +50,13 @@ export async function startPostgres() {
       run('pg_ctl', '-D', data, '-m', 'immediate', 'stop')
       rmSync(folder, { recursive: true, force: true })
     },
+  }
+}
+
+/** Two made-up companies. Elena owns both, and their rows repeat ids and numbers. */
+export async function fillExample(pool: pg.Pool, at: number) {
+  for (const [id, state] of Object.entries(examples(at))) {
+    await addCompany(pool, { id, name: id })
+    await locked(pool, id, async (db) => save(db, id, await load(db, id), state))
   }
 }

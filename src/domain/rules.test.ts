@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import { act, CREW_ACTIONS, type Action } from './actions.ts'
 import { moneyNow, needsOf, unreported } from './attention.ts'
+import { ALLOWED, finishFile, MAX_COMPANY, MAX_FILE, mayAdd, maySee, privateByDefault, startFile, typeOf } from './files.ts'
 import { approvedOf, balanceOf, billingOf, leftToBill, invoiceState, nextNumber, totalOf } from './money.ts'
-import { seed } from './seed.ts'
-import { dayOf } from './time.ts'
-import type { State } from './types.ts'
+import { forOwner, notesOf } from './notes.ts'
+import { examples, seed } from './seed.ts'
+import { dayOf, nowFor } from './time.ts'
+import { DEFAULTS, FOLDERS, ZONES, type Event, type File, type State } from './types.ts'
 import { viewFor } from './view.ts'
-import { clockOf, phaseOf } from './work.ts'
+import { byNeed, clockOf, phaseOf, tasksFor } from './work.ts'
 
 const today = '2026-06-15'
+const now = { today, at: '2026-06-15T16:00:00.000Z' }
 const base = seed(today)
 const person = (id: string) => base.people.find((p) => p.id === id)!
 const [elena, marta, ivan] = ['elena', 'marta', 'ivan'].map(person)
 const run = (s: State, who: typeof elena, ...actions: Action[]) => actions.reduce((state, a) => {
-  const r = act(state, who, a, today)
+  const r = act(state, who, a, now)
   if (!r.ok) throw new Error(r.problem)
   return r.state
 }, s)
-const problem = (s: State, who: typeof elena, a: Action) => { const r = act(s, who, a, today); return r.ok ? null : r.problem }
+const problem = (s: State, who: typeof elena, a: Action) => { const r = act(s, who, a, now); return r.ok ? null : r.problem }
 const order = (s: State, id: string) => s.orders.find((o) => o.id === id)!
 
 describe('what the crew sees', () => {
@@ -29,10 +32,12 @@ describe('what the crew sees', () => {
       invoices: base.invoices.map((i) => ({ ...i, what: 'SECRETO', amount: 987654 })),
       estimates: base.estimates.map((e) => ({ ...e, what: 'SECRETO', amount: 987654, who: 'SECRETO' })),
       payments: base.payments.map((p) => ({ ...p, how: 'SECRETO', amount: 987654 })),
-      settings: [{ ...base.settings[0], taxRate: 987654 }],
+      settings: [{ ...base.settings[0], contact: 'SECRETO', state: 'SECRETO', taxName: 'SECRETO', taxRate: 987654 }],
+      notes: base.notes.map((n) => (n.private ? { ...n, text: 'SECRETO' } : n)),
+      files: base.files.map((f) => (f.private || !f.job ? { ...f, name: 'SECRETO' } : f)),
     }
     const text = JSON.stringify(viewFor(marked, marta))
-    expect(text).not.toMatch(/SECRETO|987654|limit|note|estimate|invoice|payment|taxRate|@example/)
+    expect(text).not.toMatch(/SECRETO|987654|limit|note\b|estimate|invoice|payment|taxRate|taxName|@example/)
     expect(viewFor(marked, marta).owner).toBeNull()
   })
   it('has only her own jobs and their places', () => {
@@ -40,18 +45,22 @@ describe('what the crew sees', () => {
     expect(view.places.map((p) => p.id)).toEqual(['faro', 'norte', 'brisa', 'colmena'])
     expect(view.visits.every((v) => view.orders.some((o) => o.id === v.job))).toBe(true)
   })
+  it('has the whole address of a place, and the zone for its hours', () => {
+    expect(view.places[1]).toEqual({ id: 'norte', name: 'Example Pharmacy', town: 'Overland Park', state: 'KS', zip: '66210', address: '220 Sample Ave', contact: 'Luis', phone: '913-555-0126', active: true })
+    expect(view.zone).toBe('America/Chicago')
+  })
   it('gives the owner everything', () => expect(viewFor(base, elena).owner).toBe(base))
 })
 
 describe('what the crew can do', () => {
   it('is refused every owner action', () => {
-    const names: Action['do'][] = ['addOrder', 'editOrder', 'closeOrder', 'reopenOrder', 'cancelOrder', 'addTask', 'removeTask', 'planVisit', 'removeVisit', 'startOrder', 'holdOrder', 'saveEstimate', 'dropEstimate', 'sendEstimate', 'answerEstimate', 'undoAnswer', 'saveDraft', 'dropDraft', 'sendInvoice', 'voidInvoice', 'addPayment', 'removePayment', 'savePerson', 'savePlace', 'saveSettings']
+    const names: Action['do'][] = ['addOrder', 'editOrder', 'cancelOrder', 'addTask', 'editTask', 'removeTask', 'editFile', 'planVisit', 'removeVisit', 'startOrder', 'holdOrder', 'saveEstimate', 'dropEstimate', 'sendEstimate', 'answerEstimate', 'undoAnswer', 'saveDraft', 'dropDraft', 'sendInvoice', 'voidInvoice', 'addPayment', 'removePayment', 'savePerson', 'savePlace', 'saveSettings']
     expect(names.some((n) => CREW_ACTIONS.includes(n))).toBe(false)
     for (const name of names) expect(problem(base, marta, { do: name } as Action)).toBe('notAllowed')
   })
   it('cannot touch a job of somebody else', () => {
     expect(problem(base, marta, { do: 'setTask', id: 'o2-t1', done: true })).toBe('gone')
-    expect(problem(base, marta, { do: 'askReview', id: 'o2' })).toBe('gone')
+    expect(problem(base, marta, { do: 'moveOrder', id: 'o2', to: 'review', day: today })).toBe('gone')
     expect(problem(base, marta, { do: 'reportVisit', id: 'x', job: 'o2', day: today, people: ['marta'], report: 'x', tasks: [] })).toBe('gone')
   })
   it('cannot take a visit of another job, or rewrite a report of somebody else', () => {
@@ -60,25 +69,26 @@ describe('what the crew can do', () => {
   })
   it('cannot change a closed job', () => expect(problem(base, marta, { do: 'setTask', id: 'o8-t0', done: false })).toBe('locked'))
   it('writes a visit, finishes tasks of that job only and asks for the review', () => {
-    const s = run(base, marta, { do: 'reportVisit', id: 'v3', job: 'o1', day: today, people: ['marta', 'ivan'], report: 'Listo', tasks: ['o1-t3', 'o2-t1'] }, { do: 'askReview', id: 'o1' })
+    const s = run(base, marta, { do: 'reportVisit', id: 'v3', job: 'o1', day: today, people: ['marta', 'ivan'], report: 'Listo', tasks: ['o1-t3', 'o2-t1'] }, { do: 'moveOrder', id: 'o1', to: 'review', day: today })
     expect(s.visits.find((v) => v.id === 'v3')).toMatchObject({ report: 'Listo', by: 'marta', time: '18:30' })
     expect(s.tasks.find((t) => t.id === 'o1-t3')).toMatchObject({ done: today, doneBy: 'marta' })
     expect(s.tasks.find((t) => t.id === 'o2-t1')!.done).toBeNull()
-    expect(phaseOf(s, order(s, 'o1'))).toBe('review')
+    expect(phaseOf(order(s, 'o1'))).toBe('review')
   })
 })
 
 describe('the work', () => {
   it('starts with the first finished task or visit', () => {
-    expect(phaseOf(base, order(base, 'o4'))).toBe('todo')
-    expect(phaseOf(run(base, ivan, { do: 'setTask', id: 'o4-t0', done: true }), order(base, 'o4'))).toBe('working')
+    expect(phaseOf(order(base, 'o4'))).toBe('todo')
+    const s = run(base, ivan, { do: 'setTask', id: 'o4-t0', done: true })
+    expect(phaseOf(order(s, 'o4'))).toBe('working')
   })
   it('counts days from the issue date and stops when closed', () => {
     expect(clockOf(order(base, 'o1'), today)).toMatchObject({ day: 37, days: 30, late: 7 })
     expect(clockOf(order(base, 'o7'), '2027-01-01')).toMatchObject({ day: 29, late: 0 })
   })
   it('saves a new order once and refuses a repeated number', () => {
-    const fields = { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, days: null, crew: [], limit: null, note: '', quote: false }
+    const fields = { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, days: null, crew: [], urgent: false, limit: null, note: '', quote: false }
     const add: Action = { do: 'addOrder', id: 'n1', order: fields, tasks: [{ id: 't1', what: 'Una' }] }
     const s = run(base, elena, add, add)
     expect(s.orders.length).toBe(base.orders.length + 1)
@@ -89,7 +99,31 @@ describe('the work', () => {
     const s = run(base, elena, { do: 'editOrder', id: 'o4', set: { title: 'Nuevo' } }, { do: 'editOrder', id: 'o4', set: { crew: ['noel'] } })
     expect(order(s, 'o4')).toMatchObject({ title: 'Nuevo', crew: ['noel'] })
   })
-  it('knows the day in Puerto Rico', () => expect(dayOf(Date.parse('2026-06-15T03:30:00Z'))).toBe('2026-06-14'))
+})
+
+describe('the day of a company', () => {
+  const day = (at: string) => ZONES.map((z) => dayOf(Date.parse(at), z).slice(8)).join(' ')
+  it('changes at midnight in each zone, in summer and in winter', () => {
+    // New York, Chicago, Denver, Phoenix, Los Angeles, Anchorage, Honolulu, Puerto Rico.
+    expect(day('2026-06-15T03:59:59Z')).toBe('14 14 14 14 14 14 14 14')
+    expect(day('2026-06-15T04:00:00Z')).toBe('15 14 14 14 14 14 14 15')
+    expect(day('2026-06-15T06:30:00Z')).toBe('15 15 15 14 14 14 14 15')
+    expect(day('2026-06-15T09:59:59Z')).toBe('15 15 15 15 15 15 14 15')
+    expect(day('2026-12-15T04:30:00Z')).toBe('14 14 14 14 14 14 14 15')
+  })
+  it('gives two companies their own day at the same moment', () => {
+    const at = Date.parse('2026-06-15T05:30:00Z'), { main, other } = examples(at)
+    expect([nowFor(main, at), nowFor(other, at)]).toEqual([{ today: '2026-06-15', at: '2026-06-15T05:30:00.000Z' }, { today: '2026-06-14', at: '2026-06-15T05:30:00.000Z' }])
+    expect([main, other].map((s) => s.tasks.find((t) => t.due && t.who === 'marta')!.due)).toEqual(['2026-06-15', '2026-06-14'])
+  })
+  it('is the one in New York before anybody chooses', () => {
+    expect(nowFor({ settings: [] }, Date.parse('2026-06-15T04:00:00Z')).today).toBe('2026-06-15')
+    expect(viewFor({ ...base, settings: [] }, elena).zone).toBe('America/New_York')
+  })
+  it('keeps every setting that the owner saves', () => {
+    const set = { ...DEFAULTS, company: 'Otra', zone: 'America/Puerto_Rico', state: 'PR', taxName: 'IVU', taxRate: 11.5 } as const
+    expect(run(base, elena, { do: 'saveSettings', ...set }).settings).toEqual([{ id: 'main', ...set }])
+  })
 })
 
 describe('the money', () => {
@@ -138,8 +172,8 @@ describe('what waits for the owner', () => {
   })
   it('adds up what is owed in cents', () => {
     const m = moneyNow(base, today)
-    expect(m).toMatchObject({ late: 1282.25, toBill: 1 })
-    expect(m.owed).toBe(1282.25 + 1431.4)
+    expect(m).toMatchObject({ late: 1230.5, toBill: 1 })
+    expect(m.owed).toBe(1230.5 + 1325.2)
   })
   it('finds a visit nobody reported', () => expect(unreported(base, '2026-06-16').map((v) => v.id)).toEqual(['v3', 'v6']))
 })
@@ -151,21 +185,21 @@ describe('an estimate before the work', () => {
   const send = (id: string): Action => ({ do: 'sendEstimate', id, day: today })
 
   it('holds the job until the client approves', () => {
-    expect(phaseOf(base, order(base, 'o11'))).toBe('quote')
+    expect(phaseOf(order(base, 'o11'))).toBe('quote')
     expect(clockOf(order(base, 'o11'), today)).toBeNull()
     expect(problem(base, marta, { do: 'setTask', id: 'o11-t0', done: true })).toBe('waiting')
-    expect(problem(base, marta, { do: 'askReview', id: 'o11' })).toBe('waiting')
-    expect(problem(base, elena, { do: 'closeOrder', id: 'o11', day: today })).toBe('waiting')
+    expect(problem(base, marta, { do: 'moveOrder', id: 'o11', to: 'review', day: today })).toBe('waiting')
+    expect(problem(base, elena, { do: 'moveOrder', id: 'o11', to: 'done', day: today })).toBe('waiting')
   })
   it('lets the crew visit to look, without finishing tasks', () => {
     const visit = { do: 'reportVisit' as const, id: 'x', job: 'o11', day: today, people: ['marta'], report: 'Medidas' }
     expect(problem(base, marta, { ...visit, tasks: ['o11-t0'] })).toBe('waiting')
-    expect(phaseOf(run(base, marta, { ...visit, tasks: [] }), order(base, 'o11'))).toBe('quote')
+    expect(phaseOf(order(run(base, marta, { ...visit, tasks: [] }), 'o11'))).toBe('quote')
   })
   it('starts the job and its clock on the day of the approval', () => {
     const s = run(base, elena, approve, approve)
     expect(start(s, 'o11')).toBe(today)
-    expect(phaseOf(s, order(s, 'o11'))).toBe('todo')
+    expect(phaseOf(order(s, 'o11'))).toBe('todo')
     expect(clockOf(order(s, 'o11'), today)).toMatchObject({ start: today, day: 0, days: 20, late: 0 })
     expect(approvedOf(s, 'o11')).toBe(2480)
   })
@@ -192,15 +226,15 @@ describe('an estimate before the work', () => {
     expect(problem(run(yes, marta, { do: 'setTask', id: 'o11-t0', done: true }), elena, undo)).toBe('locked')
   })
   it('can begin without an estimate, and can be held before anybody works', () => {
-    expect(phaseOf(base, order(run(base, elena, { do: 'startOrder', id: 'o12', day: today }), 'o12'))).toBe('todo')
-    expect(phaseOf(base, order(run(base, elena, { do: 'holdOrder', id: 'o4' }), 'o4'))).toBe('quote')
+    expect(phaseOf(order(run(base, elena, { do: 'startOrder', id: 'o12', day: today }), 'o12'))).toBe('todo')
+    expect(phaseOf(order(run(base, elena, { do: 'holdOrder', id: 'o4' }), 'o4'))).toBe('quote')
     expect(problem(base, elena, { do: 'holdOrder', id: 'o1' })).toBe('locked')
   })
   it('withdraws the open estimate when the job is cancelled, and waits again when it comes back', () => {
     const s = run(base, elena, { do: 'cancelOrder', id: 'o11' })
     expect(s.estimates.find((e) => e.id === 'e2')).toMatchObject({ answer: 'withdrawn', answered: today })
-    const back = run(s, elena, { do: 'reopenOrder', id: 'o11' })
-    expect(phaseOf(back, order(back, 'o11'))).toBe('quote')
+    const back = run(s, elena, { do: 'moveOrder', id: 'o11', to: 'todo', day: today })
+    expect(phaseOf(order(back, 'o11'))).toBe('quote')
   })
   it('knows what is left to bill of the approved price', () => {
     expect(leftToBill(base, 'o3')).toBe(3150)
@@ -208,5 +242,241 @@ describe('an estimate before the work', () => {
     expect(leftToBill(s, 'o3')).toBe(3150)
     expect(leftToBill(run(s, elena, { do: 'sendInvoice', id: 'd', day: today }), 'o3')).toBe(2149.9)
     expect(leftToBill(base, 'o1')).toBeNull()
+  })
+})
+
+/** What an action wrote in the history. */
+const wrote = (before: State, after: State) => after.notes.slice(before.notes.length).map((n) => n.data)
+const move = (id: string, to: Extract<Action, { do: 'moveOrder' }>['to'], day = today): Action => ({ do: 'moveOrder', id, to, day })
+
+describe('moving a card', () => {
+  it('goes to each place and back, and the owner may close and open it again', () => {
+    let s = base
+    for (const to of ['working', 'review', 'done', 'working', 'todo', 'done', 'todo'] as const) {
+      const from = phaseOf(order(s, 'o4'))
+      const after = run(s, elena, move('o4', to))
+      expect(phaseOf(order(after, 'o4'))).toBe(to)
+      expect(wrote(s, after)).toEqual([{ code: 'moved', from, to }])
+      expect(order(after, 'o4')).toMatchObject({ closed: to === 'done' ? today : null, begun: to === 'todo' ? null : today })
+      s = after
+    }
+  })
+  it('keeps the day the work began when the card goes on', () => expect(order(run(base, elena, move('o1', 'review'), move('o1', 'working')), 'o1').begun).toBe('2026-05-26'))
+  it('does nothing, and writes nothing, when the card is already there', () => {
+    const s = run(base, marta, move('o1', 'review'))
+    expect(run(s, marta, move('o1', 'review'))).toEqual(s)
+    expect(run(base, elena, move('o7', 'done')).orders).toEqual(base.orders)
+  })
+  it('stops the crew at the end, and at a job that is not theirs', () => {
+    for (const to of ['todo', 'working', 'review'] as const) expect(problem(base, marta, move('o1', to))).toBeNull()
+    expect(problem(base, marta, move('o1', 'done'))).toBe('notAllowed')
+    for (const to of ['todo', 'working', 'review'] as const) expect(problem(base, marta, move('o8', to))).toBe('locked')
+    for (const to of ['todo', 'working', 'review'] as const) expect(problem(base, marta, move('o2', to))).toBe('gone')
+    expect(problem(run(base, elena, { do: 'cancelOrder', id: 'o1' }), marta, move('o1', 'working'))).toBe('gone')
+  })
+  it('never moves a job without its approval, whoever tries', () => {
+    for (const to of ['todo', 'working', 'review', 'done'] as const) expect(problem(base, elena, move('o11', to))).toBe('waiting')
+    for (const to of ['todo', 'working', 'review'] as const) expect(problem(base, marta, move('o11', to))).toBe('waiting')
+    const cancelled = run(base, elena, { do: 'cancelOrder', id: 'o11' })
+    expect(problem(cancelled, elena, move('o11', 'working'))).toBe('waiting')
+    expect(wrote(cancelled, run(cancelled, elena, move('o11', 'todo')))).toEqual([{ code: 'moved', from: 'cancelled', to: 'quote' }])
+  })
+  it('brings a cancelled job back to the start or to work, not to the end', () => {
+    const s = run(base, elena, { do: 'cancelOrder', id: 'o4' }, { do: 'cancelOrder', id: 'o4' })
+    expect(notesOf(s, 'o4').filter((n) => n.data?.code === 'moved')).toHaveLength(1)
+    expect(order(run(s, elena, move('o4', 'working')), 'o4')).toMatchObject({ stage: 'open', closed: null, begun: today })
+    expect(problem(s, elena, move('o4', 'done'))).toBe('locked')
+  })
+  it('refuses tomorrow', () => expect(problem(base, elena, move('o1', 'done', '2026-06-16'))).toBe('future'))
+  it('begins by itself with the first finished task or visit, once', () => {
+    const tick: Action = { do: 'setTask', id: 'o4-t0', done: true }
+    const s = run(base, ivan, tick, tick)
+    expect(order(s, 'o4').begun).toBe(today)
+    expect(wrote(base, s)).toEqual([{ code: 'task', what: 'Take down old lights', done: true }, { code: 'moved', from: 'todo', to: 'working' }])
+    expect(phaseOf(order(run(s, ivan, { do: 'setTask', id: 'o4-t0', done: false }), 'o4'))).toBe('working')
+    const visit: Action = { do: 'reportVisit', id: 'v5', job: 'o3', day: '2026-06-14', people: ['marta'], report: 'Lavado', tasks: ['o3-t0'] }
+    const v = run(base, marta, visit, visit)
+    expect(order(v, 'o3').begun).toBe('2026-06-14')
+    expect(wrote(base, v)).toEqual([{ code: 'visit', visit: 'v5', day: '2026-06-14', tasks: ['Wash and scrape the front wall'] }, { code: 'moved', from: 'todo', to: 'working' }])
+  })
+  it('does not begin with a visit from before the approval, even when it is written later', () =>
+    expect(phaseOf(order(run(base, marta, { do: 'reportVisit', id: 'x', job: 'o3', day: '2026-06-08', people: ['marta'], report: 'Medidas', tasks: [] }), 'o3'))).toBe('todo'))
+  it('does not begin with a visit reported on the day of the approval but before it, even when somebody corrects it', () => {
+    const look: Action = { do: 'reportVisit', id: 'x', job: 'o11', day: today, people: ['marta'], report: 'Medidas', tasks: [] }
+    const s = run(run(base, marta, look), elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis' })
+    expect(order(s, 'o11')).toMatchObject({ started: today, begun: null })
+    // The same report again after a lost answer, and then other words.
+    const corrected = run(s, marta, look, { ...look, report: 'Medidas: 14 pies' })
+    expect(order(corrected, 'o11').begun).toBeNull()
+    expect(phaseOf(order(corrected, 'o11'))).toBe('todo')
+    expect(order(run(corrected, marta, { ...look, id: 'y' }), 'o11').begun).toBe(today)
+    expect(order(run(corrected, marta, { ...look, tasks: ['o11-t0'] }), 'o11').begun).toBe(today)
+  })
+  it('says why the work is stopped, until it goes on or ends', () => {
+    const hold: Action = { do: 'setHold', id: 'o1', hold: 'Falta la lechada' }
+    const s = run(base, marta, hold, hold)
+    expect(order(s, 'o1').hold).toBe('Falta la lechada')
+    expect(wrote(base, s)).toEqual([{ code: 'hold', hold: 'Falta la lechada' }])
+    expect(order(run(s, marta, { ...hold, hold: '' }), 'o1').hold).toBe('')
+    expect(order(run(s, elena, move('o1', 'review')), 'o1').hold).toBe('Falta la lechada')
+    expect(order(run(s, elena, move('o1', 'done')), 'o1').hold).toBe('')
+    expect(problem(base, marta, { ...hold, id: 'o2' })).toBe('gone')
+    expect(problem(base, elena, { ...hold, id: 'o7' })).toBe('locked')
+  })
+  it('puts the urgent ones first, then the nearest end date', () =>
+    expect(base.orders.filter((o) => o.stage === 'open').sort(byNeed).map((o) => o.id)).toEqual(['o1', 'o5', 'o4', 'o2', 'o3', 'o11', 'o12']))
+})
+
+describe('who does each task', () => {
+  const edit = (set: Extract<Action, { do: 'editTask' }>['set']): Action => ({ do: 'editTask', id: 'o1-t3', set })
+  it('takes somebody of that crew and a date, one at a time', () => {
+    const s = run(base, elena, edit({ who: 'ivan' }), edit({ due: '2026-06-20' }), edit({ what: 'Lechada' }))
+    expect(s.tasks.find((t) => t.id === 'o1-t3')).toMatchObject({ who: 'ivan', due: '2026-06-20', what: 'Lechada' })
+    expect(problem(base, elena, edit({ who: 'noel' }))).toBe('missing')
+    expect(run(s, elena, edit({ who: null })).tasks.find((t) => t.id === 'o1-t3')!.who).toBeNull()
+  })
+  it('lets go of the task of somebody who left the job', () => {
+    const s = run(base, elena, { do: 'editOrder', id: 'o1', set: { crew: ['ivan', 'noel'] } })
+    expect(s.tasks.find((t) => t.id === 'o1-t3')!.who).toBeNull()
+    expect(wrote(base, s)).toEqual([{ code: 'crew', added: ['noel'], removed: ['marta'] }])
+    expect(viewFor(s, marta).notes.some((n) => n.job === 'o1')).toBe(false)
+    expect(viewFor(s, ivan).people.map((p) => p.id)).toContain('marta')
+  })
+  it('lists what one person has to do', () => {
+    expect(tasksFor(base, 'marta').map((t) => t.id)).toEqual(['o1-t3', 'o3-t0'])
+    expect(tasksFor(viewFor(base, ivan), 'ivan').map((t) => t.id)).toEqual(['o4-t0', 'o2-t1'])
+  })
+})
+
+describe('the conversation and the history', () => {
+  const say = (id: string, job: string, text = 'Hola', secret = false): Action => ({ do: 'comment', id, job, text, private: secret })
+  it('saves a comment once, from the owner and the crew of the job', () => {
+    const s = run(run(base, marta, say('c1', 'o1'), say('c1', 'o1')), elena, say('c2', 'o1'))
+    expect(notesOf(s, 'o1').slice(-2)).toMatchObject([{ id: 'c1', by: 'marta', at: now.at, kind: 'comment', text: 'Hola', data: null, private: false }, { id: 'c2', by: 'elena' }])
+    expect(problem(base, marta, say('c1', 'o2'))).toBe('gone')
+    expect(problem(s, ivan, say('c1', 'o1', 'Otra cosa'))).toBe('gone')
+  })
+  it('keeps a private comment from the crew, who cannot write one', () => {
+    const s = run(base, elena, say('c1', 'o1', 'SECRETO', true))
+    expect(JSON.stringify(viewFor(s, marta))).not.toMatch(/SECRETO|"c1"/)
+    expect(viewFor(s, elena).notes.some((n) => n.id === 'c1')).toBe(true)
+    expect(problem(base, marta, say('c1', 'o1', 'x', true))).toBe('notAllowed')
+    expect(problem(s, marta, { do: 'removeComment', id: 'c1' })).toBe('gone')
+  })
+  it('lets the author or the owner remove a comment, and nobody remove the history', () => {
+    const s = run(base, marta, say('c1', 'o1'))
+    const remove: Action = { do: 'removeComment', id: 'c1' }
+    expect(problem(s, ivan, remove)).toBe('notAllowed')
+    expect(run(s, marta, remove, remove).notes).toEqual(base.notes)
+    expect(run(s, elena, remove).notes).toEqual(base.notes)
+    expect(problem(base, elena, { do: 'removeComment', id: base.notes[0].id })).toBe('gone')
+  })
+  it('writes everything about money for the owner alone', () => {
+    const s = run(base, elena,
+      { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis' }, { do: 'undoAnswer', id: 'e2' }, { do: 'answerEstimate', id: 'e2', answer: 'declined', day: today, who: 'Luis' },
+      { do: 'saveEstimate', id: 'x', estimate: { job: 'o11', what: 'Otra', amount: 100, taxRate: null } }, { do: 'sendEstimate', id: 'x', day: today }, { do: 'sendEstimate', id: 'x', day: today },
+      { do: 'sendInvoice', id: 'i4', day: today }, { do: 'sendInvoice', id: 'i4', day: today }, { do: 'voidInvoice', id: 'i4' }, { do: 'voidInvoice', id: 'i4' },
+      { do: 'addPayment', id: 'p', payment: { invoice: 'i2', day: today, amount: 50, how: '' } }, { do: 'removePayment', id: 'p' }, { do: 'removePayment', id: 'p' })
+    expect(wrote(base, s)).toEqual([
+      { code: 'answer', number: 'E2026-002', answer: 'approved' }, { code: 'moved', from: 'quote', to: 'todo' },
+      { code: 'answer', number: 'E2026-002', answer: null }, { code: 'moved', from: 'todo', to: 'quote' },
+      { code: 'answer', number: 'E2026-002', answer: 'declined' }, { code: 'estimate', number: 'E2026-003', total: 100 },
+      { code: 'invoice', number: '2026-014', total: 898.8, void: false }, { code: 'invoice', number: '2026-014', total: 898.8, void: true },
+      { code: 'payment', number: '2026-012', amount: 50, removed: false }, { code: 'payment', number: '2026-012', amount: 50, removed: true },
+    ])
+    const codes = viewFor(s, marta).notes.flatMap((n) => (n.data ? [n.data.code] : []))
+    expect(new Set(codes)).toEqual(new Set<Event['code']>(['created', 'moved', 'crew', 'hold', 'visit']))
+    // Even a row that somehow lost its mark.
+    expect(s.notes.map((n) => ({ ...n, private: false })).filter(forOwner).length).toBe(s.notes.filter((n) => n.data && ['answer', 'estimate', 'invoice', 'payment'].includes(n.data.code)).length)
+  })
+  it('begins with the order itself', () => {
+    const s = run(base, elena, { do: 'addOrder', id: 'n1', order: { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, days: null, crew: ['marta'], urgent: true, limit: 5, note: '', quote: false }, tasks: [] })
+    expect(notesOf(s, 'n1')).toMatchObject([{ by: 'elena', at: now.at, data: { code: 'created' }, private: false }])
+  })
+})
+
+describe('files', () => {
+  const wants = (more: Partial<File> = {}) => ({ id: 'x', job: 'o1' as string | null, folder: 'plans' as const, name: 'Plano.pdf', size: 1000, private: false, ...more })
+  const add = (s: State, who: typeof elena, more: Partial<File> = {}) => {
+    const r = startFile(s, who, wants(more), now)
+    const done = r.ok ? finishFile(r.state, who, more.id ?? 'x', now) : r
+    if (!done.ok) throw new Error(done.problem)
+    return done.state
+  }
+  const refused = (who: typeof elena, more: Partial<File>, s = base) => { const r = startFile(s, who, wants(more), now); return r.ok ? null : r.problem }
+  const get = (s: State, id = 'x') => s.files.find((f) => f.id === id)!
+
+  it('knows the type by the name, and refuses a page or a program', () => {
+    expect(typeOf('Plano de la sala.PDF')).toBe('application/pdf')
+    for (const name of ['a.html', 'a.svg', 'a.pdf.html', 'a.exe', 'pdf', '.pdf', 'a.', 'a.constructor']) expect(typeOf(name)).toBeNull()
+    expect(Object.values(ALLOWED).some((t) => /html|svg|xml$/.test(t))).toBe(false)
+  })
+  it('lets the crew add to their own open jobs, never in private', () => {
+    for (const folder of FOLDERS) expect(mayAdd(base, marta, { job: 'o1', folder, private: false })).toBe(!privateByDefault(folder))
+    expect(mayAdd(base, marta, { job: 'o1', folder: 'plans', private: true })).toBe(false)
+    for (const job of ['o2', 'o8', 'nada', null]) expect(mayAdd(base, marta, { job, folder: 'plans', private: false })).toBe(false)
+    for (const job of ['o2', 'o8', null]) expect(mayAdd(base, elena, { job, folder: 'contracts', private: true })).toBe(true)
+    expect(mayAdd(base, elena, { job: 'nada', folder: 'plans', private: false })).toBe(false)
+  })
+  it('shows a file only when it has arrived, and only to those who may see it', () => {
+    const half = startFile(base, marta, wants(), now)
+    if (!half.ok) throw new Error()
+    expect(viewFor(half.state, elena).files.some((f) => f.id === 'x')).toBe(false)
+    expect(wrote(base, half.state)).toEqual([])
+    const s = add(base, marta)
+    expect(wrote(base, s)).toEqual([{ code: 'file', file: 'x', name: 'Plano.pdf', folder: 'plans', removed: false }])
+    for (const [who, sees] of [[elena, true], [marta, true], [ivan, true], [person('noel'), false]] as const) expect(maySee(s, who, get(s))).toBe(sees)
+    expect(viewFor(base, marta).files.map((f) => f.id)).toEqual(['f1', 'f4', 'f5', 'f6'])
+    // A file of the business never goes to the crew, whatever its mark says.
+    expect(maySee(base, marta, { ...base.files.find((f) => !f.job)!, private: false })).toBe(false)
+    expect(maySee(run(base, elena, { do: 'editOrder', id: 'o1', set: { crew: ['ivan'] } }), marta, get(base, 'f1'))).toBe(false)
+  })
+  it('saves it once, and never on top of another', () => {
+    const s = add(base, marta)
+    expect(add(s, marta)).toBe(s)
+    expect(refused(ivan, {}, s)).toBe('gone')
+    expect(refused(marta, { job: 'o3' }, s)).toBe('gone')
+    expect(finishFile(s, ivan, 'x', now)).toMatchObject({ problem: 'gone' })
+    // One that did not arrive can begin again in another folder, and counts once.
+    const twice = [wants(), wants({ folder: 'other' })].reduce((state, f) => { const r = startFile(state, marta, f, now); if (!r.ok) throw new Error(r.problem); return r.state }, base)
+    expect(twice.files.filter((f) => f.id === 'x')).toMatchObject([{ folder: 'other', ready: false }])
+  })
+  it('counts the size, one by one and together', () => {
+    expect(refused(marta, { size: MAX_FILE })).toBeNull()
+    for (const size of [0, MAX_FILE + 1]) expect(refused(marta, { size })).toBe('fileSize')
+    const full = { ...base, files: [{ ...base.files[0], size: MAX_COMPANY - 999 }] }
+    expect(refused(marta, {}, full)).toBe('full')
+    expect(refused(marta, { name: 'x.svg' })).toBe('fileType')
+    expect(refused(marta, { folder: 'receipts' })).toBe('notAllowed')
+  })
+  it('hides a file with its name everywhere, and shows it again', () => {
+    const s = add(base, marta, { name: 'SECRETO.pdf' })
+    const hidden = run(s, elena, { do: 'editFile', id: 'x', set: { private: true } })
+    expect(JSON.stringify(viewFor(hidden, marta))).not.toMatch(/SECRETO/)
+    expect(problem(hidden, marta, { do: 'removeFile', id: 'x' })).toBe('gone')
+    expect(JSON.stringify(viewFor(run(hidden, elena, { do: 'removeFile', id: 'x' }), marta))).not.toMatch(/SECRETO/)
+    expect(viewFor(run(hidden, elena, { do: 'editFile', id: 'x', set: { private: false } }), marta).files).toEqual(viewFor(s, marta).files)
+  })
+  it('makes a file private when it goes into a private folder, unless the owner says otherwise', () => {
+    const edit = (set: Extract<Action, { do: 'editFile' }>['set']) => get(run(base, elena, { do: 'editFile', id: 'f1', set }), 'f1')
+    expect(edit({ folder: 'receipts' })).toMatchObject({ folder: 'receipts', private: true })
+    expect(edit({ folder: 'receipts', private: false }).private).toBe(false)
+    expect(edit({ folder: 'other' }).private).toBe(false)
+  })
+  it('keeps the end of the name', () => {
+    const named = (name: string) => get(run(base, elena, { do: 'editFile', id: 'f1', set: { name } }), 'f1')
+    expect(named('Medidas').name).toBe('Medidas.pdf')
+    expect(named('Medidas.PDF').name).toBe('Medidas.PDF')
+    expect(named('Medidas.html')).toMatchObject({ name: 'Medidas.html.pdf', type: 'application/pdf' })
+  })
+  it('lets the crew remove only what they added', () => {
+    const remove: Action = { do: 'removeFile', id: 'f1' }
+    const s = run(base, marta, remove, remove)
+    expect(s.files.some((f) => f.id === 'f1')).toBe(false)
+    expect(wrote(base, s)).toEqual([{ code: 'file', file: 'f1', name: 'Kitchen measurements.pdf', folder: 'plans', removed: true }])
+    expect(problem(base, ivan, remove)).toBe('notAllowed')
+    expect(problem(base, person('noel'), remove)).toBe('gone')
+    expect(problem(run(base, elena, move('o1', 'done')), marta, remove)).toBe('locked')
+    expect(problem(base, marta, { do: 'removeFile', id: 'f7' })).toBe('gone')
   })
 })

@@ -24,7 +24,7 @@ export function PlanSheet({ job, visit, onClose }: { job: string; visit?: Visit;
         <Field label={tx('Hora', 'Time')} type="time" optional value={time} onChange={(e) => setTime(e.target.value)} />
       </div>
       <People label={tx('Quién va', 'Who goes')} from={owner.people.filter((p) => p.active || people.includes(p.id))} value={people} onChange={setPeople} />
-      <p className="text-small text-soft">{tx('Solo quien está en el equipo de la orden la ve en su teléfono.', 'Only people on the order’s crew see it on their phone.')}</p>
+      <p className="text-sm text-soft">{tx('Solo quien está en el equipo del trabajo la ve en su teléfono.', 'Only people on the job’s crew see it on their phone.')}</p>
       <Field label={tx('Qué se hará', 'What will be done')} optional lines={3} maxLength={1000} value={plan} onChange={(e) => setPlan(e.target.value)} />
       {trouble}
     </Sheet>
@@ -60,16 +60,16 @@ export function ReportSheet({ job, visit, onClose }: { job: string; visit?: Visi
   const submit = async () => { if (await save({ do: 'reportVisit', id, job, day, people, report: report.trim(), tasks: look ? [] : done }, ...photos.map((p) => () => addPhoto(id, p.id, p.picture)))) onClose() }
   return (
     <Sheet title={tx('Reporte de visita', 'Visit report')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar reporte', 'Save report')}</Button>}>
-      <p className="text-soft">{order.number} · {order.title}</p>
+      <p className="text-soft">{order.number}, {order.title}</p>
       <Field label={look ? tx('Qué viste y qué mediste', 'What you saw and measured') : tx('Qué se hizo y qué falta', 'What was done and what is left')} required lines={4} maxLength={4000} value={report} onChange={(e) => setReport(e.target.value)} />
-      {left.length > 0 && <fieldset><legend className="mb-1.5 text-small font-medium">{tx('Tareas que quedaron listas', 'Tasks now finished')}</legend>{left.map((t) => <Tick key={t.id} checked={done.includes(t.id)} onChange={(on) => setDone(on ? [...done, t.id] : done.filter((x) => x !== t.id))}>{t.what}</Tick>)}</fieldset>}
+      {left.length > 0 && <fieldset><legend className="mb-1.5 text-sm font-medium">{tx('Tareas que quedaron listas', 'Tasks now finished')}</legend>{left.map((t) => <Tick key={t.id} checked={done.includes(t.id)} onChange={(on) => setDone(on ? [...done, t.id] : done.filter((x) => x !== t.id))}>{t.what}</Tick>)}</fieldset>}
       <div>
-        <p className="mb-1.5 text-small font-medium">{tx('Fotos', 'Photos')}</p>
+        <p className="mb-1.5 text-sm font-medium">{tx('Fotos', 'Photos')}</p>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
           {photos.map((p, i) => (
-            <div key={p.id} className="relative"><img src={p.src} alt={tx(`Foto nueva ${i + 1}`, `New photo ${i + 1}`)} className="aspect-square w-full border border-rule object-cover" /><button type="button" aria-label={tx(`Quitar foto ${i + 1}`, `Remove photo ${i + 1}`)} className="absolute top-0 right-0 grid size-11 place-items-center bg-teal text-white" onClick={() => setPhotos(photos.filter((x) => x !== p))}><Icon name="close" /></button></div>
+            <div key={p.id} className="relative"><img src={p.src} alt={tx(`Foto nueva ${i + 1}`, `New photo ${i + 1}`)} className="aspect-square w-full rounded-md object-cover outline outline-1 -outline-offset-1 outline-black/10" /><button type="button" aria-label={tx(`Quitar foto ${i + 1}`, `Remove photo ${i + 1}`)} className="absolute top-1 right-1 grid size-9 place-items-center rounded-md bg-ink/80 text-white" onClick={() => setPhotos(photos.filter((x) => x !== p))}><Icon name="close" /></button></div>
           ))}
-          <label className="grid aspect-square cursor-pointer place-content-center justify-items-center gap-1 border border-edge text-small font-semibold hover:bg-shade has-focus-visible:outline-3 has-focus-visible:outline-teal"><Icon name="camera" className="size-6" />{tx('Añadir', 'Add')}<input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { void pick(e.target.files); e.target.value = '' }} /></label>
+          <label className="grid aspect-square cursor-pointer place-content-center justify-items-center gap-1 rounded-md border border-dashed border-input text-sm font-medium hover:bg-muted has-focus-visible:outline-2 has-focus-visible:outline-brand"><Icon name="camera" className="size-6" />{tx('Añadir', 'Add')}<input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { void pick(e.target.files); e.target.value = '' }} /></label>
         </div>
         {unread && <p role="alert" className="mt-2 font-medium text-bad">{tx('Una foto no se pudo leer. Prueba con otra.', 'One photo could not be read. Try another.')}</p>}
       </div>
