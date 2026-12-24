@@ -1,0 +1,53 @@
+import { waitUntil } from '@vercel/functions'
+import type pg from 'pg'
+import { createAuth, LINK_MINUTES, type Auth } from './auth.ts'
+import { resend } from './mail.ts'
+
+// Reads the settings from the environment. README.md lists them.
+
+type Env = Record<string, string | undefined>
+const why = (error: unknown) => (error instanceof Error ? error.message : 'unknown error')
+
+const sendLink = (env: Env) => async (to: string, url: string) => {
+  const mailer = resend(env)
+  if (!mailer) return console.log(`Sign-in link for ${to}: ${url}`)
+  const sent = mailer.send({
+    to: [to],
+    subject: 'Swamp: tu enlace para entrar / your sign-in link',
+    text: `Abre este enlace para entrar a Swamp. Dura ${LINK_MINUTES} minutos y sirve una sola vez.\nOpen this link to sign in to Swamp. It lasts ${LINK_MINUTES} minutes and works once.\n\n${url}\n\nSi no lo pediste, ignora este correo.\nIf you didn’t ask for it, ignore this email.`,
+  })
+  // Nobody waits for it. A failure or a delay in the answer would tell a stranger who works here.
+  waitUntil(sent.catch((error) => console.error('swamp: a sign-in email was not sent:', why(error))))
+}
+
+/** Production uses its own domain. Any other branch uses the address that Vercel gives it. */
+const address = (env: Env) => {
+  const host = (env.VERCEL_ENV === 'production' ? env.VERCEL_PROJECT_PRODUCTION_URL : env.VERCEL_BRANCH_URL) || env.VERCEL_URL
+  return env.SITE_URL || (host && `https://${host}`)
+}
+
+export function siteAuth(pool: pg.Pool, env: Env) {
+  const site = address(env)
+  // On Vercel nobody can enter without email, so a missing key stops everything at once and shows in the log.
+  const missing = [!site && 'SITE_URL', ...['AUTH_SECRET', ...(env.VERCEL ? ['RESEND_API_KEY', 'EMAIL_FROM'] : [])].map((name) => !env[name] && name)].filter(Boolean)
+  if (missing.length) throw new Error(`swamp: missing ${missing.join(', ')}`)
+  return createAuth({ pool, site: new URL(site!).origin, secret: env.AUTH_SECRET!, sendLink: sendLink(env) })
+}
+
+/** Vercel sends every address under /api/auth to one file and puts the rest of the address in ?path=. */
+function originalAddress(request: Request): Request {
+  const url = new URL(request.url)
+  const path = url.searchParams.get('path')
+  if (path === null) return request
+  url.searchParams.delete('path')
+  url.pathname = `/api/auth/${path}`
+  return new Request(url, request)
+}
+
+/** Every address under /api/auth. An error that the library lets through never reaches the visitor. */
+export const createAuthApi = (auth: Pick<Auth, 'handler'>) => async (request: Request): Promise<Response> => {
+  try { return await auth.handler(originalAddress(request)) } catch (error) {
+    console.error('swamp:', why(error))
+    return Response.json({ error: 'server' }, { status: 500, headers: { 'cache-control': 'no-store' } })
+  }
+}

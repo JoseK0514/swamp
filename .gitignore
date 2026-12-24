@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-demo/
+.vercel/
+.env
+.env.*
+*.log
+.DS_Store
+*.tsbuildinfo
