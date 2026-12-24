@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLang } from './lang'
 import { Button, Field } from './ui/kit'
 import { Logo } from './ui/Mark'
@@ -11,12 +11,20 @@ async function ask(path: string, init?: RequestInit): Promise<Answer> {
   } catch { return 'offline' }
 }
 
+const tokenHere = () => location.hash.match(/^#entrar-(.+)$/)?.[1]
+
 /** Asks for a link. When the address already carries one, waits for a tap, because mail scanners open links too. */
 export function SignIn({ onDone }: { onDone: () => void }) {
   const { lang, setLang, tx } = useLang()
-  const [token, setToken] = useState(() => location.hash.match(/^#entrar-(.+)$/)?.[1])
+  const [token, setToken] = useState(tokenHere)
   const [email, setEmail] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
+  // The link can open in a tab that already shows this page.
+  useEffect(() => {
+    const arrive = () => { const next = tokenHere(); if (next) { setToken(next); setAnswer(null) } }
+    addEventListener('hashchange', arrive)
+    return () => removeEventListener('hashchange', arrive)
+  }, [])
   const enter = async () => {
     const a = await ask(`/magic-link/verify?token=${encodeURIComponent(token!)}`)
     if (a === 'refused') { setToken(undefined); history.replaceState(null, '', location.pathname) }
@@ -34,12 +42,12 @@ export function SignIn({ onDone }: { onDone: () => void }) {
         {answer && answer !== 'ok' && <p role="alert" className="mb-4 font-medium text-bad">{trouble[answer]}</p>}
         {token ? <Button look="main" className="w-full" onClick={enter}>{tx('Entrar', 'Sign in')}</Button> : answer === 'ok' ? (
           <>
-            <p role="status">{tx('Si ese correo está en la lista, el enlace va en camino. Dura 10 minutos y sirve una sola vez.', 'If that email is on the list, the link is on its way. It lasts 10 minutes and works once.')}</p>
-            <Button className="mt-5 w-full" onClick={() => setAnswer(null)}>{tx('No llegó, pedir otro', 'It didn’t arrive, ask again')}</Button>
+            <p role="status">{tx(`Si ${email.trim()} tiene acceso, el enlace va en camino. Dura 10 minutos y sirve una sola vez. Si no llega, busca en el correo no deseado o prueba con otro correo.`, `If ${email.trim()} has access, the link is on its way. It lasts 10 minutes and works once. If it doesn’t arrive, check your spam folder or try another email.`)}</p>
+            <Button className="mt-5 w-full" onClick={() => setAnswer(null)}>{tx('Usar otro correo', 'Use another email')}</Button>
           </>
         ) : (
           <form className="space-y-5" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await send(); setBusy(false) }}>
-            <Field label={tx('Tu correo', 'Your email')} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Field label={tx('Tu correo', 'Your email')} type="email" autoFocus={!!email} autoComplete="email" maxLength={200} required missing={tx('Escribe tu correo.', 'Enter your email.')} value={email} onChange={(e) => setEmail(e.target.value)} />
             <Button look="main" type="submit" className="w-full" busy={busy}>{tx('Enviarme un enlace', 'Send me a link')}</Button>
           </form>
         )}

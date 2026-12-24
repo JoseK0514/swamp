@@ -9,8 +9,11 @@ import { Button } from './kit'
 
 type Of = { kind: 'estimate' | 'invoice'; id: string }
 
+/** A paper that still counts. A draft, a voided one or a refused one is never printed. */
+export const printable = (doc: Estimate | Invoice) => !!doc.sent && ('void' in doc ? !doc.void : doc.answer !== 'declined' && doc.answer !== 'withdrawn')
+
 /** Prints the client's copy. One that no longer counts is not offered, so no paper can ask for its money. */
-export function PrintButton({ kind, id }: Of) {
+export function PrintButton({ kind, id, look }: Of & { look?: 'main' | 'plain' }) {
   const { view } = useStore()
   const { tx } = useLang()
   const [times, setTimes] = useState(0)
@@ -18,7 +21,7 @@ export function PrintButton({ kind, id }: Of) {
   const estimate = kind === 'estimate' ? owner?.estimates.find((e) => e.id === id) : undefined
   const invoice = kind === 'invoice' ? owner?.invoices.find((i) => i.id === id) : undefined
   const doc = estimate ?? invoice
-  if (!doc?.sent || invoice?.void || estimate?.answer === 'declined' || estimate?.answer === 'withdrawn') return null
+  if (!doc || !printable(doc)) return null
   const name = estimate ? tx('Estimado', 'Estimate') : tx('Factura', 'Invoice')
   const print = () => {
     flushSync(() => setTimes(times + 1))
@@ -30,7 +33,7 @@ export function PrintButton({ kind, id }: Of) {
   }
   return (
     <>
-      <Button onClick={print}>{tx('Imprimir o guardar PDF', 'Print or save as PDF')}</Button>
+      <Button look={look} onClick={print}>{tx('Imprimir o guardar PDF', 'Print or save PDF')}</Button>
       {/* A phone draws the page after print() returns, so the paper stays. A new key puts the last one asked for at the end of the body. */}
       {times > 0 && createPortal(<Paper key={times} name={name} estimate={estimate} invoice={invoice} />, document.body, String(times))}
     </>
@@ -65,7 +68,7 @@ function Paper({ name, estimate, invoice }: { name: string; estimate?: Estimate;
       <p className="lines">{doc.what}</p>
       <table>
         <tbody>
-          <tr><th scope="row">{tx('Cantidad', 'Amount')}</th><td>{usd(doc.amount)}</td></tr>
+          <tr><th scope="row">{tx('Precio', 'Price')}</th><td>{usd(doc.amount)}</td></tr>
           {!!doc.taxRate && <tr><th scope="row">{owner.settings[0]?.taxName} {doc.taxRate}%</th><td>{usd(taxOf(doc))}</td></tr>}
           <tr className="strong"><th scope="row">Total</th><td>{usd(totalOf(doc))}</td></tr>
           {payments.map((p) => <tr key={p.id}><th scope="row">{tx('Pago recibido', 'Payment received')}, {withYear(p.day)}</th><td>-{usd(p.amount)}</td></tr>)}

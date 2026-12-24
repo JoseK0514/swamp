@@ -44,7 +44,7 @@ export function seed(today: Day): State {
       order('o3', 'A-1051', 'brisa', 'Paint front wall and sign', -9, ['marta', 'noel'], { about: 'The customer approved the outside color. Bring the 12 ft ladder.', quote: true, started: d(-5), limit: 3200, note: 'The customer asked about a second sign.' }),
       order('o4', 'A-1053', 'colmena', 'Install hallway lights', -4, ['ivan'], { days: 15, about: 'Eight lights. The material is already at the office.' }),
       order('o5', 'A-1054', 'faro', 'Clear kitchen sink drain', -1, [], { days: 7, urgent: true }),
-      order('o11', 'A-1055', 'colmena', 'Divide the meeting room', -8, ['marta'], { days: 20, quote: true, about: 'Drywall partition with a door. The customer wants to see the price first.' }),
+      order('o11', 'A-1055', 'colmena', 'Divide the meeting room', -8, ['marta'], { days: 20, quote: true, about: 'Drywall partition with a door. The customer wants to approve it first.' }),
       order('o12', 'A-1056', 'brisa', 'Repair patio roof', -2, [], { quote: true }),
       order('o6', 'A-1038', 'norte', 'Replace water-stained ceiling tiles', -28, ['marta'], { begun: d(-8), stage: 'review', limit: 900 }),
       order('o7', 'A-1031', 'colmena', 'New locks for two offices', -41, ['ivan'], { stage: 'done', begun: d(-12), closed: d(-12), limit: 480 }),

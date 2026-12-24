@@ -229,6 +229,11 @@ describe('/api/file', () => {
     expect((await open(elena, 'f2')).status).toBe(302)
     expect((await open(marta, 'f2')).status).toBe(404)
   })
+  it('hides from the crew what an owner sends about money, whatever the phone says', async () => {
+    await add(elena, { id: 'f2', name: 'Receipt.jpg', type: 'image/jpeg', folder: 'photos' })
+    expect((await stored()).find((f) => f.id === 'f2')).toMatchObject({ private: true })
+    expect([(await open(elena, 'f2')).status, (await open(marta, 'f2')).status]).toEqual([302, 404])
+  })
   it('keeps two companies apart, even with the same id', async () => {
     await add(marta)
     expect((await open(otra)).status).toBe(404)

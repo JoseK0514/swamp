@@ -21,8 +21,8 @@ GitHub runs the type check and the last three rows on every push and pull reques
 ## How a job moves
 
 - A job can start at once, or wait for an approved estimate. While it waits, its days do not count and nobody can finish tasks. A visit to look at it is fine.
-- On the board, a job goes from To do to In progress, To review and Done. Only the owner marks it as done.
-- The owner writes an estimate and records that it was sent. It gets a number such as E2026-001 and never changes. A new price is a new estimate, and one job never has two waiting for an answer.
+- On the board, a job goes from To do to In progress, Ready to check and Done. Only the owner marks it as done.
+- The owner writes an estimate and finishes it. It gets a number such as E2026-001 and never changes. The owner prints it or saves the PDF, and sends it. A new price is a new estimate, and one job never has two waiting for an answer.
 - The owner records the customer's answer. An approval starts the clock. The owner can also start without one.
 - Invoices have their own numbers, such as 2026-001. The job shows how much of the approved amount is left to bill.
 - Estimates and invoices print from the browser, or save as PDF.

@@ -23,12 +23,14 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Tax is one optional percent with the name that the company wrote (`taxName`). Never decide whether something is taxed.
 - Work and money are separate. A job can be billed and unfinished, or finished and not billed.
 - A job can wait for an approved estimate (`quote`). `started` is the day it was approved or the owner began anyway, and its days count from there. While it waits, no task can be finished.
-- An estimate or an invoice gets its number when it is sent (E2026-001 and 2026-001). After that it never changes: the owner makes another. One job never has two estimates waiting for an answer.
+- An estimate or an invoice gets its number when the owner finishes it (E2026-001 and 2026-001). The code calls that `sent`, but the owner sends the paper, not the program, so no button or message says that the program sent it. After that it never changes: the owner makes another. One job never has two estimates waiting for an answer.
 - Nobody types a percent. Progress is the number of finished tasks.
 - `moveOrder` moves a card. `begun` says that the work started. A visit from before the approval never sets it. `phaseOf` only reads it.
 - A change to a job writes its own line in `notes`, as a code and values, never a sentence. Lines about money are private.
 - Every table and query names its company. The checks fail when one does not. The tables for sign-in are shared.
 - Every change is a named action, checked in `server/input.ts`. New things bring their id, so a retry saves once.
+- The limits of every field are `MAX` in `src/domain/actions.ts`. The forms and `server/input.ts` use the same ones.
+- What an owner adds as a file starts private when its name speaks of money, or when nobody can tell what it is (`startsPrivate` in `src/domain/files.ts`). The server decides it, and the owner changes it in the file's row.
 - A new field needs a column in a new numbered file in `db/`, and its name in `server/data.ts`. Never edit a file that was already applied. `applyFiles` runs them for tests and for real databases.
 - Answers and logs never carry a database error's details, or say who may sign in.
 - Run all four test and build commands after a change. GitHub runs them too.
@@ -41,6 +43,11 @@ For small service companies anywhere in the United States. The mainland comes fi
 - The page is a gray canvas with one white surface. Green is for the main button and what is chosen. Red is only for late or lost. Take colors, sizes and corners from `src/styles.css`.
 - A status is `PhaseMark` and its words. The lily pad is the logo and fills as the job moves. No pills, gradients or tinted notice boxes. A notice is a plain sentence.
 - One main button per screen: the next thing to do.
+- Every state, date and problem gets its words from `useLabels` in `src/labels.ts`. A field says what is missing in our words, under it (`missing` and `wrong` in `src/ui/kit.tsx`).
+- Only the checkbox finishes a task. The words open the job.
+- What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`).
+- A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`). Do not write it again in a screen.
+- Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case.
 - Dragging is for a mouse. Everything it does is also in the card's menu and on the keyboard.
 - `vercel.json` blocks inline scripts and `<style>`. Put styles in `src/styles.css`, also the ones for printing. A library that adds its own `<style>` needs its styles imported.
 - Write copy in Spanish and English together with `tx(es, en)`. English is the default. Short, active and specific. An empty list says what to do next.

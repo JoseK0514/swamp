@@ -53,7 +53,7 @@ describe('sending a file', () => {
     expect(await send().done).toBe('notSent')
     sent = (r) => r.end(0)
     expect(await send().done).toBe('offline')
-    for (const [status, why] of [[401, 'signed-out'], [503, 'noStorage'], [500, 'offline']] as const) {
+    for (const [status, why] of [[401, 'signed-out'], [400, 'input'], [503, 'noStorage'], [500, 'offline']] as const) {
       answers['POST /api/file'] = say({}, status)
       expect(await send().done).toBe(why)
     }

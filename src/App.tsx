@@ -1,13 +1,15 @@
-import { CaretUpDownIcon, CheckIcon, SignOutIcon, TranslateIcon } from '@phosphor-icons/react'
+import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { phaseOf } from './domain/work'
+import { addressOf } from './labels'
 import { useLang } from './lang'
+import { Customers, CustomerSheet } from './screens/Customers'
 import { JobPage } from './screens/job/JobPage'
 import { Jobs, search } from './screens/Jobs'
 import { Money } from './screens/Money'
@@ -17,7 +19,7 @@ import { Today } from './screens/Today'
 import { SignIn } from './SignIn'
 import { DEMO, DemoStore, LiveStore, useStore } from './store'
 import { Face } from './ui/bits'
-import { Icon, type IconName } from './ui/Icon'
+import { Icon } from './ui/Icon'
 import { Button } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
 
@@ -40,30 +42,41 @@ function DemoBar() {
   const { tx } = useLang()
   return (
     <div className="flex h-9 shrink-0 items-center justify-center gap-x-3 bg-ink px-4 text-xs text-white">
-      <span className="truncate">{tx('Datos inventados', 'Made-up data')}</span>
+      <span className="truncate max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
       <label className="flex items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
         <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={view.me.id} onChange={(e) => { become!(e.target.value); location.hash = 'today' }}>
-          <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="marta">{tx('Marta, empleada', 'Marta, crew')}</option><option value="ivan">{tx('Iván, empleado', 'Iván, crew')}</option>
+          <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option>
         </select>
       </label>
     </div>
   )
 }
 
-/** Goes to any job from any screen, with ⌘K or Ctrl K. */
-function Finder({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Every word has to be somewhere. A phone is found with or without its dashes. */
+const finds = (words: string, texts: string[]) => {
+  const all = search(texts.join(' ')), digits = all.replace(/\D/g, '')
+  return search(words).split(/\s+/).every((w) => all.includes(w) || (/^[\d().+-]{4,}$/.test(w) && digits.includes(w.replace(/\D/g, ''))))
+}
+/** Finds a customer, a job or a file from any screen, with ⌘K or Ctrl K. */
+function Finder({ open, onClose, onCustomer }: { open: boolean; onClose: () => void; onCustomer: (id: string) => void }) {
   const { view } = useStore()
   const { tx } = useLang()
-  const place = (id: string) => view.places.find((p) => p.id === id)
+  const place = (id?: string) => view.places.find((p) => p.id === id)
+  const job = (id: string | null) => view.orders.find((o) => o.id === id)
+  const go = (id: string) => { onClose(); location.hash = `job-${id}` }
+  const row = 'items-start gap-3 py-2.5'
+  const words = (big: string, small?: string) => <span className="min-w-0 grow"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
       <DialogContent aria-describedby={undefined} showCloseButton={false} className="top-[12%] translate-y-0 overflow-hidden rounded-xl border-transparent p-0 shadow-lift sm:max-w-xl">
         <DialogTitle className="sr-only">{tx('Buscar', 'Search')}</DialogTitle>
-        <Command filter={(value, words) => (search(value).includes(search(words)) ? 1 : 0)}>
-          <CommandInput placeholder={tx('Trabajo, cliente, dirección o teléfono', 'Job, customer, address or phone')} className="h-12 text-base md:text-sm" />
-          <CommandList className="max-h-[60dvh]">
-            <CommandEmpty>{tx('Ningún trabajo coincide.', 'No job matches.')}</CommandEmpty>
-            <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={[o.title, o.number, p?.name, p?.address, p?.town, p?.phone, o.id].join(' ')} onSelect={() => { location.hash = `job-${o.id}`; onClose() }} className="py-2.5"><PhaseMark phase={phaseOf(o)} /><span className="min-w-0 grow truncate">{o.title}</span><span className="shrink-0 text-xs text-soft">{p?.name}</span></CommandItem> })}</CommandGroup>
+        <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
+          <CommandInput placeholder={tx('Cliente, trabajo, teléfono o archivo', 'Customer, job, phone or file')} className="h-12 text-base md:text-sm" />
+          <CommandList label={tx('Resultados', 'Results')} className="max-h-[60dvh]">
+            <CommandEmpty>{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
+            <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact)}<span className="shrink-0 tabular-nums">{p.phone}</span></CommandItem>)}</CommandGroup>
+            <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
+            <CommandGroup heading={tx('Archivos', 'Files')}>{view.files.flatMap((f) => { const o = job(f.job); return o ? [<CommandItem key={f.id} value={`file ${f.id}`} keywords={[f.name]} onSelect={() => go(o.id)} className={row}><FileIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(f.name, o.title)}</CommandItem>] : [] })}</CommandGroup>
           </CommandList>
         </Command>
       </DialogContent>
@@ -72,14 +85,13 @@ function Finder({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 function Account({ small }: { small?: boolean }) {
-  const { view, signOut, switchCompany } = useStore()
+  const { view, signOut } = useStore()
   const { lang, setLang, tx } = useLang()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{small ? <Base variant="ghost" size="icon" aria-label={tx('Tu cuenta', 'Your account')}><Face id={view.me.id} className="size-7" /></Base>
         : <button type="button" className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-ink/5"><Face id={view.me.id} className="size-7" /><span className="min-w-0 grow truncate font-medium">{view.me.name}</span><CaretUpDownIcon aria-hidden="true" className="size-4 text-soft" /></button>}</DropdownMenuTrigger>
       <DropdownMenuContent align={small ? 'end' : 'start'} side={small ? 'bottom' : 'top'} className="min-w-56">
-        {small && view.companies.length > 1 && <><DropdownMenuLabel className="text-xs font-normal text-soft">{tx('Negocio', 'Business')}</DropdownMenuLabel>{view.companies.map((c) => <DropdownMenuItem key={c.id} onSelect={() => c.id !== view.companyId && switchCompany(c.id)}><span className="grow">{c.name}</span>{c.id === view.companyId && <CheckIcon weight="bold" className="text-brand" />}</DropdownMenuItem>)}<DropdownMenuSeparator /></>}
         <DropdownMenuItem lang={lang === 'es' ? 'en' : 'es'} onSelect={() => setLang(lang === 'es' ? 'en' : 'es')}><TranslateIcon />{lang === 'es' ? 'English' : 'Español'}</DropdownMenuItem>
         {signOut && <DropdownMenuItem onSelect={() => void signOut()}><SignOutIcon />{tx('Cerrar sesión', 'Sign out')}</DropdownMenuItem>}
       </DropdownMenuContent>
@@ -87,15 +99,21 @@ function Account({ small }: { small?: boolean }) {
   )
 }
 
-function Company() {
+/** The name of the business. It opens the other ones, and on a phone the settings too. */
+function Company({ small }: { small?: boolean }) {
   const { view, switchCompany } = useStore()
   const { tx } = useLang()
-  const name = <><Logo /><span className="min-w-0 grow truncate text-sm font-semibold">{view.company || 'Swamp'}</span></>
-  if (view.companies.length < 2) return <p className="flex min-h-11 items-center gap-2.5 px-2">{name}</p>
+  const many = view.companies.length > 1, settings = small && !!view.owner
+  const name = <><Logo className={small ? 'size-6' : undefined} /><span className="min-w-0 truncate text-sm font-semibold">{view.company || 'Swamp'}</span></>
+  if (!many && !settings) return <p className="flex min-h-11 min-w-0 items-center gap-2.5 px-2">{name}</p>
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild><button type="button" aria-label={tx(`${view.company}. Cambiar de negocio`, `${view.company}. Switch business`)} className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-ink/5">{name}<CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-soft" /></button></DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">{view.companies.map((c) => <DropdownMenuItem key={c.id} onSelect={() => c.id !== view.companyId && switchCompany(c.id)}><span className="grow">{c.name}</span>{c.id === view.companyId && <CheckIcon weight="bold" className="text-brand" />}</DropdownMenuItem>)}</DropdownMenuContent>
+      <DropdownMenuTrigger asChild><button type="button" className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-left hover:bg-ink/5 md:w-full">{name}<span className="sr-only">. {settings ? tx('Negocio y ajustes', 'Business and settings') : tx('Cambiar de negocio', 'Switch business')}</span><CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-soft md:ml-auto" /></button></DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-56">
+        {many && view.companies.map((c) => <DropdownMenuItem key={c.id} onSelect={() => c.id !== view.companyId && switchCompany(c.id)}><span className="grow">{c.name}</span>{c.id === view.companyId && <CheckIcon weight="bold" className="text-brand" />}</DropdownMenuItem>)}
+        {many && settings && <DropdownMenuSeparator />}
+        {settings && <DropdownMenuItem onSelect={() => { location.hash = 'settings' }}><Icon name="settings" />{tx('Ajustes', 'Settings')}</DropdownMenuItem>}
+      </DropdownMenuContent>
     </DropdownMenu>
   )
 }
@@ -107,6 +125,7 @@ function Frame() {
   const main = useRef<HTMLElement>(null)
   const first = useRef(true)
   const [finding, setFinding] = useState(false)
+  const [customer, setCustomer] = useState<string | null>(null)
   // The keyboard and the screen reader go with the page.
   useEffect(() => {
     if (first.current) { first.current = false; return }
@@ -121,33 +140,38 @@ function Frame() {
   }, [])
   const owner = !!view.owner
   const job = screen.match(/^job-([\w-]+)$/)?.[1]
-  const places: [string, string, IconName][] = [
-    ['today', tx('Hoy', 'Today'), 'today'], ['jobs', tx('Trabajos', 'Jobs'), 'jobs'], ['schedule', tx('Agenda', 'Schedule'), 'schedule'],
-    ...(owner ? [['money', tx('Dinero', 'Money'), 'money'], ['settings', tx('Ajustes', 'Settings'), 'settings']] as [string, string, IconName][] : []),
+  const places: [string, string, Picture][] = [
+    ['today', tx('Hoy', 'Today'), SunHorizonIcon], ['jobs', tx('Trabajos', 'Jobs'), KanbanIcon], ['schedule', tx('Agenda', 'Schedule'), CalendarBlankIcon],
+    ...(owner ? [['customers', tx('Clientes', 'Customers'), AddressBookIcon], ['money', tx('Dinero', 'Money'), CurrencyDollarIcon], ['settings', tx('Ajustes', 'Settings'), GearSixIcon]] as [string, string, Picture][] : []),
   ]
   const here = job ? 'jobs' : places.some(([p]) => p === screen) ? screen : 'today'
+  // Two jobs in two tabs have two names, and so do the pages in the history.
+  const title = [job ? view.orders.find((o) => o.id === job)?.title : places.find(([p]) => p === here)![1], view.company].filter(Boolean).join(', ')
+  useEffect(() => { document.title = title; return () => { document.title = 'Swamp' } }, [title])
+  const who = `${view.companyId} ${view.me.id}`
   return (
-    <div className="flex min-h-dvh flex-col md:h-dvh">
+    <div className="flex min-h-dvh flex-col md:h-dvh md:overflow-hidden">
       {DEMO && <DemoBar />}
       <div className="flex min-h-0 grow flex-col md:grid md:grid-cols-[14.5rem_minmax(0,1fr)]">
-        <div className="flex h-13 shrink-0 items-center justify-between gap-2 bg-white px-4 md:hidden"><span className="flex min-w-0 items-center gap-2.5"><Logo className="size-6" /><span className="truncate text-sm font-semibold">{view.company}</span></span><span className="flex shrink-0"><Button look="quiet" icon="search" aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
-        <div className="hidden min-h-0 flex-col gap-1 p-3 md:flex">
+        <div className="flex h-13 shrink-0 items-center justify-between gap-2 bg-white px-2 md:hidden"><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
+        <div className="hidden min-h-0 flex-col gap-1 overflow-y-auto p-3 md:flex">
           <Company />
           <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
           <nav aria-label={tx('Secciones', 'Sections')} className="flex flex-col gap-0.5">
-            {places.map(([to, name, icon]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-ink/75 hover:bg-ink/5 aria-[current]:bg-ink/7 aria-[current]:text-ink"><Icon name={icon} full={here === to} className={`size-[1.125rem] ${here === to ? 'text-brand' : ''}`} />{name}</a>)}
+            {places.map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-ink/75 hover:bg-ink/5 aria-[current]:bg-ink/7 aria-[current]:text-ink"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className={`shrink-0 size-[1.125rem] ${here === to ? 'text-brand' : ''}`} />{name}</a>)}
           </nav>
           <div className="mt-auto"><Account /></div>
         </div>
-        <main id="main" ref={main} className="min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card">
-          {job ? <JobPage key={job} id={job} /> : here === 'jobs' ? <Jobs /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'settings' ? <Settings /> : <Today />}
+        <main id="main" ref={main} className="relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card">
+          {job ? <JobPage key={job} id={job} /> : here === 'jobs' ? <Jobs /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
         </main>
       </div>
       <nav aria-label={tx('Secciones', 'Sections')} className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {places.map(([to, name, icon]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 min-w-0 place-content-center justify-items-center gap-0.5 text-xs font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Icon name={icon} full={here === to} className="size-6" />{name}</a>)}
+        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 min-w-0 place-content-center justify-items-center gap-0.5 text-xs font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="max-w-full truncate px-0.5 max-[19rem]:sr-only">{name}</span></a>)}
       </nav>
-      <Finder open={finding} onClose={() => setFinding(false)} />
-      <Toaster />
+      <Finder open={finding} onClose={() => setFinding(false)} onCustomer={setCustomer} />
+      {customer && <CustomerSheet key={customer} id={customer} onClose={() => setCustomer(null)} />}
+      <Toaster label={tx('Avisos', 'Notifications')} />
     </div>
   )
 }

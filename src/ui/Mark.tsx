@@ -1,4 +1,5 @@
 import type { Phase } from '../domain/types'
+import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 
 // A lily pad is a circle with a notch. It is the logo, and it fills up as a job moves.
@@ -42,4 +43,10 @@ export function TaskRing({ done, total }: { done: number; total: number }) {
       {done}/{total}
     </span>
   )
+}
+
+/** The same count in words, for a row that already has a round mark. */
+export function TaskCount({ done, total }: { done: number; total: number }) {
+  const { tx } = useLang()
+  return <span className="tabular-nums">{tx(`${done} de ${total} ${total === 1 ? 'tarea' : 'tareas'}`, `${done} of ${total} ${total === 1 ? 'task' : 'tasks'}`)}</span>
 }

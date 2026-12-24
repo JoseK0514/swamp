@@ -14,13 +14,13 @@ import { Tabs } from '../ui/kit'
 // The table starts from Orders Table by PrequelUI (MIT), 21st.dev/@infiniterraetincelle/components/orders-table.
 
 type Tab = 'toBill' | 'owed' | 'paid'
-interface Line { id: string; job: string; number: string | null; customer: string; what: string; state: string; bad: boolean; day: Day | null; amount: number | null; invoice: boolean }
+interface Line { id: string; job: string; number: string | null; customer: string; what: string; state: string; /** The same with its day, for a phone. */ line: string; bad: boolean; day: Day | null; amount: number | null; invoice: boolean }
 type Key = 'customer' | 'day' | 'amount'
 
 export function Money() {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const { invoice: words, short } = useLabels()
+  const { invoice: words, invoiceLine, short } = useLabels()
   const owner = view.owner!
   const money = moneyNow(owner, today)
   const [tab, setTab] = useState<Tab>('owed')
@@ -28,34 +28,38 @@ export function Money() {
   const [open, setOpen] = useState<{ id: string; job: string } | null>(null)
   const customer = (job: string) => owner.places.find((p) => p.id === owner.orders.find((o) => o.id === job)?.place)?.name ?? ''
   const all = owner.invoices.map((i) => ({ i, state: invoiceState(owner.payments, i, today) }))
-  const line = ({ i, state }: (typeof all)[number]): Line => ({ id: i.id, job: i.job, number: i.number, customer: customer(i.job), what: i.what, state: words[state], bad: state === 'late', day: state === 'paid' || state === 'void' ? i.sent : i.due, amount: state === 'paid' || state === 'void' || state === 'draft' ? totalOf(i) : balanceOf(owner.payments, i), invoice: true })
+  const line = ({ i, state }: (typeof all)[number]): Line => ({ id: i.id, job: i.job, number: i.number, customer: customer(i.job), what: i.what, state: words[state], line: invoiceLine(i).text, bad: state === 'late', day: state === 'paid' || state === 'void' ? i.sent : i.due, amount: state === 'paid' || state === 'void' || state === 'draft' ? totalOf(i) : balanceOf(owner.payments, i), invoice: true })
   const drafts = all.filter((r) => r.state === 'draft')
   const lines: Record<Tab, Line[]> = {
-    toBill: [...owner.orders.filter((o) => billingOf(owner, o, today) === 'toBill' && !drafts.some((d) => d.i.job === o.id)).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Finished'), bad: false, day: o.closed, amount: approvedOf(owner, o.id), invoice: false })), ...drafts.map(line)],
+    toBill: [...owner.orders.filter((o) => billingOf(owner, o, today) === 'toBill' && !drafts.some((d) => d.i.job === o.id)).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: approvedOf(owner, o.id), invoice: false })), ...drafts.map(line)],
     owed: all.filter((r) => r.state === 'sent' || r.state === 'partial' || r.state === 'late').map(line),
     paid: all.filter((r) => r.state === 'paid' || r.state === 'void').map(line),
   }
   const shown = [...lines[tab]].sort((a, b) => (sort.key === 'amount' ? (a.amount ?? 0) - (b.amount ?? 0) : (a[sort.key] ?? '').localeCompare(b[sort.key] ?? '')) * (sort.up ? 1 : -1))
-  const heads: [Key | null, string][] = [['customer', tx('Cliente', 'Customer')], [null, tx('Factura', 'Invoice')], [null, tx('Estado', 'Status')], ['day', tab === 'owed' ? tx('Vence', 'Due') : tab === 'paid' ? tx('Enviada', 'Sent') : tx('Fecha', 'Date')], ['amount', tab === 'owed' ? tx('Falta', 'Balance') : 'Total']]
-  const nothing = { toBill: tx('Todo lo terminado ya tiene factura.', 'Every finished job has its invoice.'), owed: tx('Nadie te debe.', 'No one owes you money.'), paid: tx('Los pagos completos aparecen aquí.', 'Fully paid invoices show up here.') }
+  const heads: [Key | null, string][] = [['customer', tx('Cliente', 'Customer')], [null, tx('Factura', 'Invoice')], [null, tx('Estado', 'Status')], ['day', tab === 'owed' ? tx('Vence', 'Due') : tx('Fecha', 'Date')], ['amount', tab === 'owed' ? tx('Falta', 'Balance') : 'Total']]
+  const nothing = { toBill: tx('Todo lo terminado ya tiene factura.', 'Every done job has its invoice.'), owed: tx('Nadie te debe.', 'No one owes you money.'), paid: tx('Los pagos completos aparecen aquí.', 'Fully paid invoices show up here.') }
   return (
     <>
-      <Bar title={<h1>{tx('Dinero', 'Money')}</h1>} below={<div className="px-4 md:px-6"><Tabs label={tx('Dinero', 'Money')} value={tab} onChange={setTab} items={[{ value: 'toBill', label: tx('Por facturar', 'To bill'), count: lines.toBill.length }, { value: 'owed', label: tx('Por cobrar', 'Owed'), count: lines.owed.length }, { value: 'paid', label: tx('Pagado', 'Paid'), count: lines.paid.length }]} /></div>} />
+      <Bar title={<h1>{tx('Dinero', 'Money')}</h1>} below={<div className="px-4 md:px-6"><Tabs label={tx('Dinero', 'Money')} value={tab} onChange={setTab} items={[{ value: 'toBill', label: tx('Por facturar', 'To bill'), count: lines.toBill.length }, { value: 'owed', label: tx('Por cobrar', 'Unpaid'), count: lines.owed.length }, { value: 'paid', label: tx('Pagado', 'Paid'), count: lines.paid.length }]} /></div>} />
       <div className="px-4 py-6 md:px-6">
         <p className="mb-5 flex flex-wrap items-baseline gap-x-6 gap-y-1">
-          {tab === 'paid' ? <span><span className="text-title font-semibold tabular-nums">{usd(money.collected)}</span> <span className="text-soft">{tx('cobrado este año', 'collected this year')}</span></span> : tab === 'owed' ? <><span><span className="text-title font-semibold tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</> : <span className="text-soft">{tx('Trabajos terminados y borradores que faltan por enviar.', 'Finished jobs and drafts you still have to send.')}</span>}
+          {tab === 'paid' ? <span><span className="text-title font-semibold tabular-nums">{usd(money.collected)}</span> <span className="text-soft">{tx('cobrado este año', 'collected this year')}</span></span> : tab === 'owed' ? <><span><span className="text-title font-semibold tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</> : <span className="text-soft">{tx('Trabajos terminados sin factura y facturas sin terminar.', 'Done jobs without an invoice, and invoices you haven’t finished.')}</span>}
         </p>
+        {/* The heads of the table sort on a wide screen. A phone has no heads. */}
+        {shown.length > 1 && <label className="mb-3 flex items-center gap-2 text-sm md:hidden"><span className="shrink-0 text-soft">{tx('Ordenar por', 'Sort by')}</span><span className="relative min-w-0"><select value={`${sort.key} ${sort.up}`} onChange={(e) => { const [key, up] = e.target.value.split(' '); setSort({ key: key as Key, up: up === 'true' }) }} className="h-11 w-full appearance-none bg-transparent pr-6 text-base font-medium">
+          <option value="day true">{tab === 'owed' ? tx('Vence primero', 'Due first') : tx('Más antigua', 'Oldest')}</option><option value="day false">{tab === 'owed' ? tx('Vence después', 'Due last') : tx('Más reciente', 'Newest')}</option><option value="amount false">{tx('Monto mayor', 'Largest amount')}</option><option value="amount true">{tx('Monto menor', 'Smallest amount')}</option><option value="customer true">{tx('Cliente, A a Z', 'Customer, A to Z')}</option><option value="customer false">{tx('Cliente, Z a A', 'Customer, Z to A')}</option>
+        </select><CaretDownIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 right-0 size-4 -translate-y-1/2 text-soft" /></span></label>}
         {!shown.length ? <Quiet>{nothing[tab]}</Quiet> : (
           <div className="overflow-clip rounded-lg border border-transparent bg-white shadow-card">
             <table className="w-full text-sm">
               <thead className="max-md:sr-only"><tr className="border-b border-line text-left text-xs text-soft">{heads.map(([key, name], i) => (
-                <th key={name} scope="col" aria-sort={key && sort.key === key ? (sort.up ? 'ascending' : 'descending') : undefined} className={cn('px-4 py-2 font-medium', i === 4 && 'text-right')}>{key ? <button type="button" onClick={() => setSort({ key, up: sort.key === key ? !sort.up : true })} className="inline-flex min-h-6 items-center gap-1 hover:text-ink">{name}{sort.key === key && (sort.up ? <CaretUpIcon aria-hidden="true" className="size-3" /> : <CaretDownIcon aria-hidden="true" className="size-3" />)}</button> : name}</th>
+                <th key={name} scope="col" aria-sort={key && sort.key === key ? (sort.up ? 'ascending' : 'descending') : undefined} className={cn('px-4 py-2 font-medium', i === 4 && 'text-right')}>{key ? <><span className="md:hidden">{name}</span><button type="button" onClick={() => setSort({ key, up: sort.key === key ? !sort.up : true })} className="inline-flex max-md:hidden min-h-6 items-center gap-1 hover:text-ink">{name}{sort.key === key && (sort.up ? <CaretUpIcon aria-hidden="true" className="size-3" /> : <CaretDownIcon aria-hidden="true" className="size-3" />)}</button></> : name}</th>
               ))}</tr></thead>
               <tbody className="divide-y divide-line">{shown.map((l) => { const go = () => setOpen({ id: l.invoice ? l.id : newId(), job: l.job }); return (
                 <tr key={l.id} className="relative hover:bg-muted/60 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:px-4 max-md:py-3">
-                  <td className="md:w-[32%] md:px-4 md:py-3"><button type="button" onClick={go} className="text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand">{l.customer}</button><span className="line-clamp-1 text-xs text-soft">{l.what}</span></td>
+                  <td className="md:w-[32%] md:px-4 md:py-3"><button type="button" onClick={go} className="text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand">{l.customer}</button><span className="line-clamp-1 text-soft">{l.what}</span></td>
                   <td className="text-soft tabular-nums max-md:hidden md:px-4 md:py-3">{l.number ?? (l.invoice ? tx('Sin número', 'No number yet') : tx('Sin hacer', 'Not made yet'))}</td>
-                  <td className={cn('max-md:order-3 max-md:text-xs md:px-4 md:py-3', l.bad ? 'font-medium text-bad' : 'text-soft')}>{l.state}{l.day && <span className="md:hidden">, {l.bad ? tx('venció', 'was due') : tab === 'owed' ? tx('vence', 'due') : ''} {short(l.day)}</span>}</td>
+                  <td className={cn('max-md:order-3 md:px-4 md:py-3', l.bad ? 'font-medium text-bad' : 'text-soft')}><span className="max-md:hidden">{l.state}</span><span className="md:hidden">{l.line}</span></td>
                   <td className={cn('tabular-nums max-md:hidden md:px-4 md:py-3', l.bad ? 'font-medium text-bad' : 'text-soft')}>{l.day && short(l.day)}</td>
                   <td className="text-right font-medium tabular-nums md:px-4 md:py-3">{l.amount === null ? <span className="font-normal text-soft">{tx('Sin precio', 'No price yet')}</span> : usd(l.amount)}</td>
                 </tr>

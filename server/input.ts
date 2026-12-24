@@ -1,4 +1,4 @@
-import type { Action } from '../src/domain/actions.ts'
+import { MAX, type Action } from '../src/domain/actions.ts'
 import { FOLDERS, ZONES } from '../src/domain/types.ts'
 
 // Checks what a phone sends before any rule sees it. Unknown fields are refused, so nothing travels unnoticed.
@@ -21,7 +21,7 @@ const day: Check<string> = (v) => {
 const time: Check<string> = (v) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : fail())
 const number = (min: number, max: number, decimals = 0): Check<number> => (v) =>
   typeof v === 'number' && v >= min && v <= max && Math.abs(v * 10 ** decimals - Math.round(v * 10 ** decimals)) < 1e-6 ? v : fail()
-const money = number(0, 9_999_999, 2)
+const money = number(0, MAX.money, 2)
 const yes: Check<boolean> = (v) => (typeof v === 'boolean' ? v : fail())
 const email: Check<string> = (v) => { const e = text(200, 3)(v).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : fail() }
 const oneOf = <T extends string>(...all: T[]): Check<T> => (v) => (all.includes(v as T) ? (v as T) : fail())
@@ -39,8 +39,8 @@ function read(shape: Shape, v: unknown, partial: boolean) {
 const object = <S extends Shape>(shape: S): Check<Of<S>> => (v) => read(shape, v, false) as Of<S>
 const some = <S extends Shape>(shape: S): Check<Partial<Of<S>>> => (v) => read(shape, v, true) as Partial<Of<S>>
 
-const order = { number: text(40, 1), place: id, title: text(120, 1), about: text(4000), issued: day, days: orNull(number(1, 730)), crew: list(id, 30), urgent: yes, limit: orNull(money), note: text(4000) }
-const bill = { job: id, what: text(2000, 1), amount: money, taxRate: orNull(number(0, 100, 3)) }
+const order = { number: text(MAX.number, 1), place: id, title: text(MAX.title, 1), about: text(MAX.about), issued: day, days: orNull(number(1, MAX.days)), crew: list(id, 30), urgent: yes, limit: orNull(money), note: text(MAX.about) }
+const bill = { job: id, what: text(MAX.bill, 1), amount: money, taxRate: orNull(number(0, 100, 3)) }
 const only = { id }
 export const companyName = text(80, 1)
 /** Two letters, or nothing. */
@@ -51,35 +51,35 @@ const folder = oneOf(...FOLDERS)
 export const fileName: Check<string> = (v) => { const name = text(200, 1)(v); return /[/\\\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name) ? fail() : name }
 
 const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do'>> } = {
-  addOrder: object({ id, order: object({ ...order, quote: yes }), tasks: list(object({ id, what: text(200, 1) }), 60) }),
+  addOrder: object({ id, order: object({ ...order, quote: yes }), tasks: list(object({ id, what: text(MAX.task, 1) }), MAX.tasks) }),
   editOrder: object({ id, set: some(order) }),
   startOrder: object({ id, day }),
   holdOrder: object(only),
   moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day }),
-  setHold: object({ id, hold: text(200) }),
+  setHold: object({ id, hold: text(MAX.hold) }),
   cancelOrder: object(only),
-  addTask: object({ id, job: id, what: text(200, 1) }),
-  editTask: object({ id, set: some({ what: text(200, 1), who: orNull(id), due: orNull(day) }) }),
+  addTask: object({ id, job: id, what: text(MAX.task, 1) }),
+  editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),
   removeTask: object(only),
-  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: list(id, 30), plan: text(1000) }) }),
+  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: list(id, 30), plan: text(MAX.plan) }) }),
   removeVisit: object(only),
   saveEstimate: object({ id, estimate: object(bill) }),
   dropEstimate: object(only),
   sendEstimate: object({ id, day }),
-  answerEstimate: object({ id, answer: oneOf('approved', 'declined', 'withdrawn'), day, who: text(120) }),
+  answerEstimate: object({ id, answer: oneOf('approved', 'declined', 'withdrawn'), day, who: text(MAX.who) }),
   undoAnswer: object(only),
   saveDraft: object({ id, invoice: object(bill) }),
   dropDraft: object(only),
   sendInvoice: object({ id, day }),
   voidInvoice: object(only),
-  addPayment: object({ id, payment: object({ invoice: id, day, amount: number(0.01, 9_999_999, 2), how: text(120) }) }),
+  addPayment: object({ id, payment: object({ invoice: id, day, amount: number(0.01, MAX.money, 2), how: text(MAX.who) }) }),
   removePayment: object(only),
   savePerson: object({ id, person: object({ name: text(80, 1), email: orNull(email), role: oneOf('owner', 'crew'), active: yes }) }),
   savePlace: object({ id, place: object({ name: text(120, 1), town: text(80), state, zip, address: text(300), contact: text(120), phone: text(40), active: yes }) }),
   saveSettings: object({ company: companyName, contact: text(300), zone: oneOf(...ZONES), state, taxName: text(40, 1), taxRate: orNull(number(0, 100, 3)), payDays: number(0, 365) }),
   setTask: object({ id, done: yes }),
-  reportVisit: object({ id, job: id, day, people: list(id, 30), report: text(4000, 1), tasks: list(id, 60) }),
-  comment: object({ id, job: id, text: text(2000, 1), private: yes }),
+  reportVisit: object({ id, job: id, day, people: list(id, 30), report: text(MAX.report, 1), tasks: list(id, MAX.tasks) }),
+  comment: object({ id, job: id, text: text(MAX.comment, 1), private: yes }),
   removeComment: object(only),
   editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),
   removeFile: object(only),

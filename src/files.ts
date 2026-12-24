@@ -5,8 +5,8 @@ import type { Folder, Problem } from './domain/types'
 
 // Sends a file from this phone. Our server gives the address, the file goes straight to the storage, and then the server checks that it arrived.
 
-/** Besides the problems of the rules. notSent: it did not arrive whole. noStorage: this site cannot keep files. stopped: the person stopped it. */
-export type FileFailure = Problem | 'offline' | 'signed-out' | 'notSent' | 'noStorage' | 'stopped'
+/** Besides the problems of the rules. input: the server refused how something is written. notSent: it did not arrive whole. noStorage: this site cannot keep files. stopped: the person stopped it. */
+export type FileFailure = Problem | 'input' | 'offline' | 'signed-out' | 'notSent' | 'noStorage' | 'stopped'
 export interface Sending {
   /** The new view, or why it was not saved. Sending it again with the same id is safe. */
   done: Promise<Reply | FileFailure>
@@ -16,7 +16,7 @@ export interface SendOptions {
   id: string
   job: string | null
   folder: Folder
-  /** Without it, what the folder says. */
+  /** Without it, the folder decides, and for an owner also the name (startsPrivate). */
   private?: boolean
   company?: string
   /** From 0 to 1. */
@@ -39,17 +39,11 @@ async function ask<T>(method: string, url: string, company: string | undefined, 
     if (stop?.aborted) return 'stopped'
     const r = await fetch(url, { method, signal: limit.signal, headers: { ...(company && { 'x-company': company }), ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) })
     if (r.ok) return (await r.json()) as T
-    return r.status === 401 ? 'signed-out' : r.status === 409 ? 'notSent' : r.status === 503 ? 'noStorage' : 'offline'
+    return r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : r.status === 409 ? 'notSent' : r.status === 503 ? 'noStorage' : 'offline'
   } catch { return stop?.aborted ? 'stopped' : 'offline' } finally {
     clearTimeout(timer)
     stop?.removeEventListener('abort', end)
   }
-}
-
-/** False when this site has no storage yet. Null when nobody answers. */
-export async function canStore(company?: string): Promise<boolean | null> {
-  const r = await ask<{ on: boolean }>('GET', '/api/file', company, undefined)
-  return typeof r === 'string' ? null : r.on
 }
 
 /** fetch() cannot tell how much was sent. The answer is false when the connection was lost. */

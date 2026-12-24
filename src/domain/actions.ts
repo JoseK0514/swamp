@@ -9,6 +9,9 @@ import { isOpen, phaseOf, waiting } from './work.ts'
 // New things arrive with their id, so sending one twice after a lost answer saves it once.
 // A change to a job also writes its own line in the history, only when something really changed.
 
+/** The longest and largest values. The server refuses more, and the forms stop at the same place. */
+export const MAX = { number: 40, title: 120, about: 4000, days: 730, money: 9_999_999, hold: 200, task: 200, tasks: 60, plan: 1000, bill: 2000, who: 120, report: 4000, comment: 2000 }
+
 export type OrderFields = Pick<Order, 'number' | 'place' | 'title' | 'about' | 'issued' | 'days' | 'crew' | 'urgent' | 'limit' | 'note'>
 export type Action =
   | { do: 'addOrder'; id: string; order: OrderFields & { quote: boolean }; tasks: { id: string; what: string }[] }
@@ -154,7 +157,9 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
     }
     case 'addTask': {
       if (!find(s.orders, a.job)) return no('gone')
-      if (find(s.tasks, a.id)) return yes({})
+      const old = find(s.tasks, a.id)
+      // The same id again, after a lost answer. Its words may have changed meanwhile.
+      if (old) return old.job === a.job ? yes(old.what === a.what ? {} : { tasks: put(s.tasks, { ...old, what: a.what }) }) : no('gone')
       const last = Math.max(-1, ...s.tasks.filter((t) => t.job === a.job).map((t) => t.position))
       return yes({ tasks: [...s.tasks, { id: a.id, job: a.job, position: last + 1, what: a.what, done: null, doneBy: null, who: null, due: null }] })
     }
@@ -214,7 +219,9 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!o || !mine(o)) return no('gone')
       if (me.role !== 'owner' && a.private) return no('notAllowed')
       const old = find(s.notes, a.id)
-      if (old) return old.job === a.job && old.by === me.id ? yes({}) : no('gone')
+      if (old && (old.kind !== 'comment' || old.job !== a.job || old.by !== me.id)) return no('gone')
+      // The same id again, after a lost answer. The last words are the ones that count.
+      if (old) return yes(old.text === a.text && old.private === a.private ? {} : { notes: put(s.notes, { ...old, text: a.text, private: a.private }) })
       const row: Note = { id: a.id, job: a.job, by: me.id, at: now.at, kind: 'comment', text: a.text, data: null, private: a.private }
       return yes({ notes: [...s.notes, row] })
     }
@@ -325,7 +332,10 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       return { ok: true, state: note({ ...s, invoices: put(s.invoices, { ...i, void: true }) }, me, now, i.job, { code: 'invoice', number: i.number!, total: totalOf(i), void: true }) }
     }
     case 'addPayment': {
-      if (find(s.payments, a.id)) return yes({})
+      const old = find(s.payments, a.id)
+      // The same id again, after a lost answer. Another amount or day takes the place of the first one.
+      if (old && old.invoice === a.payment.invoice && old.day === a.payment.day && old.amount === a.payment.amount && old.how === a.payment.how) return yes({})
+      if (old) { const r = act(s, me, { do: 'removePayment', id: a.id }, now); return r.ok ? act(r.state, me, a, now) : r }
       const i = find(s.invoices, a.payment.invoice)
       if (!i?.sent || i.void) return no('gone')
       if (a.payment.day > today) return no('future')

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { act, CREW_ACTIONS, type Action } from './actions.ts'
-import { moneyNow, needsOf, unreported } from './attention.ts'
-import { ALLOWED, finishFile, MAX_COMPANY, MAX_FILE, mayAdd, maySee, privateByDefault, startFile, typeOf } from './files.ts'
+import { moneyNow, needsOf, unplanned, unreported, visitsNow } from './attention.ts'
+import { ALLOWED, finishFile, guessFolder, MAX_COMPANY, MAX_FILE, mayAdd, maySee, privateByDefault, startFile, startsPrivate, typeOf } from './files.ts'
 import { approvedOf, balanceOf, billingOf, leftToBill, invoiceState, nextNumber, totalOf } from './money.ts'
 import { forOwner, notesOf } from './notes.ts'
 import { examples, seed } from './seed.ts'
@@ -157,6 +157,12 @@ describe('the money', () => {
     const pay: Action = { do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount: rest, how: '' } }
     expect(billingOf(run(base, elena, pay, pay), order(base, 'o9'), today)).toBe('paid')
   })
+  it('takes the last amount when a payment is sent again after a lost answer, and counts it once', () => {
+    const pay = (amount: number): Action => ({ do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount, how: '' } })
+    const s = run(base, elena, pay(1000), pay(1300))
+    expect(s.payments.filter((p) => p.id === 'x')).toMatchObject([{ amount: 1300 }])
+    expect(problem(s, elena, pay(1325.3))).toBe('tooMuch')
+  })
   it('will not void a paid invoice, or cancel a job with money pending', () => {
     expect(problem(base, elena, { do: 'voidInvoice', id: 'i3' })).toBe('locked')
     expect(problem(base, elena, { do: 'cancelOrder', id: 'o9' })).toBe('locked')
@@ -166,9 +172,29 @@ describe('the money', () => {
 })
 
 describe('what waits for the owner', () => {
-  it('lists each reason, and nothing that is settled', () => {
-    const found = needsOf(base, today).map((n) => `${n.why} ${n.job}`)
-    expect(found).toEqual(['review o6', 'lateInvoice o8', 'toBill o7', 'estimate o12', 'unassigned o5', 'lateWork o1', 'answer o11'])
+  const found = (s: State) => needsOf(s, today).map((n) => `${n.why} ${n.job}`)
+  it('lists what is late first, then each reason, and nothing that is settled', () => {
+    expect(found(base)).toEqual(['lateInvoice o8', 'lateWork o1', 'review o6', 'hold o2', 'toBill o7', 'estimate o12', 'unassigned o5', 'answer o11'])
+  })
+  it('leaves an estimate to the customer for three days', () => {
+    const sent = (day: string) => found({ ...base, estimates: base.estimates.map((e) => (e.id === 'e2' ? { ...e, sent: day } : e)) })
+    expect(sent('2026-06-13')).not.toContain('answer o11')
+    expect(sent('2026-06-12')).toContain('answer o11')
+  })
+  it('asks for a visit when a job has crew and no day', () => {
+    const none = { ...base, visits: base.visits.filter((v) => v.job !== 'o4') }
+    expect(found(none)).toContain('noVisit o4')
+    expect(found(run(none, elena, { do: 'setHold', id: 'o4', hold: 'Material' }))).not.toContain('noVisit o4')
+    expect(found(run(none, elena, { do: 'planVisit', id: 'x', visit: { job: 'o4', day: '2026-06-20', time: null, people: ['ivan'], plan: '' } }))).not.toContain('noVisit o4')
+    // It has a visit from before the approval, and that one was only to look.
+    const approved = run(base, elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: '' })
+    expect(unplanned(approved, order(approved, 'o11'))).toBe(true)
+  })
+  it('forgets the planned visits of a cancelled job, and keeps the reported ones', () => {
+    const s = run(base, elena, { do: 'cancelOrder', id: 'o4' }, { do: 'cancelOrder', id: 'o2' })
+    const left = visitsNow(s).map((v) => v.id)
+    expect(left).not.toContain('v6')
+    expect(left).toContain('v4')
   })
   it('adds up what is owed in cents', () => {
     const m = moneyNow(base, today)
@@ -356,6 +382,16 @@ describe('the conversation and the history', () => {
     expect(problem(base, marta, say('c1', 'o2'))).toBe('gone')
     expect(problem(s, ivan, say('c1', 'o1', 'Otra cosa'))).toBe('gone')
   })
+  it('keeps the last words when somebody corrects them after a lost answer', () => {
+    const s = run(base, marta, say('c1', 'o1', 'Primero'), say('c1', 'o1', 'Corregido'))
+    expect(s.notes.filter((n) => n.id === 'c1')).toMatchObject([{ text: 'Corregido', by: 'marta', at: now.at }])
+    // The owner had marked it private in the meantime.
+    expect(run(base, elena, say('c1', 'o1', 'x'), say('c1', 'o1', 'x', true)).notes.at(-1)).toMatchObject({ private: true })
+    expect(problem(base, elena, say(base.notes.find((n) => n.job === 'o1' && n.by === 'elena')!.id, 'o1'))).toBe('gone')
+    const add = (what: string): Action => ({ do: 'addTask', id: 't9', job: 'o1', what })
+    expect(run(base, elena, add('Una'), add('Otra')).tasks.filter((t) => t.id === 't9')).toMatchObject([{ what: 'Otra' }])
+    expect(problem(run(base, elena, add('Una')), elena, { do: 'addTask', id: 't9', job: 'o2', what: 'Una' })).toBe('gone')
+  })
   it('keeps a private comment from the crew, who cannot write one', () => {
     const s = run(base, elena, say('c1', 'o1', 'SECRETO', true))
     expect(JSON.stringify(viewFor(s, marta))).not.toMatch(/SECRETO|"c1"/)
@@ -417,6 +453,22 @@ describe('files', () => {
     for (const job of ['o2', 'o8', 'nada', null]) expect(mayAdd(base, marta, { job, folder: 'plans', private: false })).toBe(false)
     for (const job of ['o2', 'o8', null]) expect(mayAdd(base, elena, { job, folder: 'contracts', private: true })).toBe(true)
     expect(mayAdd(base, elena, { job: 'nada', folder: 'plans', private: false })).toBe(false)
+  })
+  it('guesses the folder by the words, and money counts before the ending', () => {
+    const guess = (...names: string[]) => names.map(guessFolder)
+    expect(guess('Example Repair Co. Invoice 2026-013.pdf', 'factura_12.pdf', 'TileReceipt.jpg', 'Recibo.HEIC', 'Electric bill.pdf', 'pago final.png')).toEqual(Array(6).fill('receipts'))
+    expect(guess('Estimate 4.pdf', 'Estimado.docx', 'Quote door.xlsx', 'Cotización.pdf', 'bid.pdf', 'Price list.csv', 'Contrato firmado.pdf')).toEqual(Array(7).fill('contracts'))
+    expect(guess('Building permit.pdf', 'IMG_2041.jpg', 'Kitchen measurements.pdf', 'sala.dwg', 'Forbidden area.png', 'Notes.docx')).toEqual(['permits', 'photos', 'plans', 'plans', 'photos', 'other'])
+  })
+  it('keeps private what an owner adds about money, or that nobody can tell apart', () => {
+    for (const [name, folder] of [['Invoice 13.pdf', 'plans'], ['Receipt.jpg', 'photos'], ['Notes.docx', 'other'], ['a.pdf', 'contracts']] as const) expect(startsPrivate(name, folder)).toBe(true)
+    for (const [name, folder] of [['IMG_2041.jpg', 'photos'], ['Plano.pdf', 'plans'], ['Permit.pdf', 'permits']] as const) expect(startsPrivate(name, folder)).toBe(false)
+    const s = add(base, elena, { name: 'Receipt.jpg', folder: 'photos' })
+    expect(get(s).private).toBe(true)
+    expect(JSON.stringify(viewFor(s, marta))).not.toMatch(/Receipt\.jpg/)
+    expect(viewFor(run(s, elena, { do: 'editFile', id: 'x', set: { private: false } }), marta).files.some((f) => f.id === 'x')).toBe(true)
+    // The crew sees what the crew adds.
+    expect(get(add(base, marta, { name: 'Receipt.jpg', folder: 'photos' })).private).toBe(false)
   })
   it('shows a file only when it has arrived, and only to those who may see it', () => {
     const half = startFile(base, marta, wants(), now)

@@ -47,37 +47,65 @@ function DialogOverlay({
   )
 }
 
-function DialogContent({
-  className,
-  children,
-  showCloseButton = true,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
-  showCloseButton?: boolean
-}) {
+const inside = (el: Element | null | undefined, role: string) => el?.closest<HTMLElement>(`[role=${role}]`)
+/** What opened each dialog, so closing a second one still finds the way to the first button. */
+const openers = new WeakMap<Element, HTMLElement | null>()
+/** What had the focus. An item of a menu goes away with its menu, so the button of the menu takes its place. */
+function opener() {
+  let el = document.activeElement as HTMLElement | null
+  for (let menu = inside(el, "menu"); menu; menu = inside(el, "menu")) el = document.getElementById(menu.getAttribute("aria-labelledby") ?? "")
+  return el
+}
+
+type ContentProps = React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }
+
+function DialogContent(props: ContentProps) {
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
-        className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
+      <Panel {...props} />
     </DialogPortal>
+  )
+}
+
+// Drawn each time that it opens. These dialogs open from state, without a DialogTrigger, so Radix does not know where the focus was.
+// When it closes, the keyboard goes back to what opened it, or to the title of the page.
+function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, onCloseAutoFocus, ...props }: ContentProps) {
+  const [from] = React.useState(opener)
+  return (
+    <DialogPrimitive.Content
+      data-slot="dialog-content"
+      className={cn(
+        "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+        className
+      )}
+      onOpenAutoFocus={(e) => {
+        openers.set(e.currentTarget as Element, from)
+        onOpenAutoFocus?.(e)
+      }}
+      onCloseAutoFocus={(e) => {
+        onCloseAutoFocus?.(e)
+        if (e.defaultPrevented) return
+        e.preventDefault()
+        let el = from
+        while (el && !el.isConnected) el = openers.get(inside(el, "dialog") ?? el) ?? null
+        if (!el || el === document.body) { el = document.querySelector<HTMLElement>("#main h1"); el?.setAttribute("tabindex", "-1") }
+        const open = [...document.querySelectorAll("[role=dialog]")].at(-1)
+        if (!open || open.contains(el)) el?.focus({ preventScroll: el.tagName === "H1" })
+      }}
+      {...props}
+    >
+      {children}
+      {showCloseButton && (
+        <DialogPrimitive.Close
+          data-slot="dialog-close"
+          className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+        >
+          <XIcon />
+          <span className="sr-only">Close</span>
+        </DialogPrimitive.Close>
+      )}
+    </DialogPrimitive.Content>
   )
 }
 

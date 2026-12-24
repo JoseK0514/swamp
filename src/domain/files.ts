@@ -29,6 +29,24 @@ export const isPicture = (type: string) => ['image/jpeg', 'image/png', 'image/we
 
 export const privateByDefault = (folder: Folder) => folder === 'contracts' || folder === 'receipts'
 
+/** Plain letters, with the words of "TileReceipt_2.pdf" apart. */
+const plain = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+const has = (words: string) => new RegExp(`(?<![a-z])(${words})(?![a-z])`)
+// Words about money, in the names that people give to their files. They count before the ending, because a receipt is often a picture.
+const RECEIPT = has('receipts?|recibos?|invoices?|facturas?|bills?|billing|payments?|pagos?|paid|deposits?|depositos?')
+const CONTRACT = has('estimates?|estimados?|quotes?|quotations?|cotizacion|cotizaciones|bids?|prices?|pricing|precios?|costs?|costos?|contracts?|contratos?|proposals?|propuestas?')
+const PERMIT = has('permits?|permisos?|licen[cs]es?|licencias?')
+const PLAN = has('plans?|planos?|drawings?|dibujos?|layouts?|measurements?|medidas?')
+
+/** The folder that a file most likely belongs in. The person can change it. */
+export function guessFolder(name: string): Folder {
+  const words = plain(name)
+  return RECEIPT.test(words) ? 'receipts' : CONTRACT.test(words) ? 'contracts' : PERMIT.test(words) ? 'permits'
+    : /\.(dwg|dxf)$/.test(words) || PLAN.test(words) ? 'plans' : /\.(jpe?g|png|webp|heic)$/.test(words) ? 'photos' : 'other'
+}
+/** What an owner adds starts private when its name speaks of money, or when nobody can tell what it is. The owner opens it to the crew in its row. */
+export const startsPrivate = (name: string, folder: Folder) => folder === 'other' || privateByDefault(folder) || privateByDefault(guessFolder(name))
+
 type Where = Pick<File, 'job' | 'folder' | 'private'>
 const jobOf = (s: Pick<State, 'orders'>, person: Person, job: string | null) => s.orders.find((o) => o.id === job && o.stage !== 'cancelled' && o.crew.includes(person.id))
 
@@ -53,7 +71,7 @@ export function startFile(s: State, me: Person, file: Pick<File, 'id' | 'job' | 
   if (!type) return { ok: false, problem: 'fileType' }
   if (size < 1 || size > MAX_FILE) return { ok: false, problem: 'fileSize' }
   if (others.reduce((n, f) => n + f.size, size) > MAX_COMPANY) return { ok: false, problem: 'full' }
-  return { ok: true, state: { ...s, files: [...others, { id, job, folder, name, type, size, by: me.id, at: now.at, private: file.private, ready: false }] } }
+  return { ok: true, state: { ...s, files: [...others, { id, job, folder, name, type, size, by: me.id, at: now.at, private: file.private || (me.role === 'owner' && startsPrivate(name, folder)), ready: false }] } }
 }
 /** The last step, once the file is in its place. Only the person who sent it can finish it. */
 export function finishFile(s: State, me: Person, id: string, now: Now): Result {

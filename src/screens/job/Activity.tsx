@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { MAX } from '../../domain/actions'
 import { notesOf } from '../../domain/notes'
 import type { Event, Note } from '../../domain/types'
 import { useLabels } from '../../labels'
@@ -10,7 +11,7 @@ import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
 import { newId, useStore } from '../../store'
 import { Face, Hint, Part, useAct } from '../../ui/bits'
-import { Tabs } from '../../ui/kit'
+import { Ask, Tabs } from '../../ui/kit'
 import { PhaseMark } from '../../ui/Mark'
 
 // Comments and history in one line of time. The structure is Activity Feed, 21st.dev/@felipemenezes098/components/comment-thread-3.
@@ -21,15 +22,15 @@ function Line({ note }: { note: Note }) {
   const { view } = useStore()
   const { tx } = useLang()
   const { event, when } = useLabels()
-  const act = useAct()
+  const [asking, setAsking] = useState(false)
   const name = view.people.find((p) => p.id === note.by)?.name ?? tx('Alguien', 'Someone')
-  const only = note.private && <Hint text={tx('Solo la ve el dueño', 'Only owners see this')}><LockSimpleIcon tabIndex={0} aria-label={tx('Solo la ve el dueño', 'Only owners see this')} className="size-3.5 shrink-0 text-soft" /></Hint>
+  const mine = tx('Solo los dueños lo ven', 'Only owners see this')
   if (note.kind === 'event' && note.data) {
     const Shape = note.data.code === 'moved' ? null : LOOK[note.data.code]
     return (
       <li className="relative flex gap-3 pb-4 text-xs/5 text-soft">
         <span className="z-1 grid h-5 w-7 shrink-0 place-items-center bg-white">{note.data.code === 'moved' ? <PhaseMark phase={note.data.to} className="size-3.5" /> : Shape && <Shape aria-hidden="true" className="size-3.5" />}</span>
-        <span className="min-w-0 grow"><span className="font-medium text-ink">{name.split(' ')[0]}</span> {event(note.data)}</span>{only}<time className="shrink-0">{when(note.at)}</time>
+        <span className="min-w-0 grow"><span className="font-medium text-ink">{name.split(' ')[0]}</span> {event(note.data)}</span>{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time className="shrink-0">{when(note.at)}</time>
       </li>
     )
   }
@@ -37,9 +38,11 @@ function Line({ note }: { note: Note }) {
     <li className="group relative flex gap-3 pb-5">
       <Face id={note.by ?? ''} className="z-1 size-7 ring-4 ring-white" />
       <div className="min-w-0 grow">
-        <p className="flex min-h-7 items-center gap-2 text-sm"><span className="font-medium">{name}</span>{only}<time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx('Borrar comentario', 'Delete comment')} onClick={() => void act({ do: 'removeComment', id: note.id }, tx('Comentario borrado', 'Comment deleted'))}><TrashIcon /></Base>}</p>
+        <p className="flex min-h-7 items-center gap-2 text-sm"><span className="font-medium">{name}</span><time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx('Borrar comentario', 'Delete comment')} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
+        {note.private && <p className="flex items-center gap-1 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{mine}</p>}
         <p className="text-sm whitespace-pre-line">{note.text}</p>
       </div>
+      {asking && <Ask title={tx('Borrar el comentario', 'Delete the comment')} yes={tx('Borrar comentario', 'Delete comment')} action={{ do: 'removeComment', id: note.id }} onClose={() => setAsking(false)}><span className="line-clamp-4 whitespace-pre-line">{note.text}</span></Ask>}
     </li>
   )
 }
@@ -63,9 +66,9 @@ export function Activity({ job }: { job: string }) {
   return (
     <Part title={tx('Actividad', 'Activity')} action={<Tabs label={tx('Mostrar', 'Show')} value={only} onChange={setOnly} items={[{ value: 'all', label: tx('Todo', 'All') }, { value: 'comments', label: tx('Comentarios', 'Comments') }]} />}>
       <form className="mb-6 rounded-lg border border-input bg-white has-[textarea:focus-visible]:border-brand has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void send() }}>
-        <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo tú ves', 'A note only you see') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
+        <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo ven los dueños', 'A note only owners see') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={MAX.comment} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
-          {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft"><Switch checked={secret} onCheckedChange={setSecret} />{tx('Solo para mí', 'Only for me')}</label> : <span />}
+          {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft"><Switch checked={secret} onCheckedChange={setSecret} />{tx('Solo dueños', 'Owners only')}</label> : <span />}
           <Base type="submit" size="icon-sm" disabled={!text.trim() || busy} aria-label={tx('Comentar', 'Send comment')}><ArrowUpIcon weight="bold" /></Base>
         </div>
       </form>

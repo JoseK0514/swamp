@@ -1,0 +1,75 @@
+import { CaretRightIcon } from '@phosphor-icons/react'
+import { useState } from 'react'
+import type { Place } from '../domain/types'
+import { useLang } from '../lang'
+import { newId, useStore } from '../store'
+import { Bar, MapLink, PhoneLink, Quiet, Rows } from '../ui/bits'
+import { Button, Field, Sheet, Tick, useSave } from '../ui/kit'
+
+export function PlaceSheet({ place, onClose, onSaved }: { place?: Place; onClose: () => void; onSaved?: (id: string) => void }) {
+  const { tx } = useLang()
+  const { save, busy, trouble } = useSave()
+  const [id] = useState(place?.id ?? newId())
+  const home = useStore().view.owner?.settings[0]?.state ?? ''
+  const [p, set] = useState<Omit<Place, 'id'>>({ name: place?.name ?? '', town: place?.town ?? '', state: place?.state || home, zip: place?.zip ?? '', address: place?.address ?? '', contact: place?.contact ?? '', phone: place?.phone ?? '', active: place?.active ?? true })
+  const field = (key: 'name' | 'town' | 'state' | 'zip' | 'address' | 'contact' | 'phone', label: string, more = {}) => <Field label={label} value={p[key]} onChange={(e) => set({ ...p, [key]: e.target.value })} {...more} />
+  // The state comes filled in. Alone it is not an address.
+  const located = [p.address, p.town, p.zip].some((x) => x.trim())
+  return (
+    <Sheet title={place ? place.name : tx('Cliente nuevo', 'New customer')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'savePlace', id, place: { ...p, state: located ? p.state.toUpperCase() : '' } })) { onSaved?.(id); onClose() } }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
+      {field('name', tx('Nombre del cliente o del local', 'Customer or location name'), { required: true, maxLength: 120 })}
+      <p className="text-sm text-soft">{tx('Lo demás es opcional.', 'The rest is optional.')}</p>
+      <div className="grid gap-5 sm:grid-cols-2">{field('contact', tx('Persona de contacto', 'Contact person'), { maxLength: 120 })}{field('phone', tx('Teléfono', 'Phone'), { type: 'tel', maxLength: 40 })}</div>
+      {field('address', tx('Dirección', 'Street address'), { maxLength: 300, autoComplete: 'off' })}
+      <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_6.5rem] gap-3">{field('town', tx('Ciudad', 'City'), { maxLength: 80 })}{field('state', tx('Estado', 'State'), { maxLength: 2, pattern: '[A-Za-z]{2}', title: tx('Dos letras, como TX', 'Two letters, like TX') })}{field('zip', 'ZIP', { maxLength: 10, inputMode: 'numeric', pattern: '[0-9]{5}(-[0-9]{4})?', title: tx('Cinco números', 'Five digits') })}</div>
+      {place && <Tick checked={p.active} onChange={(active) => set({ ...p, active })}>{tx('Aparece al crear trabajos', 'Show it when I create a job')}</Tick>}
+      {trouble}
+    </Sheet>
+  )
+}
+
+/** How to reach a customer. Everybody on their jobs can open it, and an owner can change it from here. */
+export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const { view } = useStore()
+  const { tx } = useLang()
+  const [editing, setEditing] = useState(false)
+  const place = view.places.find((p) => p.id === id)
+  if (!place) return null
+  if (editing) return <PlaceSheet place={place} onClose={onClose} />
+  return (
+    <Sheet title={place.name} onClose={onClose} footer={view.owner ? <Button onClick={() => setEditing(true)}>{tx('Editar', 'Edit')}</Button> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}>
+      <div className="flex flex-col items-start gap-2">
+        {place.contact && <p>{place.contact}</p>}
+        <PhoneLink place={place} />
+        <MapLink place={place} />
+        {!place.contact && !place.phone && !place.address && !place.town && <p className="text-soft">{tx('Sin teléfono ni dirección.', 'No phone or address yet.')}</p>}
+      </div>
+    </Sheet>
+  )
+}
+
+export function Customers() {
+  const { view } = useStore()
+  const { tx } = useLang()
+  const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
+  const places = [...view.places].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+  return (
+    <>
+      <Bar title={<h1>{tx('Clientes', 'Customers')}</h1>}><Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Añadir cliente', 'Add customer')}</Button></Bar>
+      <div className="max-w-3xl px-4 py-6 md:px-6">
+        {places.length ? <Rows>{places.map((p) => (
+          <div key={p.id} className="relative flex items-center gap-3 px-4 py-3 hover:bg-muted/60">
+            <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-6">
+              <div className="min-w-0 text-sm"><button type="button" onClick={() => setOpen(p.id)} className="text-left text-[0.9375rem] font-medium outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand">{p.name}</button>{!p.active && <span className="text-soft"> ({tx('oculto', 'hidden')})</span>}{p.contact && <span className="block text-soft">{p.contact}</span>}</div>
+              <span className="text-sm whitespace-nowrap"><PhoneLink place={p} /></span>
+            </div>
+            <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
+          </div>
+        ))}</Rows> : <Quiet>{tx('Añade a tu primer cliente aquí o al crear un trabajo.', 'Add your first customer here or while you create a job.')}</Quiet>}
+      </div>
+      {adding && <PlaceSheet onClose={() => setAdding(false)} />}
+      {open && <CustomerSheet key={open} id={open} onClose={() => setOpen(null)} />}
+    </>
+  )
+}

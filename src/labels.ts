@@ -1,12 +1,15 @@
-import type { Billing, EstimateState, InvoiceState } from './domain/money'
-import type { Day, Event, Folder } from './domain/types'
+import { estimateState, invoiceState, type Billing, type EstimateState, type InvoiceState } from './domain/money'
+import type { CrewOrder, Day, Estimate, Event, Folder, Invoice, Person, Task } from './domain/types'
 import { dayOf } from './domain/time'
-import type { Clock, Phase } from './domain/work'
+import { clockOf, waiting, type Phase } from './domain/work'
 import type { FileFailure } from './files'
 import { useLang } from './lang'
 import { useStore } from './store'
 
-export type Failure = FileFailure | 'photo'
+/** input: the server refused a field. left: they no longer work in that company, but do in another one. */
+export type Failure = FileFailure | 'photo' | 'input' | 'left'
+/** What a line says, and if it is late. */
+export interface Said { text: string; bad: boolean }
 
 /** Every word that names a state, in one place. */
 export function useLabels() {
@@ -15,46 +18,55 @@ export function useLabels() {
   const locale = lang === 'es' ? 'es-US' : 'en-US'
   const format = (day: Day, how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...how }).format(Date.parse(day))
   const phase: Record<Phase, string> = {
-    quote: tx('Por aprobar', 'Needs approval'),
+    quote: tx('Estimado', 'Estimate'),
     todo: tx('Por empezar', 'To do'),
     working: tx('En proceso', 'In progress'),
-    review: tx('Por revisar', 'To review'),
+    review: tx('Por revisar', 'Ready to check'),
     done: tx('Terminado', 'Done'),
     cancelled: tx('Cancelado', 'Cancelled'),
   }
-  const billing: Record<Billing, string> = { none: '', toBill: tx('Sin facturar', 'Not billed'), owed: tx('Por cobrar', 'Owed'), late: tx('Pago vencido', 'Overdue'), paid: tx('Pagado', 'Paid') }
+  const billing: Record<Billing, string> = { none: '', toBill: tx('Sin facturar', 'Not billed'), owed: tx('Por cobrar', 'Unpaid'), late: tx('Pago vencido', 'Payment overdue'), paid: tx('Pagado', 'Paid') }
   const estimate: Record<EstimateState, string> = {
-    draft: tx('Borrador', 'Draft'), pending: tx('Esperando respuesta', 'Awaiting answer'),
+    draft: tx('Borrador', 'Draft'), pending: tx('Sin respuesta', 'No answer yet'),
     approved: tx('Aprobado', 'Approved'), declined: tx('No aprobado', 'Declined'), withdrawn: tx('Retirado', 'Withdrawn'),
   }
   const invoice: Record<InvoiceState, string> = {
-    draft: tx('Borrador', 'Draft'), sent: tx('Enviada', 'Sent'), partial: tx('Pago parcial', 'Partly paid'),
+    draft: tx('Borrador', 'Draft'), sent: tx('Por cobrar', 'Unpaid'), partial: tx('Por cobrar', 'Unpaid'),
     late: tx('Vencida', 'Overdue'), paid: tx('Pagada', 'Paid'), void: tx('Anulada', 'Voided'),
   }
+  const misread = tx('Algo está mal escrito o es demasiado largo.', 'Something is mistyped or too long.'), again = tx('Revisa la conexión e inténtalo otra vez.', 'Check your connection and try again.')
+  const unsaved = (why: string) => `${tx('No se guardó.', 'Not saved.')} ${why}`
   const problem: Record<Failure, string> = {
     notAllowed: tx('No tienes permiso para cambiar esto.', 'You are not allowed to change this.'),
     gone: tx('Esto ya no existe o no es tuyo. Vuelve a cargar la página.', 'This is gone or isn’t yours. Reload the page.'),
     sameNumber: tx('Ya hay un trabajo con ese número.', 'Another job already has that number.'),
     sameEmail: tx('Otra persona ya usa ese correo.', 'Someone else already uses that email.'),
     missing: tx('Falta algo. Revisa los campos.', 'Something is missing. Check the fields.'),
-    locked: tx('Esto ya está cerrado y no se puede cambiar así.', 'This is closed and can’t be changed this way.'),
-    tooMuch: tx('El pago es mayor que el balance.', 'The payment is larger than the balance.'),
+    input: unsaved(misread),
+    locked: view.owner ? tx('No se puede cambiar. Hay una factura terminada, una respuesta anotada o trabajo ya hecho.', 'This can’t be changed. There is a finished invoice, a recorded answer or work already done.')
+      : tx('Este trabajo ya terminó y no se puede cambiar.', 'This job is done and can’t be changed.'),
+    tooMuch: tx('El pago pasa de lo que falta por pagar.', 'The payment is more than what is left to pay.'),
     lastOwner: tx('Tiene que quedar al menos un dueño activo con correo.', 'At least one active owner with an email must remain.'),
     future: tx('La fecha no puede ser después de hoy.', 'The date can’t be after today.'),
-    early: tx('La respuesta no puede ser antes del día en que se envió.', 'The answer can’t be before the day it was sent.'),
+    early: tx('La respuesta no puede ser antes de la fecha del estimado.', 'The answer can’t be before the date of the estimate.'),
     waiting: tx('El cliente todavía no ha aprobado este trabajo.', 'The customer hasn’t approved this job yet.'),
-    pending: tx('Ya hay un estimado esperando respuesta. Anota esa respuesta primero.', 'An estimate is already awaiting an answer. Record that answer first.'),
-    offline: tx('No se guardó. Revisa la conexión e inténtalo otra vez.', 'Not saved. Check your connection and try again.'),
+    pending: tx('Ya hay un estimado sin respuesta. Anota esa respuesta primero.', 'Another estimate has no answer yet. Record that answer first.'),
+    offline: unsaved(again),
+    left: tx('Ya no trabajas en ese negocio.', 'You no longer work in that business.'),
     'signed-out': tx('Tu sesión venció. Entra otra vez.', 'Your session ended. Sign in again.'),
-    fileType: tx('Ese tipo de archivo no se puede guardar. Usa PDF, foto, Word, Excel o un plano.', 'We can’t keep that type of file. Use a PDF, a picture, Word, Excel or a plan.'),
-    fileSize: tx('El archivo pasa de 25 MB.', 'The file is over 25 MB.'),
+    fileType: tx('Ese tipo de archivo no se puede guardar. Usa PDF, JPG, PNG, WEBP, HEIC, DOCX, XLSX, CSV, TXT, DWG, DXF o ZIP.', 'That type of file can’t be saved. Use PDF, JPG, PNG, WEBP, HEIC, DOCX, XLSX, CSV, TXT, DWG, DXF or ZIP.'),
+    fileSize: tx('El archivo está vacío o pasa de 25 MB.', 'The file is empty or over 25 MB.'),
     full: tx('Se llenó el espacio de 2 GB. Borra archivos que no uses.', 'Your 2 GB of space is full. Delete files you don’t use.'),
     notSent: tx('El archivo no llegó completo. Inténtalo otra vez.', 'The file didn’t arrive whole. Try again.'),
     noStorage: tx('Este sitio todavía no puede guardar archivos.', 'This site can’t keep files yet.'),
     stopped: tx('Detuviste el envío.', 'You stopped the upload.'),
     photo: tx('Una foto no se pudo guardar. Inténtalo otra vez.', 'A photo could not be saved. Try again.'),
   }
+  /** The same, after words that already say it was not saved. */
+  const reason: Record<Failure, string> = { ...problem, input: misread, offline: again }
   const folder: Record<Folder, string> = { plans: tx('Planos', 'Plans'), permits: tx('Permisos', 'Permits'), contracts: tx('Contratos', 'Contracts'), receipts: tx('Recibos', 'Receipts'), photos: tx('Fotos', 'Photos'), other: tx('Otros', 'Other') }
+  const role: Record<Person['role'], string> = { owner: tx('Dueño', 'Owner'), crew: tx('Equipo', 'Crew') }
+  const roleAbout: Record<Person['role'], string> = { owner: tx('Dueño: ve todo', 'Owner: sees everything'), crew: tx('Equipo: ve sus trabajos, sin precios', 'Crew: sees their jobs, without prices') }
   const names = (ids: string[]) => new Intl.ListFormat(locale).format(ids.map((id) => view.people.find((p) => p.id === id)?.name.split(' ')[0] ?? tx('alguien', 'someone')))
   const short = (day: Day) => format(day, { day: 'numeric', month: 'short' })
   const inZone = (at: string, how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: view.zone, ...how }).format(Date.parse(at))
@@ -63,26 +75,56 @@ export function useLabels() {
     switch (e.code) {
       case 'created': return tx('creó el trabajo', 'created the job')
       case 'moved': return tx(`lo pasó a ${phase[e.to]}`, `moved it to ${phase[e.to]}`)
-      case 'hold': return e.hold ? tx(`lo detuvo: ${e.hold}`, `put it on hold: ${e.hold}`) : tx('lo reanudó', 'took it off hold')
+      case 'hold': return e.hold ? tx(`lo puso en pausa: ${e.hold}`, `put it on hold: ${e.hold}`) : tx('quitó la pausa', 'resumed it')
       case 'crew': return [e.added.length && tx(`añadió a ${names(e.added)}`, `added ${names(e.added)}`), e.removed.length && tx(`quitó a ${names(e.removed)}`, `removed ${names(e.removed)}`)].filter(Boolean).join(tx(' y ', ' and '))
       case 'task': return e.done ? tx(`terminó “${e.what}”`, `finished “${e.what}”`) : tx(`abrió otra vez “${e.what}”`, `reopened “${e.what}”`)
-      case 'visit': return tx(`escribió el reporte de la visita del ${short(e.day)}`, `reported the ${short(e.day)} visit`)
+      case 'visit': return tx(`escribió el informe de la visita del ${short(e.day)}`, `reported the ${short(e.day)} visit`)
       case 'file': return e.removed ? tx(`borró ${e.name}`, `deleted ${e.name}`) : tx(`añadió ${e.name}`, `added ${e.name}`)
-      case 'estimate': return tx(`envió el estimado ${e.number} por ${usd(e.total)}`, `sent estimate ${e.number} for ${usd(e.total)}`)
+      case 'estimate': return tx(`terminó el estimado ${e.number} por ${usd(e.total)}`, `finished estimate ${e.number} for ${usd(e.total)}`)
       case 'answer': return e.answer === 'approved' ? tx(`anotó que aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was approved`) : e.answer === 'declined' ? tx(`anotó que no aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was declined`) : e.answer ? tx(`retiró el estimado ${e.number}`, `withdrew estimate ${e.number}`) : tx(`borró la respuesta del estimado ${e.number}`, `cleared the answer to estimate ${e.number}`)
-      case 'invoice': return e.void ? tx(`anuló la factura ${e.number}`, `voided invoice ${e.number}`) : tx(`envió la factura ${e.number} por ${usd(e.total)}`, `sent invoice ${e.number} for ${usd(e.total)}`)
+      case 'invoice': return e.void ? tx(`anuló la factura ${e.number}`, `voided invoice ${e.number}`) : tx(`terminó la factura ${e.number} por ${usd(e.total)}`, `finished invoice ${e.number} for ${usd(e.total)}`)
       case 'payment': return e.removed ? tx(`quitó un pago de ${usd(e.amount)} de la factura ${e.number}`, `removed a ${usd(e.amount)} payment from invoice ${e.number}`) : tx(`anotó un pago de ${usd(e.amount)} a la factura ${e.number}`, `recorded a ${usd(e.amount)} payment on invoice ${e.number}`)
     }
   }
+  /** "7 days late". */
+  const late = (n: number) => tx(`${n} ${n === 1 ? 'día' : 'días'} tarde`, `${n} ${n === 1 ? 'day' : 'days'} late`)
+  /** What a job in Estimate waits for. The crew never learns about the estimates. */
+  const waitsFor = (job: Pick<CrewOrder, 'id'>): string => {
+    if (!view.owner) return tx('El cliente no lo ha aprobado', 'The customer hasn’t approved it')
+    const all = view.owner.estimates.filter((e) => e.job === job.id), last = all.filter((e) => e.sent).at(-1)
+    if (last && !last.answer) return tx(`Terminado el ${short(last.sent!)}, sin respuesta`, `Finished ${short(last.sent!)}, no answer yet`)
+    if (all.some((e) => !e.sent)) return tx('Falta terminar el estimado', 'Finish the estimate')
+    return last?.answer === 'declined' ? tx(`No aprobado el ${short(last.answered!)}`, `Declined ${short(last.answered!)}`) : tx('Falta el estimado', 'Needs an estimate')
+  }
+  /** When a job is due. Red only while somebody still works on it. Null without a date. */
+  const due = (job: CrewOrder): Said | null => {
+    if (job.closed) return { text: job.stage === 'cancelled' ? tx(`Cancelado el ${short(job.closed)}`, `Cancelled ${short(job.closed)}`) : tx(`Terminado el ${short(job.closed)}`, `Done ${short(job.closed)}`), bad: false }
+    const c = clockOf(job, today)
+    if (c) return { text: c.late ? `${short(c.end)}, ${late(c.late)}` : short(c.end), bad: c.late > 0 && job.stage === 'open' }
+    return waiting(job) && job.days ? { text: tx(`${job.days} ${job.days === 1 ? 'día' : 'días'} desde la aprobación`, `${job.days} ${job.days === 1 ? 'day' : 'days'} after approval`), bad: false } : null
+  }
+  const taskDay = (t: Pick<Task, 'done' | 'due'>): Said | null => t.done ? { text: tx(`hecha ${short(t.done)}`, `done ${short(t.done)}`), bad: false }
+    : t.due ? { text: t.due === today ? tx('vence hoy', 'due today') : t.due < today ? tx(`venció ${short(t.due)}`, `was due ${short(t.due)}`) : tx(`vence ${short(t.due)}`, `due ${short(t.due)}`), bad: t.due < today } : null
+  const estimateLine = (e: Estimate): string => {
+    const state = estimateState(e)
+    if (state === 'pending') return tx(`Sin respuesta desde el ${short(e.sent!)}`, `No answer since ${short(e.sent!)}`)
+    return state === 'draft' || !e.answered ? estimate[state] : `${estimate[state]}${tx(' el', '')} ${short(e.answered)}`
+  }
+  const invoiceLine = (i: Invoice): Said => {
+    const state = invoiceState(view.owner?.payments ?? [], i, today)
+    if (state === 'late') return { text: tx(`Venció el ${short(i.due!)}`, `Was due ${short(i.due!)}`), bad: true }
+    return { text: (state === 'sent' || state === 'partial') && i.due ? `${invoice[state]}, ${tx('vence', 'due')} ${short(i.due)}` : invoice[state], bad: false }
+  }
   return {
-    phase, billing, estimate, invoice, problem, folder, names, event, short,
+    waitsFor, due, taskDay, estimateLine, invoiceLine, role, roleAbout,
+    openTasks: (n: number) => (n === 1 ? tx('Queda 1 tarea sin terminar.', '1 task is still open.') : tx(`Quedan ${n} tareas sin terminar.`, `${n} tasks are still open.`)),
+    phase, billing, estimate, invoice, problem, reason, folder, names, event, short, late,
     /** A moment in the zone of the company: the hour today, the date before. */
     when: (at: string) => (dayOf(Date.parse(at), view.zone) === today ? inZone(at, { hour: 'numeric', minute: '2-digit' }) : inZone(at, { day: 'numeric', month: 'short' })),
     weekday: (day: Day) => `${format(day, { weekday: 'short' })} ${format(day, { day: 'numeric' })}`,
     full: (day: Day) => format(day, { weekday: 'long', day: 'numeric', month: 'long' }),
     withYear: (day: Day) => format(day, { day: 'numeric', month: 'short', year: 'numeric' }),
     hour: (time: string) => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }).format(Date.parse(`2026-01-01T${time}:00Z`)),
-    clock: (c: Clock, bare = false) => (c.late ? tx(`${c.late} ${c.late === 1 ? 'día' : 'días'} de atraso`, `${c.late} ${c.late === 1 ? 'day' : 'days'} late`) : bare ? short(c.end) : tx(`Para el ${short(c.end)}`, `Due ${short(c.end)}`)),
   }
 }
 export const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n)

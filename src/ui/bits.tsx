@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
+import { MapPinIcon, PhoneIcon } from '@phosphor-icons/react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Action } from '../domain/actions'
-import { useLabels } from '../labels'
+import type { Place } from '../domain/types'
+import { addressOf, useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { useStore } from '../store'
@@ -33,31 +35,69 @@ export function Faces({ ids, max = 3 }: { ids: string[]; max?: number }) {
   )
 }
 
+/** First names, for a card where initials alone say too little. */
+export function Names({ ids }: { ids: string[] }) {
+  const { view } = useStore()
+  const { tx } = useLang()
+  return <>{ids.map((id) => view.people.find((p) => p.id === id)?.name.split(' ')[0] ?? tx('alguien', 'someone')).join(', ')}</>
+}
+
+/** Opens the map. Without a street or a city there is nothing to open. */
+export const MapLink = ({ place, short }: { place: Place; short?: boolean }) => (place.address || place.town) ? (
+  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className="relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5"><MapPinIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{short ? place.address || place.town : addressOf(place)}</span></a>
+) : null
+export const PhoneLink = ({ place }: { place: Place }) => place.phone ? (
+  <a href={`tel:${place.phone}`} className="relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-2.5"><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
+) : null
+
 export const Hint = ({ text, children }: { text: string; children: ReactNode }) => <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>
 
+type Undo = Action | Action[] | (() => unknown)
+/** Says that something was done. With an undo it stays long enough to read it and press it. */
+export function useSay() {
+  const { send } = useStore()
+  const { tx } = useLang()
+  const { problem } = useLabels()
+  const fail = (failure: keyof typeof problem) => void toast.error(problem[failure], { duration: 8000 })
+  const back = async (undo: Undo) => {
+    if (typeof undo === 'function') return void undo()
+    for (const action of [undo].flat()) { const failure = await send(action); if (failure) return fail(failure) }
+  }
+  return Object.assign((said: string, undo?: Undo) => void toast.success(said, undo && { duration: 10_000, action: { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }), { fail })
+}
 /** Saves one change. A problem appears as a message, and the answer says if it was saved. */
 export function useAct() {
   const { send } = useStore()
-  const { problem } = useLabels()
-  return async (action: Action, said?: string) => {
+  const say = useSay()
+  return async (action: Action, more: string | { said?: string; undo?: Undo } = {}) => {
+    const { said, undo } = typeof more === 'string' ? { said: more } : more
     const failure = await send(action)
-    if (failure) toast.error(problem[failure])
-    else if (said) toast.success(said)
+    if (failure) say.fail(failure)
+    else if (said) say(said, undo)
     return !failure
   }
 }
 
-/** The top of a screen. It stays in view, so the main button does too. */
-export const Bar = ({ title, children, below }: { title: ReactNode; children?: ReactNode; below?: ReactNode }) => (
-  <header className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm md:rounded-t-xl">
-    <div className="flex min-h-14 items-center justify-between gap-3 px-4 md:px-6">{title}<div className="flex shrink-0 items-center gap-2">{children}</div></div>
-    {below}
-  </header>
-)
+/** The top of a screen. It stays in view, so the main button does too. With large text the buttons go to their own line. */
+export function Bar({ title, children, below }: { title: ReactNode; children?: ReactNode; below?: ReactNode }) {
+  const bar = useRef<HTMLElement>(null)
+  // Its height keeps what has the focus out from under it (styles.css).
+  useLayoutEffect(() => {
+    const seen = new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${bar.current?.offsetHeight ?? 0}px`))
+    seen.observe(bar.current!)
+    return () => seen.disconnect()
+  }, [])
+  return (
+    <header ref={bar} className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm md:rounded-t-xl">
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-1.5 md:px-6"><div className="max-w-full min-w-0">{title}</div>{children && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{children}</div>}</div>
+      {below}
+    </header>
+  )
+}
 /** A titled part of a page. */
 export const Part = ({ title, count, action, children, className }: { title: ReactNode; count?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={className}>
-    <header className="mb-2 flex min-h-9 items-center justify-between gap-3"><h2 className="flex items-center gap-2">{title}{count !== undefined && <span className="font-normal text-soft tabular-nums">{count}</span>}</h2>{action}</header>
+    <header className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-x-3"><h2 className="flex items-center gap-2">{title}{count !== undefined && <span className="font-normal text-soft tabular-nums">{count}</span>}</h2>{action}</header>
     {children}
   </section>
 )

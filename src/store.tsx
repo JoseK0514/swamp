@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Reply } from '../server/api'
+import { readAction } from '../server/input'
 import { act, type Action } from './domain/actions'
 import { finishFile, privateByDefault, startFile } from './domain/files'
 import { examples } from './domain/seed'
 import { nowFor } from './domain/time'
 import type { Day, Problem, State, View } from './domain/types'
 import { viewFor } from './domain/view'
-import { canStore, cleanName, fileUrl, sendFile, type FileFailure, type SendOptions } from './files'
+import { cleanName, fileUrl, sendFile, type SendOptions } from './files'
 import type { Failure } from './labels'
 import { dataUrl } from './ui/photos'
 
@@ -21,11 +22,9 @@ interface Store {
   addPhoto: (visit: string, id: string, picture: Blob) => Promise<Failure | null>
   photo: (id: string) => string
   /** The id comes from newId(). Sending the same file again with the same id is safe. */
-  addFile: (file: File, where: Omit<SendOptions, 'company'>) => { done: Promise<FileFailure | null>; stop: () => void }
+  addFile: (file: File, where: Omit<SendOptions, 'company'>) => { done: Promise<Failure | null>; stop: () => void }
   /** The address of a file, for a link that opens in another tab. */
   fileUrl: (id: string) => string
-  /** False when this site has no place for files yet. Null when nobody answers. */
-  canStore: () => Promise<boolean | null>
   /** To another one of view.companies. Ids mean something else there, so it opens the first page. */
   switchCompany: (id: string) => void
   signOut?: () => Promise<void>
@@ -53,6 +52,8 @@ export function DemoStore({ children }: { children: ReactNode }) {
     today: now().today,
     view: viewFor(state(), person, { company, companies }),
     send: async (action) => {
+      // The example refuses the same words and amounts that the server does.
+      try { readAction(JSON.parse(JSON.stringify(action))) } catch { return 'input' }
       const r = act(state(), person, action, now())
       if (r.ok) keep(r.state)
       return r.ok ? null : r.problem
@@ -78,7 +79,6 @@ export function DemoStore({ children }: { children: ReactNode }) {
       if (!pictures.current.has(key(id))) pictures.current.set(key(id), URL.createObjectURL(new Blob(['Example file / Archivo de ejemplo'], { type: 'text/plain;charset=utf-8' })))
       return pictures.current.get(key(id))!
     },
-    canStore: async () => true,
     switchCompany: (id) => { setWho({ me, company: id }); location.hash = 'today' },
     become: (id) => setWho({ me: id, company: 'main' }),
   }
@@ -91,10 +91,10 @@ const remembered = {
   set: (id: string | null) => { try { if (id) localStorage.setItem('company', id); else localStorage.removeItem('company') } catch { /* private mode */ } },
 }
 
-async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'offline'> {
+async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'input' | 'offline'> {
   try {
     const r = await fetch(path, { ...init, headers: { ...init?.headers, ...(company && { 'x-company': company }) }, signal: AbortSignal.timeout(seconds * 1000) })
-    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : 'offline'
+    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : 'offline'
   } catch { return 'offline' }
 }
 
@@ -104,6 +104,8 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
   const [failed, setFailed] = useState(false)
   /** Counts requests, so a slow old answer never replaces a newer one or signs anybody out. */
   const turn = useRef(0)
+  /** Changes on their way. A reading that starts meanwhile could show the time before them, so it waits for the last one. */
+  const changes = useRef({ going: 0, again: false })
   /** Null asks for the first one. The answer says which one it was. */
   const company = useRef(remembered.get())
 
@@ -116,11 +118,17 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
     return r.problem ?? null
   }, [])
   const refresh = useCallback(async () => {
+    if (changes.current.going) return void (changes.current.again = true)
     const mine = ++turn.current
     setFailed(false)
     let r = await call(company.current, '/api/work')
-    // Perhaps they only left the company that this phone remembers.
-    if (r === 'signed-out' && company.current && mine === turn.current) { company.current = null; remembered.set(null); r = await call(null, '/api/work') }
+    // Perhaps they only left the company that this phone remembers. Ids mean something else in the next one.
+    if (r === 'signed-out' && company.current && mine === turn.current) {
+      company.current = null
+      remembered.set(null)
+      r = await call(null, '/api/work')
+      if (typeof r !== 'string') location.hash = 'today'
+    }
     if (receive(mine, r) === 'offline') setFailed(true)
   }, [receive])
   useEffect(() => {
@@ -131,32 +139,58 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
     return () => { document.removeEventListener('visibilitychange', back); removeEventListener('hashchange', back) }
   }, [refresh])
 
+  /** Somebody taken out of one company may still work in another. Only the reading decides who has to sign in. */
+  const turnedAway = useCallback(async () => {
+    await refresh()
+    return company.current ? 'left' as const : 'signed-out' as const
+  }, [refresh])
+  const change = useCallback(async (path: string, init: RequestInit, seconds?: number) => {
+    const mine = ++turn.current
+    const now = changes.current
+    // Two at once can answer in the other order, so the end is read again.
+    if (now.going++) now.again = true
+    const r = await call(company.current, path, { method: 'POST', ...init }, seconds)
+    now.going--
+    if (r === 'signed-out') return turnedAway()
+    const failure = receive(mine, r)
+    // Without an answer, perhaps it was saved.
+    if (!now.going && (now.again || r === 'offline')) { now.again = false; void refresh() }
+    return failure
+  }, [receive, refresh, turnedAway])
+
   const rest = useMemo(() => ({
-    send: async (action: Action) => receive(++turn.current, await call(company.current, '/api/work', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) })),
+    send: (action: Action) => change('/api/work', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }),
     addPhoto: async (visit: string, id: string, picture: Blob) => {
-      const failure = receive(++turn.current, await call(company.current, `/api/photo?id=${id}&visit=${visit}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: picture }, 60))
-      return failure === 'offline' ? 'photo' as const : failure
+      const failure = await change(`/api/photo?id=${id}&visit=${visit}`, { headers: { 'content-type': 'image/jpeg' }, body: picture }, 60)
+      return failure === 'offline' || failure === 'input' ? 'photo' as const : failure
     },
     // A picture cannot send a header.
     photo: (id: string) => `/api/photo?id=${id}&company=${company.current}`,
     addFile: (file: File, where: Omit<SendOptions, 'company'>) => {
       const { done, stop } = sendFile(file, { ...where, company: company.current! })
-      return { done: done.then((r) => receive(++turn.current, r)), stop }
+      const end = async (r: Awaited<typeof done>): Promise<Failure | null> => {
+        if (r === 'signed-out') return turnedAway()
+        if (typeof r === 'string') return r
+        // A change on its way brings a newer view than this one.
+        if (changes.current.going) { changes.current.again = true; return null }
+        return receive<never>(++turn.current, r)
+      }
+      return { done: done.then(end), stop }
     },
     fileUrl: (id: string) => fileUrl(id, company.current!),
-    canStore: () => canStore(company.current!),
     switchCompany: (id: string) => {
       company.current = id
       remembered.set(id)
       setReply(null)
       location.hash = 'today'
+      changes.current = { going: 0, again: false }
       void refresh()
     },
     signOut: async () => {
       const r = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
       if (r?.ok) { turn.current++; company.current = null; remembered.set(null); setReply(null); setOut(true) }
     },
-  }), [receive, refresh])
+  }), [receive, refresh, change, turnedAway])
 
   if (out) return door(() => { setOut(false); void refresh() })
   if (!reply) return waiting(failed, () => void refresh())

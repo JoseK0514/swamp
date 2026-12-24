@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import pg from 'pg'
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
-import type { Action } from '../src/domain/actions.ts'
+import { MAX, type Action } from '../src/domain/actions.ts'
 import { seed, seedOther } from '../src/domain/seed.ts'
 import { createPhotoApi, createWorkApi, type Reply } from './api.ts'
 import { createAuth } from './auth.ts'
@@ -325,7 +325,18 @@ describe('what a phone sends', () => {
     ['zip that is not one', { do: 'savePlace', id: 'faro', place: { name: 'x', town: '', state: 'MO', zip: '6410', address: '', contact: '', phone: '', active: true } }],
     ['negative amount', { do: 'saveDraft', id: 'x', invoice: { job: 'o7', what: 'a', amount: -5, taxRate: null } }],
     ['empty report', { do: 'reportVisit', id: 'x', job: 'o1', day: today, people: ['marta'], report: '  ', tasks: [] }],
+    ['task that is too long', { do: 'addTask', id: 'x', job: 'o1', what: 'x'.repeat(MAX.task + 1) }],
+    ['days that are too many', { do: 'editOrder', id: 'o1', set: { days: MAX.days + 1 } }],
   ])('refuses: %s', async (_, action) => expect((await post(elena, action)).status).toBe(400))
+})
+
+describe('words sent again', () => {
+  it('keeps the correction of a comment whose answer was lost', async () => {
+    const say = (text: string) => post(marta, { do: 'comment', id: 'c1', job: 'o1', text, private: false })
+    await say('First words')
+    expect((await say('x'.repeat(MAX.comment))).status).toBe(200)
+    expect((await load(pool)).notes.filter((n) => n.id === 'c1')).toMatchObject([{ text: 'x'.repeat(MAX.comment), by: 'marta' }])
+  })
 })
 
 describe('photos', () => {
