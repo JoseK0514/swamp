@@ -52,9 +52,9 @@ export function Settings() {
           <form className="space-y-5" onChange={() => setSaved(false)} onSubmit={async (e) => { e.preventDefault(); setSaved(await save({ do: 'saveSettings', company: company.trim(), contact: contact.trim(), zone, state: state.trim().toUpperCase(), taxName: taxName.trim(), taxRate: tax === '' ? null : Number(tax), payDays: Number(days) })) }}>
             <Field label={tx('Nombre', 'Name')} required maxLength={80} value={company} onChange={(e) => setCompany(e.target.value)} />
             <Field label={tx('Dirección y teléfono en facturas y estimados', 'Address and phone on invoices and estimates')} optional lines={3} maxLength={300} value={contact} onChange={(e) => setContact(e.target.value)} />
-            <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-3">
-              <Select label={tx('Zona horaria', 'Time zone')} value={zone} onChange={(e) => setZone(e.target.value as Zone)}>{ZONES.map((z) => <option key={z} value={z}>{zones[z]}</option>)}</Select>
-              <Field label={tx('Estado', 'State')} maxLength={2} pattern="[A-Za-z]{2}" title={tx('Dos letras, como TX', 'Two letters, like TX')} value={state} onChange={(e) => setState(e.target.value)} />
+            <div className="flex flex-wrap gap-x-3 gap-y-5">
+              <Select className="min-w-0 flex-[1000_1_10rem]" label={tx('Zona horaria', 'Time zone')} value={zone} onChange={(e) => setZone(e.target.value as Zone)}>{ZONES.map((z) => <option key={z} value={z}>{zones[z]}</option>)}</Select>
+              <Field className="min-w-0 flex-[1_1_5.5rem]" label={tx('Estado', 'State')} maxLength={2} pattern="[A-Za-z]{2}" title={tx('Dos letras, como TX', 'Two letters, like TX')} value={state} onChange={(e) => setState(e.target.value)} />
             </div>
             <div className="grid gap-5 sm:grid-cols-3">
               <Field label={tx('Nombre del impuesto', 'Tax name')} required maxLength={40} value={taxName} onChange={(e) => setTaxName(e.target.value)} />

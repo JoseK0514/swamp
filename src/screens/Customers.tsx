@@ -21,7 +21,8 @@ export function PlaceSheet({ place, onClose, onSaved }: { place?: Place; onClose
       <p className="text-sm text-soft">{tx('Lo demás es opcional.', 'The rest is optional.')}</p>
       <div className="grid gap-5 sm:grid-cols-2">{field('contact', tx('Persona de contacto', 'Contact person'), { maxLength: 120 })}{field('phone', tx('Teléfono', 'Phone'), { type: 'tel', maxLength: 40 })}</div>
       {field('address', tx('Dirección', 'Street address'), { maxLength: 300, autoComplete: 'off' })}
-      <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_6.5rem] gap-3">{field('town', tx('Ciudad', 'City'), { maxLength: 80 })}{field('state', tx('Estado', 'State'), { maxLength: 2, pattern: '[A-Za-z]{2}', title: tx('Dos letras, como TX', 'Two letters, like TX') })}{field('zip', 'ZIP', { maxLength: 10, inputMode: 'numeric', pattern: '[0-9]{5}(-[0-9]{4})?', title: tx('Cinco números', 'Five digits') })}</div>
+      {/* The city takes its own line when they do not fit, as with large text on a phone. */}
+      <div className="flex flex-wrap gap-x-3 gap-y-5">{field('town', tx('Ciudad', 'City'), { maxLength: 80, className: 'min-w-0 flex-[1000_1_8rem]' })}<div className="flex min-w-0 flex-[1_1_11.75rem] flex-wrap gap-x-3 gap-y-5">{field('state', tx('Estado', 'State'), { className: 'min-w-0 flex-[1_1_4.5rem]', maxLength: 2, pattern: '[A-Za-z]{2}', title: tx('Dos letras, como TX', 'Two letters, like TX') })}{field('zip', 'ZIP', { className: 'min-w-0 flex-[1_1_6.5rem]', maxLength: 10, inputMode: 'numeric', pattern: '[0-9]{5}(-[0-9]{4})?', title: tx('Cinco números', 'Five digits') })}</div></div>
       {place && <Tick checked={p.active} onChange={(active) => set({ ...p, active })}>{tx('Aparece al crear trabajos', 'Show it when I create a job')}</Tick>}
       {trouble}
     </Sheet>

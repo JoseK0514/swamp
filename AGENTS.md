@@ -47,7 +47,9 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Only the checkbox finishes a task. The words open the job.
 - What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`).
 - A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`). Do not write it again in a screen.
-- Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case.
+- Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case. Let fields and phone numbers wrap to a new line instead of giving them fixed columns.
 - Dragging is for a mouse. Everything it does is also in the card's menu and on the keyboard.
 - `vercel.json` blocks inline scripts and `<style>`. Put styles in `src/styles.css`, also the ones for printing. A library that adds its own `<style>` needs its styles imported.
 - Write copy in Spanish and English together with `tx(es, en)`. English is the default. Short, active and specific. An empty list says what to do next.
+- A link that covers a row is named by the job and its customer only. Status, dates and people sit beside the link.
+- The board loads on wide screens only, through `late` in `src/ui/Late.tsx`. Its `Late` shows a message if it cannot load.

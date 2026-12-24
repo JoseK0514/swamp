@@ -8,11 +8,17 @@ const about = 'Working preview of Swamp, job software for small service companie
 // The example is one file, so the icons beside it are left out.
 const describe = { name: 'describe-demo', transformIndexHtml: (html: string) => ({ html: html.replace(/ *<link rel="(apple-touch-icon|manifest)".*\n/g, ''), tags: [{ tag: 'meta', attrs: { name: 'claude:search', content: about }, injectTo: 'head' as const }] }) }
 
+// Every icon comes in six weights. The software uses four, so "light" and "thin" stay out of what people download.
+const lighterIcons = {
+  name: 'lighter-icons',
+  transform: (code: string, id: string) => (/@phosphor-icons.react.dist.defs/.test(id) ? { code: code.replace(/^ {2}\[\n {4}"(?:light|thin)",\n[^]*?^ {2}\],?\n/gm, ''), map: null } : null),
+}
+
 const resolve = { alias: { '@': new URL('./src', import.meta.url).pathname } }
 
 // "demo" builds one HTML file with example data, so it can be opened or shared without a server.
 export default defineConfig(({ mode }) =>
   mode === 'demo'
-    ? { resolve, publicDir: false, plugins: [react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
-    : { resolve, plugins: [react(), tailwindcss(), workApi()] },
+    ? { resolve, publicDir: false, plugins: [lighterIcons, react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
+    : { resolve, plugins: [lighterIcons, react(), tailwindcss(), workApi()] },
 )

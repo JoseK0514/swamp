@@ -65,7 +65,8 @@ function Finder({ open, onClose, onCustomer }: { open: boolean; onClose: () => v
   const job = (id: string | null) => view.orders.find((o) => o.id === id)
   const go = (id: string) => { onClose(); location.hash = `job-${id}` }
   const row = 'items-start gap-3 py-2.5'
-  const words = (big: string, small?: string) => <span className="min-w-0 grow"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>
+  // The phone goes under the name when both do not fit.
+  const words = (big: string, small?: string, phone?: string) => <span className="flex min-w-0 grow flex-wrap justify-between gap-x-3"><span className="min-w-[min(100%,8rem)] flex-1"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>{phone && <span className="tabular-nums">{phone}</span>}</span>
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
       <DialogContent aria-describedby={undefined} showCloseButton={false} className="top-[12%] translate-y-0 overflow-hidden rounded-xl border-transparent p-0 shadow-lift sm:max-w-xl">
@@ -74,7 +75,7 @@ function Finder({ open, onClose, onCustomer }: { open: boolean; onClose: () => v
           <CommandInput placeholder={tx('Cliente, trabajo, teléfono o archivo', 'Customer, job, phone or file')} className="h-12 text-base md:text-sm" />
           <CommandList label={tx('Resultados', 'Results')} className="max-h-[60dvh]">
             <CommandEmpty>{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
-            <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact)}<span className="shrink-0 tabular-nums">{p.phone}</span></CommandItem>)}</CommandGroup>
+            <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>
             <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
             <CommandGroup heading={tx('Archivos', 'Files')}>{view.files.flatMap((f) => { const o = job(f.job); return o ? [<CommandItem key={f.id} value={`file ${f.id}`} keywords={[f.name]} onSelect={() => go(o.id)} className={row}><FileIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(f.name, o.title)}</CommandItem>] : [] })}</CommandGroup>
           </CommandList>
@@ -134,7 +135,7 @@ function Frame() {
     title?.focus({ preventScroll: true })
   }, [screen])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setFinding((on) => !on) } }
+    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); /* A key held down repeats itself. */ if (!e.repeat) setFinding((on) => !on) } }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
@@ -166,8 +167,9 @@ function Frame() {
           {job ? <JobPage key={job} id={job} /> : here === 'jobs' ? <Jobs /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
         </main>
       </div>
-      <nav aria-label={tx('Secciones', 'Sections')} className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 min-w-0 place-content-center justify-items-center gap-0.5 text-xs font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="max-w-full truncate px-0.5 max-[19rem]:sr-only">{name}</span></a>)}
+      {/* Each place is as wide as its word. The words grow with the person's text size until the bar is full. */}
+      <nav aria-label={tx('Secciones', 'Sections')} className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 flex-1 place-content-center justify-items-center gap-0.5 text-[min(0.75rem,5vw)] font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="whitespace-nowrap px-0.5">{name}</span></a>)}
       </nav>
       <Finder open={finding} onClose={() => setFinding(false)} onCustomer={setCustomer} />
       {customer && <CustomerSheet key={customer} id={customer} onClose={() => setCustomer(null)} />}

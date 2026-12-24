@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CalendarBlankIcon, DotsThreeIcon, FlagIcon, FunnelSimpleIcon, PauseIcon, PlayIcon, UserPlusIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -14,8 +14,9 @@ import { cn } from '../lib/utils'
 import { JobSheet } from '../sheets/JobSheet'
 import { useStore } from '../store'
 import { Bar, Face, Faces, Rows, useAct, useSay } from '../ui/bits'
-import { Board } from '../ui/Board'
+import type { Board as BoardOf } from '../ui/Board'
 import { Button, Field, Sheet, Tabs, useSave } from '../ui/kit'
+import { late, Late } from '../ui/Late'
 import { PhaseMark, TaskCount, TaskRing } from '../ui/Mark'
 
 const GOALS: Goal[] = ['todo', 'working', 'review', 'done']
@@ -157,17 +158,25 @@ export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolea
   const now = phaseOf(job)
   const tasks = tasksOf(view, job.id)
   return (
-    <a href={`#job-${job.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 -outline-offset-2 hover:bg-muted/60">
+    <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-brand hover:bg-muted/60">
       <span className="min-w-[min(9rem,100%)] flex-1">
-        <span className="block text-sm font-medium">{job.title}</span>
-        <span className="block truncate text-xs text-soft">{view.places.find((p) => p.id === job.place)?.name}</span>
+        {/* The whole row opens the job, and the link says only the job and its customer. */}
+        <a href={`#job-${job.id}`} className="block outline-none after:absolute after:inset-0">
+          <span className="block text-sm font-medium">{job.title}</span>
+          <span className="block truncate text-xs text-soft">{view.places.find((p) => p.id === job.place)?.name}</span>
+        </a>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-soft empty:hidden">{status && <span className="inline-flex items-center gap-1.5 text-ink"><PhaseMark phase={now} className="size-3.5" />{phase[now]}</span>}<Urgent job={job} />{waiting(job) && <span>{waitsFor(job)}</span>}<Due job={job} icon={false} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} />}{job.stage === 'done' && <Billing id={job.id} />}</span>
         {job.hold && isOpen(job) && <span className="mt-1 block"><Hold job={job} /></span>}
       </span>
       {job.crew.length ? <Faces ids={job.crew} /> : isOpen(job) && <Nobody />}
-    </a>
+    </div>
   )
 }
+
+// The board brings the code for dragging, so a phone, which shows the list, never loads it.
+const Board = late(() => import('../ui/Board').then((m) => m.Board)) as unknown as typeof BoardOf
+const WIDE = matchMedia('(min-width: 64rem)')
+const useWide = () => useSyncExternalStore((again) => { WIDE.addEventListener('change', again); return () => WIDE.removeEventListener('change', again) }, () => WIDE.matches)
 
 const remembered = () => { try { return localStorage.getItem('jobs') === 'list' } catch { return false } }
 export function Jobs() {
@@ -178,6 +187,7 @@ export function Jobs() {
   const [words, setWords] = useState('')
   const [who, setWho] = useState('')
   const [list, setList] = useState(remembered)
+  const board = useWide() && !list
   const [adding, setAdding] = useState(false)
   const [old, setOld] = useState(false)
   const older = useRef<HTMLHeadingElement>(null)
@@ -211,11 +221,11 @@ export function Jobs() {
         <div className="grid grow place-content-center justify-items-center gap-4 px-6 py-20 text-center"><PhaseMark phase="working" className="size-12 text-brand" /><div><h2 className="text-base">{view.owner ? tx('Crea tu primer trabajo', 'Create your first job') : tx('Todavía no tienes trabajos', 'You have no jobs yet')}</h2><p className="mt-1 max-w-sm text-soft">{view.owner ? tx('Escribe qué hay que hacer y dónde. Lo demás puede esperar.', 'Write what needs doing and where. The rest can wait.') : tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</p></div>{view.owner && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</div>
       ) : (
         <>
-          {!list && <div className="hidden min-h-0 grow flex-col lg:flex"><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !view.owner), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></div>}
-          <div className={cn('space-y-6 px-4 pt-5 pb-8 md:px-6', !list && 'lg:hidden')}>
+          {board ? <div className="flex min-h-0 grow flex-col"><Late><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !view.owner), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
+          : <div className="space-y-6 px-4 pt-5 pb-8 md:px-6">
             {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === 'done' ? older : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
             {!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{view.owner ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}
-          </div>
+          </div>}
         </>
       )}
       {ask}
