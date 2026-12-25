@@ -23,7 +23,7 @@ function Line({ note }: { note: Note }) {
   const { tx } = useLang()
   const { event, when, byWhom } = useLabels()
   const [asking, setAsking] = useState(false)
-  const name = byWhom(note), words = note.kind === 'event' && note.data ? event(note.data) : ''
+  const name = byWhom(note), words = note.kind === 'event' && note.data ? event(note.data, !!name) : ''
   const mine = tx('Solo los dueños lo ven', 'Only owners see this')
   if (note.kind === 'event' && note.data) {
     const Shape = note.data.code === 'moved' ? null : LOOK[note.data.code]

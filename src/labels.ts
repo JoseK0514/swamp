@@ -1,8 +1,8 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
 import { estimateState, finishedOf, invoiceState, type Billing, type EstimateState, type InvoiceState } from './domain/money'
-import type { LinkState } from './domain/paper'
+import { linkOf, type LinkState } from './domain/paper'
 import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
-import { dayOf } from './domain/time'
+import { dayOf, zoneOf } from './domain/time'
 import { alone, lateBy, unknownBy, waiting, type Phase } from './domain/work'
 import type { FileFailure } from './files'
 import { useLang } from './lang'
@@ -95,11 +95,11 @@ export function useLabels() {
   const role: Record<Person['role'], string> = { owner: tx('Dueño', 'Owner'), manager: tx('Encargado', 'Manager'), crew: tx('Equipo', 'Crew') }
   const roleAbout: Record<Person['role'], string> = { owner: tx('Dueño: ve todo', 'Owner: sees everything'), manager: tx('Encargado: crea, asigna y cambia todos los trabajos, sin ver precios', 'Manager: creates, assigns and changes all jobs, without seeing prices'), crew: tx('Equipo: ve sus trabajos, sin precios', 'Crew: sees their jobs, without prices') }
   const inZone = (at: string, how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: view.zone, ...how }).format(Date.parse(at))
-  /** What somebody did, to read after their name. */
-  const event = (e: Event): string => {
+  /** What somebody did, to read after their name. `by` is false when nobody did it by hand. */
+  const event = (e: Event, by = true): string => {
     switch (e.code) {
       case 'created': return tx('creó el trabajo', 'created the job')
-      case 'moved': return tx(`lo pasó a ${phase[e.to]}`, `moved it to ${phase[e.to]}`)
+      case 'moved': return by ? tx(`lo pasó a ${phase[e.to]}`, `moved it to ${phase[e.to]}`) : tx(`Pasó a ${phase[e.to]}`, `Moved to ${phase[e.to]}`)
       case 'hold': return words.holdEvent(e)
       case 'due': return words.dueEvent(e)
       case 'crew': return [e.added.length && tx(`añadió a ${names(e.added)}`, `added ${names(e.added)}`), e.removed.length && tx(`quitó a ${names(e.removed)}`, `removed ${names(e.removed)}`)].filter(Boolean).join(tx(' y ', ' and '))
@@ -115,13 +115,18 @@ export function useLabels() {
       case 'payment': return e.removed ? tx(`quitó un pago de ${usd(e.amount)} de la factura ${e.number}`, `removed a ${usd(e.amount)} payment from invoice ${e.number}`) : tx(`anotó un pago de ${usd(e.amount)} a la factura ${e.number}`, `recorded a ${usd(e.amount)} payment on invoice ${e.number}`)
     }
   }
-  /** Who did it, before `event`. The customer has no id, and only an owner learns that it was them: the others get null and read "Moved it to To do". */
+  /** Who did it, before `event`. The customer has no id, and only an owner learns that it was them: the others get null. An approval moves the job by itself, so nobody did that. */
   const byWhom = (n: Note): string | null => n.by ? view.people.find((p) => p.id === n.by)?.name ?? tx('Alguien', 'Someone')
-    : !view.owner ? null : (n.data?.code === 'answer' && n.data.answer === 'approved' && n.data.who) || tx('El cliente', 'The customer')
+    : !view.owner || n.data?.code === 'moved' ? null : (n.data?.code === 'answer' && n.data.answer === 'approved' && n.data.who) || tx('El cliente', 'The customer')
   /** What a job in Estimate waits for. The crew never learns about the estimates. */
   const waitsFor = (job: Pick<CrewOrder, 'id'>): string => {
     if (!view.owner) return tx('El cliente no lo ha aprobado', 'The customer hasn’t approved it')
     const last = finishedOf(view.owner, job.id).at(-1), state = last && estimateState(view.owner.estimates, last, today)
+    const link = last && linkOf(view.owner, last.id), got = link && (link.opened ?? link.shared)
+    if (last && state === 'pending' && got) {
+      const day = short(dayOf(Date.parse(got), zoneOf(view.owner)))
+      return link.opened ? tx(`Abierto el ${day}, sin respuesta`, `Opened ${day}, no answer yet`) : tx(`Compartido el ${day}, sin respuesta`, `Shared ${day}, no answer yet`)
+    }
     if (last && state === 'pending') return tx(`Terminado el ${short(last.sent!)}, sin respuesta`, `Finished ${short(last.sent!)}, no answer yet`)
     if (view.owner.estimates.some((e) => e.job === job.id && !e.sent)) return tx('Falta terminar el estimado', 'Finish the estimate')
     if (last && state === 'changes') return tx(`Pidieron un cambio el ${short(last.answered!)}`, `Change requested ${short(last.answered!)}`)

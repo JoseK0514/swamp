@@ -200,7 +200,7 @@ describe('a clash', () => {
   it('is never one line with others, and says it in Spanish', () => {
     const s = world({ orders: [job('a'), job('b', { place: 'p2' })], visits: ['08:00', '10:00', '12:00'].flatMap((time, i) => [visit(`v${i}`, 'a', SAT, { time, people: ['ben', 'eva'] }), visit(`w${i}`, 'b', SAT, { time, people: ['ben', 'eva'] })]) })
     expect(needs(s, FRI)).toHaveLength(3)
-    expect(needs(s, FRI, 'es')[0]).toBe('sáb, 9 ene: Ben y Eva tienen dos visitas que se cruzan')
+    expect(needs(s, FRI, 'es')[0]).toBe('Sáb, 9 ene: Ben y Eva tienen dos visitas que se cruzan')
   })
 })
 
@@ -786,6 +786,8 @@ describe('the lines about prices, by link and by hand', () => {
     expect(needsOf(viewFor(news, ana), FRI).map((n) => n.why)).toEqual(['reply'])
     expect(says(news)[0]).toBe('They want a change in E2027-001: “Two coats”')
     expect(says(s({ answer: 'approved', answered: FRI, who: 'Rose', unseen: true }, { quote: true, started: FRI }))[0]).toBe('Rose approved E2027-001 for $100.00')
+    // Once the job is done, the bill comes first.
+    expect(says(s({ answer: 'approved', answered: FRI, who: 'Rose', unseen: true }, { quote: true, started: FRI, stage: 'done', closed: FRI })).join()).not.toMatch(/Rose approved/)
     expect(needsOf(viewFor(news, max), FRI)).toEqual([])
     expect(needsOf(viewFor(run(news, ana, FRI, { do: 'seeAnswer', id: 'e' }), ana), FRI).map((n) => n.why)).toEqual(['changes'])
   })

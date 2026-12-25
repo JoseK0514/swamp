@@ -39,6 +39,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     const [first, half] = hour(time).split(/\s/)
     return tx(`${half === last.split(/\s/)[1] ? first : hour(time)} a ${last}`, `${half === last.split(/\s/)[1] ? first : hour(time)} to ${last}`)
   }
+  /** For a sentence that starts with a day, which Spanish writes in lower case. */
+  const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
   const moment = (day: Day, time: string | null) => dated(day) + (time ? `, ${hour(time)}` : '')
   const listed = (words: string[]) => new Intl.ListFormat(locale).format(words)
   const name = (id: string | null) => view.people.find((p) => p.id === id)?.name.split(' ')[0] ?? tx('alguien', 'someone')
@@ -130,7 +132,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
         : (n.answer === 'changes' ? tx(`Piden un cambio en ${n.number}`, `They want a change in ${n.number}`) : tx(`No aprobaron ${n.number}`, `They declined ${n.number}`)) + quoted(n.said)), to: `job-${n.job}-paper-${n.estimate}` }
       case 'clash': {
         const many = n.people.length > 1
-        return { ...row(`${dated(n.day)}: ${names(n.people)} ${tx(many ? 'tienen dos visitas que se cruzan' : 'tiene dos visitas que se cruzan', many ? 'have two visits that overlap' : 'has two visits that overlap')}`), about: n.jobs.map((j, i) => `${order(j).title}, ${hours({ time: n.times[i], minutes: n.minutes[i] })}`.replace(/\.$/, '')).join('. ') }
+        return { ...row(`${upper(dated(n.day))}: ${names(n.people)} ${tx(many ? 'tienen dos visitas que se cruzan' : 'tiene dos visitas que se cruzan', many ? 'have two visits that overlap' : 'has two visits that overlap')}`), about: n.jobs.map((j, i) => `${order(j).title}, ${hours({ time: n.times[i], minutes: n.minutes[i] })}`).join('. ').replaceAll('.. ', '. ') }
       }
       case 'lateInvoices': return n.job ? { ...row(tx(`Cobra ${usd(n.owed)}`, `Collect ${usd(n.owed)}`), tx(`Venció el ${short(n.due)}`, `It was due ${short(n.due)}`)), bad: true }
         : { fact: tx(`${n.count} facturas vencidas, ${usd(n.owed)}`, `${n.count} overdue invoices, ${usd(n.owed)}`), rest: null, about: tx(`La más antigua venció el ${short(n.due)}`, `The oldest was due ${short(n.due)}`), bad: true, quiet: true, to: 'money' }

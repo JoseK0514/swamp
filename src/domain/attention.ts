@@ -213,7 +213,8 @@ function allNeeds(v: View, today: Day, taken: (string | null)[]): Exclude<Need, 
   // About money, so they have their own line even when their job has one.
   const extra = owner ? orders.filter((o) => isOpen(o) && !waiting(o)).flatMap((o) => { const need = askNeed(owner, o, today); return need && (need.why === 'answer' || need.why === 'changes' || need.why === 'expired') ? [{ ...need, by: null }] : [] }) : []
   const deposits = owner ? orders.filter(isOpen).flatMap((o) => { const e = depositDue(owner, o.id); return e ? [{ why: 'deposit' as const, key: `deposit ${o.id}`, job: o.id, draft: !!depositDraft(owner, o.id), amount: e.deposit! }] : [] }) : []
-  const replies = owner ? owner.estimates.filter((e) => e.unseen && e.answer).map((e) => ({ why: 'reply' as const, key: `reply ${e.id}`, job: e.job, estimate: e.id, number: e.number!, answer: e.answer!, who: e.who, said: e.said, total: totalOf(e) })) : []
+  // An approval is old news once its job is done. Then the bill comes first.
+  const replies = owner ? owner.estimates.filter((e) => e.unseen && e.answer && !(e.answer === 'approved' && !orders.some((o) => o.id === e.job && isOpen(o)))).map((e) => ({ why: 'reply' as const, key: `reply ${e.id}`, job: e.job, estimate: e.id, number: e.number!, answer: e.answer!, who: e.who, said: e.said, total: totalOf(e) })) : []
   const bills = owner ? owner.orders.filter((o) => toBill(owner, o)).map((o) => ({ why: 'invoice' as const, key: `invoice ${o.id}`, job: o.id, draft: owner.invoices.some((i) => i.job === o.id && !i.sent && i.kind === 'work'), amount: moneyOf(owner, o).toAsk })) : []
   const jobs = orders.filter((o) => !taken.includes(o.id)).flatMap((o) => needOf(v, owner, o, today) ?? [])
   const place = (n: Need) => GROUPS.indexOf((n.why === 'noneGoing' ? 'plan' : n.why) as Group)
