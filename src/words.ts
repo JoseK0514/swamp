@@ -24,6 +24,13 @@ export interface Line {
 
 export { usd }
 
+/** What the search says to whoever cannot see its list. `left` are older jobs that it found and did not bring yet, and `more` why there can be others. */
+export function foundLine(tx: (es: string, en: string) => string, { count, left, more }: { count: number; left: number; more: string }): string {
+  const all = count + left
+  const line = !all ? tx('Nada coincide.', 'Nothing matches.') : (all === 1 ? tx('1 resultado', '1 result') : tx(`${all} resultados`, `${all} results`)) + (left ? tx(`, ${count} en la lista`, `, ${count} in the list`) : '')
+  return more ? `${line.replace(/\.$/, '')}. ${more}` : line
+}
+
 export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today: Day }) {
   const tx = (es: string, en: string) => (lang === 'es' ? es : en)
   const locale = lang === 'es' ? 'es-US' : 'en-US'

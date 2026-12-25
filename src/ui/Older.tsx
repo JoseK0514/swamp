@@ -25,6 +25,7 @@ export function useOlder(query: OlderQuery | null) {
     draw((n) => n + 1)
     // A change made this answer old before it came. Only what is still on the screen asks once more.
     if (!failure && now.current === key && !older.get(asked!)) lose((n) => n + 1)
+    return failure
   }
   const wrong = failed?.key === key ? failed : null
   useEffect(() => { if (key && !got && !wrong) void more() }, [key, !got, lost])

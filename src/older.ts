@@ -42,5 +42,7 @@ export function olderJobs<F extends string>(ask: (query: OlderQuery) => Promise<
 
 /** The jobs of a list without the older ones that are here only because this page has them open: those are among the older ones. */
 export const current = <T extends { id: string }>(view: Pick<View, 'older'>, orders: T[]): T[] => (view.older?.here.length ? orders.filter((o) => !view.older!.here.includes(o.id)) : orders)
+/** How many of a list have not come yet. */
+export const leftOf = (list?: Older) => (list ? Math.max(0, list.total - list.view.orders.length) : 0)
 /** What the search sends: the words that the server can take. */
 export const wordsOf = (typed: string) => [...typed.trim()].slice(0, 120).join('').split(/\s+/).filter(Boolean).slice(0, 12)
