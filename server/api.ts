@@ -1,24 +1,20 @@
 import type pg from 'pg'
-import { MAX } from '../src/domain/actions.ts'
+import type { Room } from '../src/domain/files.ts'
 import { nowFor } from '../src/domain/time.ts'
-import { runs, type Day, type Person, type Problem, type State, type View } from '../src/domain/types.ts'
+import type { Day, Person, Problem, State, View } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
 import type { Auth } from './auth.ts'
-import { change, findCaller, load, locked, type Caller } from './data.ts'
-import { BadInput, id, readAction } from './input.ts'
+import { change, findCaller, load, type Caller } from './data.ts'
+import { BadInput, readAction } from './input.ts'
+import { roomOf } from './room.ts'
 import type { Storage } from './storage.ts'
 
-// The addresses for work and photos. Each one finds the person and the company first, and answers only with viewFor.
-// server/files.ts uses the same first steps for files.
+// The address for work, and the first steps of server/photos.ts and server/files.ts: each one finds the person and the company first, and answers only with viewFor.
 
 /** "problem" means that nothing was saved. */
-export interface Reply { today: Day; /** The time here, because the clock of a phone can be wrong. */ at: number; view: View; problem?: Problem }
+export interface Reply { today: Day; /** The time here, because the clock of a phone can be wrong. */ at: number; view: View; problem?: Problem; /** For an owner who reads: the room of the photos and files. */ room?: Room }
 
 const MAX_BODY = 60_000
-/** Phones send about half a megabyte. Vercel stops at 4.5. */
-const MAX_PHOTO = 3_000_000
-/** All photos of a company together, so they never fill the database. */
-const MAX_PHOTOS_SIZE = 300_000_000
 
 /** Ends a request with this status. */
 export class Refused extends Error {
@@ -77,8 +73,9 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
     const at = clock()
     const caller = await enter(pool, auth, request)
     if (request.method === 'GET') {
-      const state = await load(pool, caller.company)
-      return reply(at, state, caller.me(state) ?? left(), caller)
+      const state = await load(pool, caller.company), me = caller.me(state) ?? left()
+      const room = me.role === 'owner' ? await roomOf(pool, caller.company, storage !== null, at) : null
+      return { ...reply(at, state, me, caller), ...(room && { room: { used: room.used, limit: room.limit } }) } satisfies Reply
     }
     if (request.method !== 'POST') throw new Refused(405, 'method')
     sameSite(auth, request)
@@ -96,46 +93,4 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
     // Only after the row is gone for good. The person does not wait for a retry: sending it again removes it again.
     if (action.do === 'removeFile' && result.ok) await storage?.remove(`${caller.company}/${action.id}`).catch((error) => console.error('nevora-field: a removed file is still stored:', error instanceof Error ? error.message : 'unknown error'))
     return reply(at, state, me, caller, result.ok ? undefined : result.problem)
-  })
-
-/** GET opens a photo. POST adds one to a visit. Both only for somebody who can see that visit, or for a photo that this person announced in their report: then the job may be closed, or not theirs any more. */
-export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =>
-  guard(async (request) => {
-    const caller = await enter(pool, auth, request)
-    const { company } = caller
-    const url = new URL(request.url)
-    const read = (name: string) => { try { return id(url.searchParams.get(name)) } catch { throw new Refused(400, 'input') } }
-    const photo = read('id')
-
-    if (request.method === 'GET') {
-      const state = await load(pool, company)
-      const seen = viewFor(state, caller.me(state) ?? left(), caller)
-      if (!seen.photos.some((p) => p.id === photo)) throw new Refused(404, 'photo')
-      const { rows } = await pool.query('select data from photos where company = $1 and id = $2', [company, photo])
-      return new Response(new Uint8Array(rows[0].data), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } })
-    }
-    if (request.method !== 'POST') throw new Refused(405, 'method')
-    sameSite(auth, request)
-    const visit = read('visit')
-    if (Number(request.headers.get('content-length')) > MAX_PHOTO) throw new Refused(413, 'size')
-    const data = Buffer.from(await request.arrayBuffer())
-    if (data.length > MAX_PHOTO) throw new Refused(413, 'size')
-    // The start of every JPEG. Nothing else is kept or served.
-    if (request.headers.get('content-type') !== 'image/jpeg' || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new Refused(415, 'type')
-    return locked(pool, company, async (db) => {
-      const before = await load(db, company)
-      const me = caller.me(before) ?? left()
-      const seen = viewFor(before, me, caller)
-      const v = before.visits.find((x) => x.id === visit), coming = !!v?.coming.includes(photo)
-      const announced = v?.by === me.id && (coming || before.photos.some((p) => p.id === photo && p.visit === visit))
-      if (!v || !(announced || seen.visits.some((x) => x.id === visit))) throw new Refused(404, 'visit')
-      if (!announced && !runs(me) && seen.orders.find((o) => o.id === v.job)!.stage === 'done') throw new Refused(409, 'locked')
-      if (!before.photos.some((p) => p.id === photo)) {
-        const { rows } = await db.query('select coalesce(sum(size), 0)::float8 as total from photos where company = $1', [company])
-        if (rows[0].total + data.length > MAX_PHOTOS_SIZE || before.photos.filter((p) => p.visit === visit).length >= MAX.photos) throw new Refused(507, 'full')
-        await db.query('insert into photos (company, id, visit, size, data) values ($1, $2, $3, $4, $5)', [company, photo, visit, data.length, data])
-      }
-      if (coming) await db.query('update visits set coming = array_remove(coming, $3) where company = $1 and id = $2', [company, visit, photo])
-      return reply(clock(), await load(db, company), me, caller)
-    })
   })

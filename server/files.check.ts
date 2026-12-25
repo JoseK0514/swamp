@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
-import { MAX_COMPANY, MAX_FILE } from '../src/domain/files.ts'
+import { MAX_COMPANY, MAX_FILE, MAX_STORE } from '../src/domain/files.ts'
 import { seed } from '../src/domain/seed.ts'
 import type { State } from '../src/domain/types.ts'
 import { createWorkApi, type Reply } from './api.ts'
 import { addCompany, load, locked, save } from './data.ts'
 import { createFileApi, type Started } from './files.ts'
-import { blobStorage, diskStorage, disposition, type Upload } from './storage.ts'
+import { blobCopies, blobStorage, diskStorage, disposition, type Upload } from './storage.ts'
 
 const site = 'http://localhost:5173'
 const today = '2026-06-15'
@@ -68,7 +68,7 @@ describe('the storage on this computer', () => {
 describe('Vercel Blob', () => {
   // Stands in for the live store. It signs and checks the way the library documents, and forgets nothing.
   const hmac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('base64url')
-  const kept = new Map<string, { size: number; type: string }>()
+  const kept = new Map<string, { size: number; type: string; body?: Buffer }>()
   const calls: { path: string; headers: Headers; body: string }[] = []
   const fail = (code: string, status: number) => Response.json({ error: { code, message: code } }, { status })
   function allowed(url: URL, operation: string, pathname: string) {
@@ -88,6 +88,21 @@ describe('Vercel Blob', () => {
     if (url.pathname.endsWith('/delete')) {
       for (const path of JSON.parse(body).urls) kept.delete(path)
       return Response.json(null)
+    }
+    if (url.hostname.endsWith('.private.blob.vercel-storage.com') && request.headers.has('authorization')) {
+      const found = kept.get(url.pathname.slice(1))
+      return found ? new Response(new Uint8Array(found.body!)) : new Response(null, { status: 404 })
+    }
+    if (request.method === 'PUT' && request.headers.has('authorization')) {
+      const pathname = url.searchParams.get('pathname')!, body = Buffer.from(await request.arrayBuffer())
+      if (request.headers.get('x-vercel-blob-access') !== 'private') return fail('bad_request', 400)
+      kept.set(pathname, { size: body.length, type: request.headers.get('x-content-type')!, body })
+      return Response.json({ pathname })
+    }
+    if (url.searchParams.has('prefix')) {
+      // Two pages, as a full store answers.
+      const all = [...kept].filter(([name]) => name.startsWith(url.searchParams.get('prefix')!)), second = url.searchParams.get('cursor') === 'more'
+      return Response.json({ blobs: all.filter((_, i) => second === i > 0).map(([pathname, { size }]) => ({ pathname, size, uploadedAt: new Date().toISOString() })), hasMore: !second, ...(!second && { cursor: 'more' }) })
     }
     if (url.hostname.endsWith('.private.blob.vercel-storage.com')) return allowed(url, 'get', url.pathname.slice(1)) ? new Response('x') : fail('forbidden', 403)
     if (request.method === 'PUT') {
@@ -140,6 +155,24 @@ describe('Vercel Blob', () => {
     const { operations, validUntil } = JSON.parse(calls[0].body)
     expect(operations).toEqual(['get'])
     expect(validUntil - Date.now()).toBeLessThanOrEqual(5 * 60_000)
+  })
+  it('keeps and reads what our server has, always private', async () => {
+    const data = Buffer.from([0xff, 0xd8, 0xff, 0, 10])
+    await blob.write('a/photo-1', 'image/jpeg', data)
+    expect([...kept].map(([name, { type }]) => [name, type])).toEqual([['a/photo-1.jpg', 'image/jpeg']])
+    expect([await blob.read('a/photo-1', 'image/jpeg'), await blob.read('a/photo-2', 'image/jpeg')]).toEqual([data, null])
+    await blob.remove('a/photo-1')
+    expect(kept.size).toBe(0)
+  })
+  it('keeps the daily copies apart from the companies, and lists all of them', async () => {
+    const copies = blobCopies({ BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_store1_secret' })!
+    expect(blobCopies({})).toBeNull()
+    await blob.write('a/photo-1', 'image/jpeg', Buffer.from('x'))
+    for (const n of [1, 2, 3]) await copies.write(`copies/${n}`, Buffer.from('one'))
+    expect(await copies.list()).toEqual([1, 2, 3].map((n) => ({ name: `copies/${n}`, size: 3 })))
+    expect([await copies.read('copies/2'), await copies.read('copies/9')]).toEqual([Buffer.from('one'), null])
+    await copies.remove(['copies/1', 'copies/3'])
+    expect([...kept.keys()]).toEqual(['a/photo-1.jpg', 'copies/2'])
   })
   it('speaks the same version as the installed library', async () => {
     const to = await blob.uploadUrl('a/one', PDF, 5)
@@ -265,6 +298,13 @@ describe('/api/file', () => {
     expect(both.map((r) => r.problem).sort()).toEqual(['full', undefined])
     expect(await stored()).toHaveLength(2)
     expect((await start(otra)).problem).toBeUndefined()
+  })
+  it('counts the photos of visits and the other companies in the same limit', async () => {
+    const photo = (company: string, size: number) => pool.query(`insert into photos (company, id, visit, size, key, stored) values ($1, 'p', 'v3', $2, 'x', now())`, [company, size])
+    await photo('main', MAX_COMPANY - 9)
+    expect([(await start(elena)).problem, (await start(elena, { id: 'f2' })).problem]).toEqual([undefined, 'full'])
+    await photo('two', MAX_STORE - MAX_COMPANY)
+    expect((await start(otra)).problem).toBe('full')
   })
   it('forgets what never arrived after a day, and leaves the rest', async () => {
     const { upload } = await start(marta)

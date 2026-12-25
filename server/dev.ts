@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { loadEnv, type Connect, type Plugin } from 'vite'
-import { createPhotoApi, createWorkApi } from './api.ts'
+import { createWorkApi } from './api.ts'
 import { createFileApi } from './files.ts'
 import { createPaperApi } from './paper.ts'
+import { createPhotoApi } from './photos.ts'
 import { fillExample, startPostgres } from './postgres.ts'
 import { createAuthApi, siteAuth, sitePaper } from './site.ts'
 import { blobStorage, diskStorage } from './storage.ts'
@@ -42,7 +43,7 @@ async function start(mode: string, host: string): Promise<Record<string, Api>> {
   const auth = siteAuth(pool, env)
   const disk = env.DATABASE_URL ? null : temporaryFiles()
   const storage = disk ?? blobStorage(env)
-  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
+  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth, Date.now, storage), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
 }
 
 async function answer(api: Api, req: Connect.IncomingMessage, res: ServerResponse) {
