@@ -1,5 +1,5 @@
 import { act } from './actions.ts'
-import { balanceOf, estimateState, invoiceState, toPayOf, totalOf } from './money.ts'
+import { balanceOf, estimateState, invoiceState, sum, toPayOf, totalOf } from './money.ts'
 import { zoneOf } from './time.ts'
 import type { Day, Lang, Line, Link, Now, Paper, Person, State, Zone } from './types.ts'
 
@@ -7,7 +7,7 @@ import type { Day, Lang, Line, Link, Now, Paper, Person, State, Zone } from './t
 
 export { freeze } from './freeze.ts'
 
-export type PaperStatus = 'pending' | 'approved' | 'changes' | 'declined' | 'withdrawn' | 'expired' | 'replaced' | 'sent' | 'partial' | 'late' | 'covered' | 'paid' | 'void'
+export type PaperStatus = 'pending' | 'approved' | 'changes' | 'declined' | 'withdrawn' | 'expired' | 'replaced' | 'sent' | 'partial' | 'late' | 'covered' | 'paid' | 'closed' | 'void'
 export interface PaperView {
   kind: 'estimate' | 'deposit' | 'invoice'
   state: PaperStatus
@@ -22,8 +22,8 @@ export interface PaperView {
     before: Paper['before']; until: Day | null; deposit: number | null
     /** `at` and `who` only when it came by link: a name that an owner typed stays inside. */
     answer: { is: 'approved' | 'changes' | 'declined'; day: Day; at: string | null; who: string } | null
-    /** Of an invoice. In an estimate they are null, [], total, [], total and null. */
-    due: Day | null; credits: { number: string; amount: number }[]; toPay: number; payments: { day: Day; amount: number }[]; left: number; paidOn: Day | null
+    /** Of an invoice. In an estimate they are null, [], total, [], 0, total, null and []. `dropped`: what nobody asks for any more, because it closed with what was paid. `returned`: money that the company gave back. */
+    due: Day | null; credits: { number: string; amount: number; paid: boolean }[]; toPay: number; payments: { day: Day; amount: number }[]; dropped: number; left: number; paidOn: Day | null; returned: { day: Day; amount: number }[]
   } | null
 }
 /** `id` comes from newId() once for each answer, and stays the same while the page tries again. */
@@ -34,7 +34,7 @@ export interface PaperReply { paper: PaperView; problem?: 'closed' | 'changed' }
 /** Throws an Error whose message is 'link', 'slow' or 'offline'. */
 export interface PaperStore { read(key: string): Promise<PaperReply>; ask(key: string, request: PaperRequest): Promise<PaperReply> }
 
-type Papers = Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments'>
+type Papers = Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments' | 'refunds'>
 const copy = (p: Paper) => ({
   contact: p.contact, phone: p.phone, legal: p.legal, howToPay: p.howToPay, customer: p.customer, address: p.address, job: { number: p.job.number, title: p.job.title },
   lines: p.lines.map(({ what, qty, unit, price, taxed, amount }) => ({ what, qty, unit, price, taxed, amount })), subtotal: p.subtotal, tax: p.tax && { name: p.tax.name, rate: p.tax.rate, amount: p.tax.amount }, total: p.total,
@@ -55,19 +55,19 @@ export function paperOf(s: Papers, of: { estimate?: string | null; invoice?: str
       body: state === 'replaced' || state === 'withdrawn' ? null : {
         date: e.sent, ...copy(e.paper), until: e.until, deposit: e.deposit,
         answer: is && { is, day: e.answered!, at: e.linkAt, who: e.linkAt ? e.who : '' },
-        due: null, credits: [], toPay: total, payments: [], left: total, paidOn: null,
+        due: null, credits: [], toPay: total, payments: [], dropped: 0, left: total, paidOn: null, returned: [],
       },
     }
   }
   const i = s.invoices.find((x) => x.id === of.invoice)
   if (!i?.sent || !i.paper) return null
   const state = invoiceState(s.payments, i, today) as PaperStatus
-  const payments = s.payments.filter((p) => p.invoice === i.id).map(({ day, amount }) => ({ day, amount })).sort((a, b) => a.day.localeCompare(b.day))
+  const listed = (rows: State['payments']) => rows.filter((p) => p.invoice === i.id).map(({ day, amount }) => ({ day, amount })).sort((a, b) => a.day.localeCompare(b.day)), payments = listed(s.payments)
   return {
     kind: i.kind === 'deposit' ? 'deposit' : 'invoice', state, number: i.number!, ...around(i.paper),
-    body: i.void ? null : {
+    body: state === 'void' ? null : {
       date: i.sent, ...copy(i.paper), before: null, until: null, deposit: null, answer: null,
-      due: i.due, credits: i.paper.credits.map(({ number, amount }) => ({ number, amount })), toPay: toPayOf(i), payments, left: balanceOf(s.payments, i), paidOn: state === 'paid' ? payments.at(-1)?.day ?? null : null,
+      due: i.due, credits: i.paper.credits.map(({ number, amount, paid }) => ({ number, amount, paid: !!paid })), toPay: toPayOf(i), payments, dropped: state === 'closed' ? sum([toPayOf(i), ...payments.map((p) => -p.amount)]) : 0, left: balanceOf(s.payments, i), paidOn: state === 'paid' ? payments.at(-1)?.day ?? null : null, returned: listed(s.refunds),
     },
   }
 }

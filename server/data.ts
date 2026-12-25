@@ -20,8 +20,9 @@ const TABLES = {
   visits: ['id', 'job', 'day', 'time', 'people', 'plan', 'report', 'by', 'was', 'minutes', 'coming'],
   photos: ['id', 'visit'],
   estimates: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'answer', 'answered', 'who', 'until', 'deposit', 'replaces', 'said', 'linkAt', 'unseen', 'paper'],
-  invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void', 'kind', 'paper'],
+  invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void', 'closed', 'kind', 'paper'],
   payments: ['id', 'invoice', 'day', 'amount', 'how'],
+  refunds: ['id', 'invoice', 'day', 'amount', 'how'],
   links: ['id', 'key', 'estimate', 'invoice', 'shared', 'opened', 'off'],
   notes: ['id', 'job', 'by', 'at', 'kind', 'text', 'data', 'private'],
   files: ['id', 'job', 'folder', 'name', 'type', 'size', 'by', 'at', 'private', 'ready'],
@@ -35,7 +36,7 @@ type Db = pg.ClientBase | pg.Pool
 const list = (name: Name, only = '') => `(select coalesce(json_agg(row order by seq), '[]') from (select seq, ${TABLES[name].map((f) => `${column(f)} as "${f}"`).join(', ')} from ${name} where company = $1${only}) as row) as ${name}`
 const READ = `select ${NAMES.map((name) => list(name)).join(', ')}`
 /** What `paperOf` needs, and nothing else of the company. */
-const READ_JOB = `select ${list('settings')}, ${list('estimates', ' and job = $2')}, ${list('invoices', ' and job = $2')}, ${list('payments', ' and invoice in (select id from invoices where company = $1 and job = $2)')}`
+const READ_JOB = `select ${list('settings')}, ${list('estimates', ' and job = $2')}, ${list('invoices', ' and job = $2')}, ${(['payments', 'refunds'] as const).map((name) => list(name, ' and invoice in (select id from invoices where company = $1 and job = $2)')).join(', ')}`
 
 function readable(lists: Partial<Record<Name, Record<string, unknown>[]>>) {
   for (const row of Object.values(lists).flat()) {
@@ -47,8 +48,8 @@ function readable(lists: Partial<Record<Name, Record<string, unknown>[]>>) {
 }
 /** Every list of one company in one trip and from one moment. */
 export const load = async (db: Db, company: string) => readable((await db.query(READ, [company])).rows[0]) as State
-/** The papers and payments of one job, for its customer. */
-export const loadJob = async (db: Db, company: string, job: string) => readable((await db.query(READ_JOB, [company, job])).rows[0]) as Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments'>
+/** The papers, payments and refunds of one job, for its customer. */
+export const loadJob = async (db: Db, company: string, job: string) => readable((await db.query(READ_JOB, [company, job])).rows[0]) as Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments' | 'refunds'>
 
 /** A link that works, by its key. It is the only thing that says which company and job somebody without a session may see. */
 export interface Opened { company: string; id: string; estimate: string | null; invoice: string | null; job: string }

@@ -1,4 +1,4 @@
-import { approvedNow, depositDue, estimateState, finishedOf, invoiceState, isOwed, leftToBill, liveOf, moneyOf, pendingOf, totalOf } from '../domain/money.ts'
+import { approvedNow, closedOf, depositDue, estimateState, finishedOf, invoiceState, isOwed, leftToBill, liveOf, moneyOf, paidOf, pendingOf, sum, totalOf } from '../domain/money.ts'
 import { linkOf, linkState } from '../domain/paper.ts'
 import { dayOf, zoneOf } from '../domain/time.ts'
 import type { Day, Estimate, Invoice, Lang, Order, State } from '../domain/types.ts'
@@ -15,7 +15,6 @@ export interface PriceRow { amount: string; waits: boolean; under: string | null
 export function standingOf({ lang, owner, today, short }: { lang: Lang; owner: State; today: Day; short: (day: Day) => string }) {
   const tx = (es: string, en: string) => (lang === 'es' ? es : en)
   const on = (at: string) => dayOf(Date.parse(at), zoneOf(owner))
-  const listed = (words: string[]) => new Intl.ListFormat(lang === 'es' ? 'es-US' : 'en-US').format(words)
 
   /** How far the link went. An owner who prints never shares a link, so an older paper only says when it was finished. */
   const shared = (id: string, sent: Day, a: boolean): Omit<Standing, 'bad'> => {
@@ -55,11 +54,13 @@ export function standingOf({ lang, owner, today, short }: { lang: Lang; owner: S
   /** `a`: "la factura". In a list the row of a deposit is called "Depósito". */
   function invoice(i: Invoice, a = true): Standing {
     const state = invoiceState(owner.payments, i, today), plain = (text: string, ...said: Fact[]): Standing => ({ text, bad: false, said })
+    const back = paidOf(owner.refunds, i.id), returned = back ? ` ${tx(`Devolviste ${usd(back)}.`, `You returned ${usd(back)}.`)}` : ''
     switch (state) {
       case 'draft': return plain(tx('Borrador', 'Draft'))
+      case 'closed': return plain(tx(`${a ? 'Cerrada' : 'Cerrado'} el ${short(i.closed!)} con lo pagado.`, `Closed ${short(i.closed!)} with what was paid.`) + returned)
       case 'void': return plain(tx(a ? 'Anulada.' : 'Anulado.', 'Voided.'))
-      case 'covered': return plain(paperWords(lang).covered(listed(i.paper!.credits.map((c) => c.number))))
-      case 'paid': { const day = owner.payments.filter((p) => p.invoice === i.id).map((p) => p.day).sort().at(-1)!; return plain(tx(`${a ? 'Pagada' : 'Pagado'} el ${short(day)}.`, `Paid ${short(day)}.`)) }
+      case 'covered': return plain(paperWords(lang).covered(i.paper!.credits))
+      case 'paid': { const day = owner.payments.filter((p) => p.invoice === i.id).map((p) => p.day).sort().at(-1)!; return plain(tx(`${a ? 'Pagada' : 'Pagado'} el ${short(day)}.`, `Paid ${short(day)}.`) + returned) }
       case 'late': return { text: tx(`Venció el ${short(i.due!)}.`, `Was due ${short(i.due!)}.`), bad: true, said: ['due'] }
       case 'sent': case 'partial': {
         const { text, said } = shared(i.id, i.sent!, a)
@@ -85,23 +86,27 @@ export function standingOf({ lang, owner, today, short }: { lang: Lang; owner: S
   }
 
   /** What was paid and what is left, with tax. Never "Paid" while there is only a deposit. Null before there is a price or an invoice. */
-  function paidLine(job: Pick<Order, 'id' | 'settled'>): string | null {
-    const { price, paid, left, over, asked } = moneyOf(owner, job)
-    if (price === null && !asked) return null
+  function paidLine(job: Pick<Order, 'id' | 'settled' | 'stage'>): string | null {
+    const { price, paid, returned, left, over, asked } = moneyOf(owner, job)
+    if (price === null && !asked && !paid) return null
     if (over) return tx(`Pagaron ${usd(over)} de más.`, `They paid ${usd(over)} too much.`)
-    if (left) return paid ? tx(`Pagado ${usd(paid)}. Faltan ${usd(left)}`, `${usd(paid)} paid. ${usd(left)} left`) : tx(`Faltan ${usd(left)}`, `${usd(left)} left`)
+    // Nothing more is asked for, and part of the price was never paid or went back.
+    if (!left && paid && (returned || closedOf(owner, job.id).length)) return tx(`Pagado ${usd(paid)}.${returned ? ` Devuelto ${usd(returned)}.` : ''} No se pide más.`, `${usd(paid)} paid.${returned ? ` ${usd(returned)} returned.` : ''} Nothing more is asked for.`)
+    const kept = sum([paid, -returned])
+    if (left) return kept ? tx(`Pagado ${usd(kept)}. Faltan ${usd(left)}`, `${usd(kept)} paid. ${usd(left)} left`) : tx(`Faltan ${usd(left)}`, `${usd(left)} left`)
     if (!paid) return null
     return liveOf(owner, job.id, 'work').length && !leftToBill(owner, job.id) ? tx('Pagado', 'Paid') : tx(`Pagado ${usd(paid)}`, `${usd(paid)} paid`)
   }
 
   /** The row Price of a job. Null while there is no price that stands. */
-  function price(job: Pick<Order, 'id' | 'settled'>): PriceRow | null {
-    const m = moneyOf(owner, job), live = liveOf(owner, job.id), owed = live.filter((i) => isOwed(invoiceState(owner.payments, i, today))).sort((a, b) => a.due!.localeCompare(b.due!))
+  function price(job: Pick<Order, 'id' | 'settled' | 'stage'>): PriceRow | null {
+    const m = moneyOf(owner, job), live = [...liveOf(owner, job.id), ...closedOf(owner, job.id)], owed = live.filter((i) => isOwed(invoiceState(owner.payments, i, today))).sort((a, b) => a.due!.localeCompare(b.due!))
     const waits = pendingOf(owner, job.id, today), last = approvedNow(owner, job.id).at(-1)
     if (m.price === null && !live.length) return waits ? { amount: usd(totalOf(waits)), waits: true, under: null, late: null, opens: { estimate: waits.id } } : null
-    const late = owed.find((i) => i.due! < today)?.due ?? null, about = owed[0] ?? (last ? null : live.at(-1)!)
-    // An invoice can ask for more than the approved price, or be the only one that says a price.
-    return { amount: usd(Math.max(m.price ?? 0, m.paid + m.left - m.over)), waits: false, under: paidLine(job), late, opens: about ? { invoice: about.id } : { estimate: last!.id } }
+    const late = owed.find((i) => i.due! < today)?.due ?? null, about = owed[0] ?? closedOf(owner, job.id).at(-1) ?? (last ? null : live.at(-1)!)
+    // An invoice can ask for more than the approved price, or be the only one that says a price, also after it closed.
+    const closed = liveOf(owner, job.id, 'work').length || m.price !== null ? 0 : sum(closedOf(owner, job.id).map(totalOf))
+    return { amount: usd(Math.max(m.price ?? 0, closed, sum([m.paid, m.left, -m.over]))), waits: false, under: paidLine(job), late, opens: about ? { invoice: about.id } : { estimate: last!.id } }
   }
   return { estimate, invoice, days, paidLine, price }
 }

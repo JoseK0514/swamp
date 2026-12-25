@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { balanceOf, billedOf, moneyOf, toBill, totalOf } from '../../domain/money'
+import { balanceOf, billedOf, moneyOf, paidOf, toBill, totalOf } from '../../domain/money'
 import { isOpen } from '../../domain/work'
 import { usd } from '../../labels'
 import { useLang } from '../../lang'
@@ -36,8 +36,8 @@ export function Price({ id, onEstimate, onInvoice }: { id: string; onEstimate: (
   const papers = [
     ...estimates.map((e) => ({ id: e.id, name: <Numbered name={tx('Estimado', 'Estimate')} number={e.number} />, ...standing.estimate(e, true), left: '', total: totalOf(e), open: () => onEstimate(e.id) })),
     ...invoices.map((i) => {
-      const left = balanceOf(owner.payments, i), part = i.sent && !i.void && left > 0 && left < totalOf(i), name = i.kind === 'deposit' ? tx('Depósito', 'Deposit') : tx('Factura', 'Invoice')
-      return { id: i.id, name: <Numbered name={name} number={i.number} />, ...standing.invoice(i, i.kind !== 'deposit'), left: part ? tx(`Faltan ${usd(left)}`, `${usd(left)} left`) : '', total: totalOf(i), open: () => onInvoice(i.id) }
+      const paid = i.closed ? paidOf(owner.payments, i.id) : 0, left = balanceOf(owner.payments, i), part = i.sent && !i.void && left > 0 && left < totalOf(i), name = i.kind === 'deposit' ? tx('Depósito', 'Deposit') : tx('Factura', 'Invoice')
+      return { id: i.id, name: <Numbered name={name} number={i.number} />, ...standing.invoice(i, i.kind !== 'deposit'), left: part ? tx(`Faltan ${usd(left)}`, `${usd(left)} left`) : paid ? tx(`Pagado ${usd(paid)}`, `${usd(paid)} paid`) : '', total: totalOf(i), open: () => onInvoice(i.id) }
     }),
   ]
   /** A deposit that nobody finished opens again. */

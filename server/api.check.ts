@@ -107,13 +107,37 @@ const mark = () => admin.query(`begin; set local session_replication_role = repl
   update orders set "limit" = 98765, note = 'SECRETO', settled = '1987-06-05' where company = 'main';
   update invoices set amount = 98765, what = 'SECRETO', paper = paper || '{"total": 98765, "company": "SECRETO", "howToPay": "SECRETO"}' where company = 'main';
   update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO', said = 'SECRETO', deposit = 98765, paper = paper || '{"total": 98765, "customer": "SECRETO"}' where company = 'main';
-  update payments set amount = 98765, how = 'SECRETO' where company = 'main';
+  update payments set amount = 98765, how = 'SECRETO' where company = 'main'; update refunds set amount = 98765, how = 'SECRETO' where company = 'main';
   update settings set contact = 'SECRETO', tax_name = 'SECRETO', phone = 'SECRETO', legal = 'SECRETO', how_to_pay = 'SECRETO' where company = 'main';
   update files set name = 'SECRETO.pdf' where company = 'main' and (private or job is null); commit`)
 
+/** The ramp of the example got $1,200.00 of its $2,525.20. It closes with that, and a part goes back. */
+const closeRamp = async () => {
+  await send(elena, { do: 'closeOrder', id: 'o9', seen: { paid: 1200, owed: 1325.2 } })
+  expect((await send(elena, { do: 'addRefund', id: 'r1', refund: { invoice: 'i3', day: today, amount: 200, how: 'Check 7' } })).problem).toBeUndefined()
+}
+const MONEY_BACK: Action[] = [{ do: 'closeOrder', id: 'o9', seen: { paid: 0, owed: 0 } }, { do: 'closeOrder', id: 'o1', seen: { paid: 0, owed: 0 } }, { do: 'addRefund', id: 'x', refund: { invoice: 'i3', day: '2026-06-15', amount: 1, how: '' } }, { do: 'removeRefund', id: 'r1' }]
+
+describe('closing with what was paid', () => {
+  it('is saved with its day, its refund and its lines, once, also when the phone sends it twice at once', async () => {
+    const close: Action = { do: 'closeOrder', id: 'o9', seen: { paid: 1200, owed: 1325.2 } }, back: Action = { do: 'addRefund', id: 'r1', refund: { invoice: 'i3', day: today, amount: 200, how: 'Check 7' } }
+    expect((await Promise.all([send(elena, close), send(elena, close)])).map((r) => r.problem)).toEqual([undefined, undefined])
+    expect((await Promise.all([send(elena, back), send(elena, back)])).map((r) => r.problem)).toEqual([undefined, undefined])
+    const s = await load(pool), first = seed(today).invoices.find((i) => i.id === 'i3')!
+    expect(s.invoices.find((i) => i.id === 'i3')).toEqual({ ...first, void: true, closed: today })
+    expect([s.refunds, s.orders.find((o) => o.id === 'o9')!.settled, s.payments]).toEqual([[{ id: 'r1', invoice: 'i3', day: today, amount: 200, how: 'Check 7' }], today, seed(today).payments])
+    expect(s.notes.filter((n) => n.job === 'o9' && n.private).map((n) => n.data?.code)).toEqual(['closed', 'refund'])
+    expect([(await send(elena, { do: 'addRefund', id: 'r2', refund: { invoice: 'i3', day: today, amount: 1000.01, how: '' } })).problem, (await send(elena, { do: 'closeOrder', id: 'o8', seen: { paid: 1, owed: 1 } })).problem]).toEqual(['overRefund', 'total'])
+    await send(elena, { do: 'removeRefund', id: 'r1' })
+    expect((await load(pool)).refunds).toEqual([])
+  })
+})
+
 describe('the crew', () => {
   it('never receives a price, in a reading, after a change or after a refusal', async () => {
+    await closeRamp()
     await mark()
+    for (const a of MONEY_BACK) { const text = await (await post(marta, a)).text(); expect([(JSON.parse(text) as Reply).problem, /98765|SECRETO|refunds/.test(text)]).toEqual(['notAllowed', false]) }
     const texts = [await (await get(marta)).text(), await (await post(marta, { do: 'setTask', id: 'o1-t3', done: true })).text(), await (await post(marta, { do: 'moveOrder', id: 'o1', to: 'done', day: today })).text()]
     for (const text of texts) expect(text).not.toMatch(/98765|SECRETO|1987-06-05|settled|taxRate|taxName|estimates|@example/)
     expect(JSON.parse(texts[2]).problem).toBe('notAllowed')
@@ -127,12 +151,13 @@ describe('a manager', () => {
     await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'SECRETO', due: '2026-07-01' })
     await send(elena, { do: 'editFile', id: 'f1', set: { name: 'SECRETO.pdf', private: true } })
     await send(elena, { do: 'saveTodo', id: 'mine', todo: { what: 'SECRETO', who: 'elena', due: today } })
+    await closeRamp()
     await mark()
     const order = { number: '', place: 'faro', title: 'x', about: '', issued: today, due: null, crew: [], urgent: false, limit: 5, note: '', quote: false }
     const asked: [unknown, string | undefined][] = [
       [{ do: 'editOrder', id: 'o2', set: { title: 'Other' } }, undefined], [{ do: 'setDue', id: 'o2', due: '2026-07-20', why: 'material' }, undefined], [{ do: 'moveOrder', id: 'o6', to: 'done', day: today }, undefined], [{ do: 'setDue', id: 'o3', due: '2026-07-20', why: null }, 'reason'],
       [{ do: 'editOrder', id: 'o1', set: { limit: 1 } }, 'notAllowed'], [{ do: 'editOrder', id: 'o1', set: { note: '' } }, 'notAllowed'], [{ do: 'addOrder', id: 'x', order, tasks: [] }, 'notAllowed'], [{ do: 'cancelOrder', id: 'o9' }, 'notAllowed'], [{ do: 'startOrder', id: 'o12', day: today }, 'notAllowed'], [{ do: 'settleOrder', id: 'o7', settled: true }, 'notAllowed'], [{ do: 'settleOrder', id: 'o7', settled: false }, 'notAllowed'],
-      [{ do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount: 1, how: '' } }, 'notAllowed'], [{ do: 'removeComment', id: 'c1' }, 'gone'], [{ do: 'comment', id: 'c1', job: 'o1', text: 'x', private: false }, 'gone'], [{ do: 'removeFile', id: 'f1' }, 'gone'], [{ do: 'removeFile', id: 'f7' }, 'gone'],
+      [{ do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount: 1, how: '' } }, 'notAllowed'], ...MONEY_BACK.map((a): [Action, string] => [a, 'notAllowed']), [{ do: 'removeComment', id: 'c1' }, 'gone'], [{ do: 'comment', id: 'c1', job: 'o1', text: 'x', private: false }, 'gone'], [{ do: 'removeFile', id: 'f1' }, 'gone'], [{ do: 'removeFile', id: 'f7' }, 'gone'],
       [{ do: 'editFile', id: 'f1', set: { private: false } }, 'notAllowed'], [{ do: 'removeTask', id: 'mine' }, 'gone'], [{ do: 'savePerson', id: 'dana', person: { name: 'Dana', email: dana, role: 'owner', active: true } }, 'notAllowed'], [{ do: 'saveSettings', ...DEFAULTS, company: 'x' }, 'notAllowed'],
     ]
     const texts = [await (await get(dana)).text()]
@@ -142,7 +167,7 @@ describe('a manager', () => {
       texts.push(text)
     }
     // The email of a customer is for whoever runs the work.
-    for (const text of texts) expect(text.replaceAll('anna@example.com', '')).not.toMatch(/SECRETO|98765|1987-06-05|settled|"limit"|"note"|taxRate|taxName|estimates|invoices|payments|@example|"c1"|"f1"|"f2"|"f3"|"f7"|"mine"|"code":"(estimate|answer|invoice|payment)"/)
+    for (const text of texts) expect(text.replaceAll('anna@example.com', '')).not.toMatch(/SECRETO|98765|1987-06-05|settled|"limit"|"note"|taxRate|taxName|estimates|invoices|payments|refunds|@example|"c1"|"f1"|"f2"|"f3"|"f7"|"mine"|"code":"(estimate|answer|invoice|payment|closed|refund)"/)
     const { view } = JSON.parse(texts[0]) as Reply
     expect([view.owner, view.orders.length, view.people.length]).toEqual([null, 12, 5])
     expect(Object.keys(view.orders[0]).sort()).toEqual(['about', 'begun', 'closed', 'crew', 'due', 'first', 'hold', 'holdCheck', 'holdWhy', 'id', 'issued', 'number', 'place', 'quote', 'stage', 'started', 'title', 'urgent'])
@@ -276,8 +301,9 @@ describe('the board and the conversation', () => {
     await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'SECRETO', due: '2026-07-01' })
     await send(elena, { do: 'editFile', id: 'f1', set: { name: 'SECRETO.pdf', private: true } })
     await admin.query(`update files set name = 'SECRETO.pdf' where company = 'main' and (private or job is null)`)
+    await closeRamp()
     const texts = await Promise.all([get(marta), post(marta, { do: 'comment', id: 'c2', job: 'o1', text: 'Listo', private: false }), post(marta, { do: 'comment', id: 'c3', job: 'o1', text: 'x', private: true }), post(marta, { do: 'removeComment', id: 'c1' }), post(marta, { do: 'removeFile', id: 'f1' }), post(marta, { do: 'editFile', id: 'f1', set: { private: false } }), post(marta, { do: 'editTask', id: 'o1-t3', set: {} })].map(async (r) => (await r).text()))
-    for (const text of texts) expect(text).not.toMatch(/SECRETO|"c1"|"f1"|"f2"|"f3"|"f7"|"code":"(estimate|answer|invoice|payment)"/)
+    for (const text of texts) expect(text).not.toMatch(/SECRETO|"c1"|"f1"|"f2"|"f3"|"f7"|"code":"(estimate|answer|invoice|payment|closed|refund)"/)
     expect(texts.map((t) => (JSON.parse(t) as Reply).problem)).toEqual([undefined, undefined, 'notAllowed', 'gone', 'gone', 'notAllowed', 'notAllowed'])
   })
   it('takes the job away at once from somebody who leaves the crew', async () => {
@@ -348,7 +374,7 @@ describe('several companies', () => {
       { do: 'editOrder', id: 'o1', set: { title: 'Otro', number: 'A-1051', crew: [] } }, { do: 'moveOrder', id: 'o1', to: 'done', day: today }, { do: 'removeTask', id: 'o1-t0' },
       { do: 'savePerson', id: 'marta', person: { name: 'Otro', email: 'ivan@example.com', role: 'owner', active: true } }, { do: 'savePlace', id: 'faro', place: { name: 'Otro', town: '', state: '', zip: '', address: '', contact: '', phone: '', active: false } },
       { do: 'saveSettings', ...DEFAULTS, company: 'Otro', zone: 'Pacific/Honolulu', payDays: 1 }, { do: 'comment', id: 'n2', job: 'o1', text: 'x', private: false }, { do: 'removeComment', id: 'n17' }, { do: 'removeFile', id: 'f1' },
-      { do: 'saveDraft', id: 'i1', invoice: { job: 'o1', what: 'x', amount: 1, taxRate: null } }, { do: 'sendInvoice', id: 'i1', invoice: { job: 'o1', kind: 'work', what: 'x', amount: 1, taxRate: null }, day: today, due: today, total: 1, from: 1, seen: { asked: 0, toAsk: 0 } }, { do: 'addPayment', id: 'p1', payment: { invoice: 'i1', day: today, amount: 1, how: '' } }, { do: 'removePayment', id: 'p2' },
+      { do: 'saveDraft', id: 'i1', invoice: { job: 'o1', what: 'x', amount: 1, taxRate: null } }, { do: 'sendInvoice', id: 'i1', invoice: { job: 'o1', kind: 'work', what: 'x', amount: 1, taxRate: null }, day: today, due: today, total: 1, from: 1, seen: { asked: 0, toAsk: 0 } }, { do: 'addPayment', id: 'p1', payment: { invoice: 'i1', day: today, amount: 1, how: '' } }, { do: 'removePayment', id: 'p2' }, { do: 'addRefund', id: 'r1', refund: { invoice: 'i1', day: today, amount: 1, how: '' } }, { do: 'closeOrder', id: 'o1', seen: { paid: 1, owed: 0 } },
       { do: 'saveEstimate', id: 'e1', estimate: { job: 'o2', what: 'x', amount: 1, taxRate: null } }, { do: 'planVisit', id: 'v1', visit: { job: 'o2', day: today, time: null, people: [], plan: '' } }, { do: 'removeVisit', id: 'v2' }, { do: 'cancelOrder', id: 'o2' },
     ]
     for (const action of actions) expect((await sendTo(elena, action)).problem).toBeUndefined()
@@ -358,7 +384,7 @@ describe('several companies', () => {
     expect(removed).toEqual(['other/f1'])
   })
   it('cannot reach the rows that only the other one has', async () => {
-    const other: Action[] = [{ do: 'moveOrder', id: 'o3', to: 'done', day: today }, { do: 'editTask', id: 'o4-t0', set: { what: 'x' } }, { do: 'comment', id: 'x', job: 'o3', text: 'x', private: false }, { do: 'editFile', id: 'f1', set: { private: false } }, { do: 'voidInvoice', id: 'i1' }]
+    const other: Action[] = [{ do: 'moveOrder', id: 'o3', to: 'done', day: today }, { do: 'editTask', id: 'o4-t0', set: { what: 'x' } }, { do: 'comment', id: 'x', job: 'o3', text: 'x', private: false }, { do: 'editFile', id: 'f1', set: { private: false } }, { do: 'voidInvoice', id: 'i1' }, { do: 'closeOrder', id: 'o9', seen: { paid: 1200, owed: 1325.2 } }, { do: 'addRefund', id: 'x', refund: { invoice: 'i1', day: today, amount: 1, how: '' } }]
     for (const action of other) expect((await sendTo(elena, action)).problem).toBe('gone')
     expect((await sendTo(elena, { do: 'planVisit', id: 'x', visit: { job: 'o1', day: today, time: null, people: ['ivan'], plan: '' } })).problem).toBe('missing')
     expect(await load(pool)).toEqual(seed(today))
@@ -431,7 +457,7 @@ describe('every table and every query', () => {
   it('refuses a row that points at another company', async () => {
     for (const sql of [
       `insert into tasks (company, id, job, position, what) values ('other', 'x', 'o3', 0, 'x')`, `insert into notes (company, id, job, at, kind, text, private) values ('other', 'x', 'o3', now(), 'comment', 'x', false)`,
-      `insert into files (company, id, job, folder, name, type, size, at, private, ready) values ('other', 'x', 'o3', 'plans', 'x', 'x', 1, now(), false, true)`, `insert into payments (company, id, invoice, day, amount, how) values ('other', 'x', 'i1', now(), 1, '')`,
+      `insert into files (company, id, job, folder, name, type, size, at, private, ready) values ('other', 'x', 'o3', 'plans', 'x', 'x', 1, now(), false, true)`, `insert into payments (company, id, invoice, day, amount, how) values ('other', 'x', 'i1', now(), 1, '')`, `insert into refunds (company, id, invoice, day, amount, how) values ('other', 'x', 'i1', now(), 1, '')`,
       `update orders set place = 'norte' where company = 'other'`,
     ]) await expect(admin.query(sql)).rejects.toThrow('foreign key')
   })
@@ -454,6 +480,7 @@ describe('what a phone sends', () => {
     ['extra field', { do: 'moveOrder', id: 'o1', to: 'review', day: today, stage: 'done' }],
     ['stage hidden in an edit', { do: 'editOrder', id: 'o1', set: { stage: 'done' } }],
     ['date that does not exist', { do: 'moveOrder', id: 'o1', to: 'done', day: '2026-02-30' }],
+    ['half a cent given back', { do: 'addRefund', id: 'x', refund: { invoice: 'i3', day: today, amount: 1.005, how: '' } }], ['closing without what the screen said', { do: 'closeOrder', id: 'o9' }],
     ['half a cent', { do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount: 1.005, how: '' } }],
     ['card to a place that is not on the board', { do: 'moveOrder', id: 'o1', to: 'cancelled', day: today }],
     ['reason that is too long', { do: 'setHold', id: 'o1', hold: { why: 'material', note: 'x'.repeat(201), check: null } }],

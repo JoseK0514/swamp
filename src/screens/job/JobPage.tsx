@@ -5,13 +5,14 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { MAX, may } from '../../domain/actions'
 import { clashesOf, nextStep, type Step } from '../../domain/attention'
-import { approvedOf, pendingOf } from '../../domain/money'
+import { approvedOf, liveOf, pendingOf } from '../../domain/money'
 import { linkOf, paperOf } from '../../domain/paper'
 import { runs, type CrewOrder, type SeenPlace, type Task, type Visit } from '../../domain/types'
 import { alone, held as isHeld, isOpen, lateBy, phaseOf, tasksOf, visitsOf, waiting } from '../../domain/work'
 import { useLabels } from '../../labels'
 import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
+import { CloseSheet } from '../../sheets/CloseSheet'
 import { EstimateSheet } from '../../sheets/EstimateSheet'
 import { useStanding } from '../../sheets/Finished'
 import { InvoiceSheet } from '../../sheets/InvoiceSheet'
@@ -245,7 +246,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
   const fixed = !isOpen(job), waits = waiting(job), held = isHeld(job) && !fixed && !waits
   const owner = view.owner
   const full = owner?.orders.find((o) => o.id === id)
-  const pending = owner && pendingOf(owner, id, today), live = owner?.invoices.find((i) => i.job === id && i.sent && !i.void)
+  const pending = owner && pendingOf(owner, id, today), live = !!owner && liveOf(owner, id).length > 0
   // While today's visit has no report, a report is the one of that visit.
   const here = visitsOf(view, id).reverse().find((v) => v.report === null && v.day === today && (all || v.people.includes(view.me.id)))
   const close = () => { setOpen(null); setChosen(undefined) }
@@ -343,7 +344,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
       {open === 'plan' && <PlanSheet job={id} visit={chosen} onClose={close} />}
       {open === 'hold' && <HoldSheet job={job} onClose={close} />}
       {open === 'back' && <BackSheet job={job} onClose={close} />}
-      {open === 'cancel' && (live ? <Sheet title={tx('Cancelar el trabajo', 'Cancel the job')} onClose={close} footer={<Button onClick={close}>{tx('Cerrar', 'Close')}</Button>}><p>{owner!.payments.some((p) => p.invoice === live.id) ? tx(`Primero quita los pagos de la factura ${live.number} y anúlala.`, `First remove the payments of invoice ${live.number} and void it.`) : tx(`Primero anula la factura ${live.number}.`, `First void invoice ${live.number}.`)}</p></Sheet>
+      {open === 'cancel' && (live ? <CloseSheet job={id} onClose={close} />
         : <Ask title={tx('Cancelar el trabajo', 'Cancel the job')} yes={tx('Cancelar trabajo', 'Cancel job')} action={{ do: 'cancelOrder', id }} onClose={close}>{tx('El equipo deja de verlo. Puedes abrirlo otra vez.', 'The crew stops seeing it. You can reopen it later.')}{pending && tx(' El estimado sin respuesta se retira.', ' This also withdraws the unanswered estimate.')}</Ask>)}
     </>
   )

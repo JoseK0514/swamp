@@ -12,7 +12,9 @@ export function paperWords(lang: Lang) {
   /** "Jan 23, 2027". A paper is read months later, so its year is always there. */
   const day = (d: Day) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(Date.parse(d))
   const joined = (numbers: string[]) => new Intl.ListFormat(lang === 'es' ? 'es-US' : 'en-US').format(numbers)
-  const covered = (number: string) => tx(`El depósito ${number} cubre esta factura.`, `Deposit ${number} covers this invoice.`)
+  const covered = (credits: { number: string; paid?: boolean }[]) => { const number = joined(credits.map((c) => c.number)); return credits.some((c) => c.paid) ? tx(`Lo ya pagado en ${number} cubre esta factura.`, `What was already paid on ${number} covers this invoice.`) : tx(`El depósito ${number} cubre esta factura.`, `Deposit ${number} covers this invoice.`) }
+  /** What the company gave back, after the sentence of a paper that asks for nothing more. */
+  const returned = (rows: { day: Day; amount: number }[]) => { const all = usd(rows.reduce((n, r) => n + Math.round(r.amount * 100), 0) / 100); return !rows.length ? '' : rows.length === 1 ? ` ${tx(`La compañía le devolvió ${all} el ${day(rows[0].day)}.`, `The company returned ${all} on ${day(rows[0].day)}.`)}` : ` ${tx(`La compañía le devolvió ${all}.`, `The company returned ${all}.`)}` }
 
   /** The heading of the customer's page: where the paper stands and what to do. `now`: they just answered. */
   const sentence = ({ state, kind, body }: Pick<PaperView, 'state' | 'kind' | 'body'>, now = false): string => {
@@ -29,8 +31,9 @@ export function paperWords(lang: Lang) {
       sent: () => (kind === 'deposit' ? `${tx(`Por favor, pague el depósito de ${left} a más tardar el ${due}.`, `Please pay the ${left} deposit by ${due}.`)} ${tx('Se resta de la factura del trabajo.', 'It is subtracted from the invoice for the work.')}` : tx(`Por favor, pague ${left} a más tardar el ${due}.`, `Please pay ${left} by ${due}.`)),
       partial: () => says.sent(),
       late: () => tx(`Quedan ${left} por pagar. Venció el ${due}.`, `${left} is left to pay. It was due ${due}.`),
-      covered: () => covered(joined(body!.credits.map((c) => c.number))),
-      paid: () => tx(`Pagada el ${day(body!.paidOn!)}. Gracias.`, `Paid ${day(body!.paidOn!)}. Thank you.`),
+      covered: () => covered(body!.credits),
+      paid: () => tx(`Pagada el ${day(body!.paidOn!)}. Gracias.`, `Paid ${day(body!.paidOn!)}. Thank you.`) + returned(body!.returned),
+      closed: () => `${tx(`Usted pagó ${usd(body!.toPay - body!.dropped)}.`, `You paid ${usd(body!.toPay - body!.dropped)}.`)} ${tx('Ya no tiene que pagar nada más de esta factura.', 'Nothing more is due on this invoice.')}${returned(body!.returned)}`,
     }
     return says[state]()
   }
@@ -63,8 +66,10 @@ export function paperWords(lang: Lang) {
       date: tx('Fecha', 'Date'), customer: tx('Cliente', 'Customer'), job: tx('Trabajo', 'Job'), due: tx('Vence', 'Due'), until: tx('Válido hasta', 'Valid until'), approved: tx('Aprobado', 'Approved'),
       description: tx('Descripción', 'Description'), price: tx('Precio', 'Price'), total: 'Total', deposit: tx('Depósito para empezar', 'Deposit to start'), toPay: tx('Por pagar', 'To pay'), balance: 'Balance', howToPay: tx('Cómo pagar', 'How to pay'),
       /** The line that an invoice subtracts. It never says that the deposit was paid. */
-      credit: (number: string) => tx(`Depósito, factura ${number}`, `Deposit, invoice ${number}`),
+      credit: ({ number, paid }: { number: string; paid?: boolean }) => (paid ? tx(`Ya pagado, factura ${number}`, `Already paid, invoice ${number}`) : tx(`Depósito, factura ${number}`, `Deposit, invoice ${number}`)),
       payment: (d: Day) => `${tx('Pago recibido', 'Payment received')}, ${day(d)}`,
+      dropped: tx('Ya no se debe', 'No longer due'),
+      returned: (d: Day) => `${tx('Devuelto', 'Returned')}, ${day(d)}`,
       before: ({ replaces, numbers }: { replaces: boolean; numbers: string[] }) => (replaces ? tx(`Reemplaza a ${joined(numbers)}.`, `Replaces ${joined(numbers)}.`) : tx(`Trabajo extra. Se suma a ${joined(numbers)}.`, `Extra work, added to ${joined(numbers)}.`)),
       signName: tx('Aprobado por (nombre y firma)', 'Approved by (name and signature)'), signDate: tx('Fecha de aprobación', 'Date of approval'),
       byLink: (who: string, d: Day) => tx(`Aprobado por ${who} el ${day(d)}, por el enlace.`, `Approved by ${who} on ${day(d)}, by link.`),

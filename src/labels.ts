@@ -1,5 +1,5 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
-import { estimateState, finishedOf, invoiceState, type Billing, type EstimateState, type InvoiceState } from './domain/money'
+import { estimateState, finishedOf, invoiceState, paidOf, type Billing, type EstimateState, type InvoiceState } from './domain/money'
 import { linkOf, type LinkState } from './domain/paper'
 import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
 import { dayOf, zoneOf } from './domain/time'
@@ -32,7 +32,7 @@ export function useLabels() {
     done: tx('Terminado', 'Done'),
     cancelled: tx('Cancelado', 'Cancelled'),
   }
-  const billing: Record<Billing, string> = { none: '', toBill: tx('Sin facturar', 'Not billed'), owed: tx('Por cobrar', 'Unpaid'), late: tx('Pago vencido', 'Payment overdue'), paid: tx('Pagado', 'Paid') }
+  const billing: Record<Billing, string> = { none: '', toBill: tx('Sin facturar', 'Not billed'), owed: tx('Por cobrar', 'Unpaid'), late: tx('Pago vencido', 'Payment overdue'), part: tx('Pagado en parte', 'Partly paid'), paid: tx('Pagado', 'Paid') }
   const estimate: Record<EstimateState, string> = {
     draft: tx('Borrador', 'Draft'), pending: tx('Sin respuesta', 'No answer yet'),
     expired: tx('Venció', 'Expired'), replaced: tx('Reemplazado', 'Replaced'),
@@ -45,7 +45,7 @@ export function useLabels() {
   }
   const invoice: Record<InvoiceState, string> = {
     draft: tx('Borrador', 'Draft'), sent: tx('Por cobrar', 'Unpaid'), partial: tx('Por cobrar', 'Unpaid'),
-    late: tx('Vencida', 'Overdue'), covered: tx('Cubierta por el depósito', 'Covered by the deposit'), paid: tx('Pagada', 'Paid'), void: tx('Anulada', 'Voided'),
+    late: tx('Vencida', 'Overdue'), covered: tx('Cubierta por el depósito', 'Covered by the deposit'), paid: tx('Pagada', 'Paid'), closed: tx('Cerrada', 'Closed'), void: tx('Anulada', 'Voided'),
   }
   const misread = tx('Algo está mal escrito o es demasiado largo.', 'Something is mistyped or too long.'), again = tx('Revisa la conexión e inténtalo otra vez.', 'Check your connection and try again.')
   const unsaved = (why: string) => `${tx('No se guardó.', 'Not saved.')} ${why}`
@@ -59,6 +59,9 @@ export function useLabels() {
     locked: view.owner ? tx('No se puede cambiar. Hay una factura terminada, una respuesta anotada o trabajo ya hecho.', 'This can’t be changed. There is a finished invoice, a recorded answer or work already done.')
       : tx('Este trabajo ya terminó y no se puede cambiar.', 'This job is done and can’t be changed.'),
     tooMuch: tx('El pago pasa de lo que falta por pagar.', 'The payment is more than what is left to pay.'),
+    stillOwed: tx('Todavía falta por pagar de esta factura. Ciérrala con lo pagado y luego anota la devolución.', 'Part of this invoice is still unpaid. Close it with what was paid, and then record the refund.'),
+    overRefund: tx('La devolución pasa de lo que recibiste.', 'The refund is more than what you received.'),
+    refunded: tx('Ya anotaste una devolución de ese dinero. Quítala primero.', 'You already recorded a refund of that money. Remove it first.'),
     lastOwner: tx('Tiene que quedar al menos un dueño activo con correo.', 'At least one active owner with an email must remain.'),
     ownAccess: tx('Tu propio correo y tu acceso los cambia otro dueño, para que no te quedes fuera.', 'Another owner has to change your own email and access, so you don’t get locked out.'),
     future: tx('La fecha no puede ser después de hoy.', 'The date can’t be after today.'),
@@ -113,6 +116,8 @@ export function useLabels() {
         return e.answer === 'approved' ? tx(`anotó que aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was approved`) : e.answer === 'declined' ? tx(`anotó que no aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was declined`) : e.answer ? tx(`retiró el estimado ${e.number}`, `withdrew estimate ${e.number}`) : tx(`borró la respuesta del estimado ${e.number}`, `cleared the answer to estimate ${e.number}`)
       case 'invoice': return e.void ? tx(`anuló la factura ${e.number}`, `voided invoice ${e.number}`) : tx(`terminó la factura ${e.number} por ${usd(e.total)}`, `finished invoice ${e.number} for ${usd(e.total)}`)
       case 'payment': return e.removed ? tx(`quitó un pago de ${usd(e.amount)} de la factura ${e.number}`, `removed a ${usd(e.amount)} payment from invoice ${e.number}`) : tx(`anotó un pago de ${usd(e.amount)} a la factura ${e.number}`, `recorded a ${usd(e.amount)} payment on invoice ${e.number}`)
+      case 'closed': return tx(`cerró la factura ${e.number}: pagaron ${usd(e.paid)} y ya no se piden ${usd(e.left)}`, `closed invoice ${e.number}: ${usd(e.paid)} was paid and ${usd(e.left)} is no longer asked for`)
+      case 'refund': return e.removed ? tx(`quitó una devolución de ${usd(e.amount)} de la factura ${e.number}`, `removed a ${usd(e.amount)} refund from invoice ${e.number}`) : tx(`anotó una devolución de ${usd(e.amount)} de la factura ${e.number}`, `recorded a ${usd(e.amount)} refund on invoice ${e.number}`)
     }
   }
   /** Who did it, before `event`. The customer has no id, and only an owner learns that it was them: the others get null. An approval moves the job by itself, so nobody did that. */
@@ -146,7 +151,8 @@ export function useLabels() {
   const taskDay = (t: Pick<Task, 'done' | 'due'>): Said | null => t.done ? { text: tx(`hecha ${short(t.done)}`, `done ${short(t.done)}`), bad: false }
     : t.due ? { text: t.due === today ? tx('para hoy', 'due today') : t.due < today ? tx(`era para el ${short(t.due)}`, `was due ${short(t.due)}`) : tx(`para el ${short(t.due)}`, `due ${short(t.due)}`), bad: t.due < today } : null
   const invoiceLine = (i: Invoice): Said => {
-    const state = invoiceState(view.owner?.payments ?? [], i, today)
+    const { payments, refunds } = view.owner!, state = invoiceState(payments, i, today), back = paidOf(refunds, i.id)
+    if (state === 'closed' || back) return { text: `${invoice[state]}. ${tx(`Pagaron ${usd(paidOf(payments, i.id))}`, `${usd(paidOf(payments, i.id))} paid`)}${back ? tx(`, devueltos ${usd(back)}`, `, ${usd(back)} returned`) : ''}`, bad: false }
     if (state === 'late') return { text: tx(`Venció el ${short(i.due!)}`, `Was due ${short(i.due!)}`), bad: true }
     return { text: (state === 'sent' || state === 'partial') && i.due ? `${invoice[state]}, ${tx('vence', 'due')} ${short(i.due)}` : invoice[state], bad: false }
   }

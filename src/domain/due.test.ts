@@ -17,11 +17,11 @@ const job = (id: string, more: Partial<Order> = {}): Order => ({ id, number: '',
 const visit = (id: string, of: string, day: Day, more: Partial<Visit> = {}): Visit => ({ id, job: of, day, time: null, people: ['ben'], plan: '', report: null, by: null, was: {}, minutes: null, coming: [], ...more })
 const task = (id: string, of: string | null, more: Partial<Task> = {}): Task => ({ id, job: of, position: 0, what: `Task ${id}`, done: null, doneBy: null, who: null, due: null, by: of ? null : 'ana', ...more })
 /** The parts of an estimate and of an invoice that most cases leave alone. */
-const NEW = { until: null, deposit: null, replaces: [], said: '', linkAt: null, unseen: false, paper: null }, BILL = { kind: 'work' as const, paper: null }
+const NEW = { until: null, deposit: null, replaces: [], said: '', linkAt: null, unseen: false, paper: null }, BILL = { kind: 'work' as const, closed: null, paper: null }
 const world = (more: Partial<State> = {}, zone: Zone = 'America/New_York'): State => ({
   settings: [{ id: 'main', ...DEFAULTS, company: 'Example Co.', zone }], people: [ana, max, ben, eva],
   places: ['p1', 'p2'].map((id) => ({ id, name: `Place ${id}`, town: '', state: '', zip: '', address: '', contact: '', phone: '', active: true, email: null, lang: 'en' })),
-  orders: [], tasks: [], visits: [], photos: [], estimates: [], invoices: [], payments: [], links: [], notes: [], files: [], ...more,
+  orders: [], tasks: [], visits: [], photos: [], estimates: [], invoices: [], payments: [], refunds: [], links: [], notes: [], files: [], ...more,
 })
 const at = (day: Day, time = '17:00') => ({ today: day, at: `${day}T${time}:00.000Z` })
 const run = (s: State, me: Person, day: Day, ...actions: Action[]) => actions.reduce((state, a) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { act, type Action, type EstimateDraft } from './actions.ts'
-import { clashes, needsOf, nextStep } from './attention.ts'
+import { clashes, moneyNow, needsOf, nextStep } from './attention.ts'
 import { answerLine, balanceOf, billingOf, depositDue, estimateState, invoiceState, moneyOf, restsOf, toBill, toPayOf, totalOf } from './money.ts'
 import { answerByLink, linkOf, linkState, paperOf, type LinkAnswer, type PaperView } from './paper.ts'
 import { finishEstimate, finishInvoice } from './test-paper.ts'
@@ -15,7 +15,7 @@ const job = (id: string, more: Partial<Order> = {}): Order => ({ id, number: id,
 const empty: State = {
   settings: [{ id: 'main', ...DEFAULTS, company: 'Example Repair Co.', contact: '1 Example St', zone: 'America/Chicago', phone: '816-555-0100', legal: 'Work is guaranteed for one year.', howToPay: 'Check' }],
   people: [elena, dana, marta], places: [{ id: 'p', name: 'Sample Bakery', town: 'Kansas City', state: 'MO', zip: '64108', address: '14 Example St', contact: 'Rose', phone: '816-555-0114', active: true, email: 'rose@example.com', lang: 'en' }],
-  orders: [job('j')], tasks: [], visits: [], photos: [], estimates: [], invoices: [], payments: [], links: [], notes: [], files: [],
+  orders: [job('j')], tasks: [], visits: [], photos: [], estimates: [], invoices: [], payments: [], refunds: [], links: [], notes: [], files: [],
 }
 type Step = Action | ((s: State) => Action)
 const go = (s: State, a: Step, day: Day = today, me = elena) => act(s, me, typeof a === 'function' ? a(s) : a, at(day))
@@ -29,6 +29,9 @@ const yes = (id: string, day: Day = today): Action => ({ do: 'answerEstimate', i
 const bill = (id: string, amount: number, taxRate: number | null = null, kind: 'work' | 'deposit' = 'work', day: Day = today): Step[] => [{ do: 'saveDraft', id, invoice: { job: 'j', kind, what: 'The work', amount, taxRate } }, finishInvoice(id, day)]
 const deposit = (id: string, amount: number) => bill(id, amount, null, 'deposit')
 const pay = (id: string, invoice: string, amount: number, more: object = {}): Action => ({ do: 'addPayment', id, payment: { invoice, day: today, amount, how: '' }, ...more })
+const refund = (id: string, invoice: string, amount: number, more: object = {}): Action => ({ do: 'addRefund', id, refund: { invoice, day: today, amount, how: '', ...more } })
+/** Closes the job with what its screen says. */
+const end = (s: State): Action => { const { paid, owed } = moneyOf(s, s.orders.find((o) => o.id === 'j')!); return { do: 'closeOrder', id: 'j', seen: { paid, owed } } }
 const money = (s: State) => moneyOf(s, s.orders.find((o) => o.id === 'j')!)
 const inv = (s: State, id: string) => s.invoices.find((i) => i.id === id)!
 const est = (s: State, id: string) => s.estimates.find((e) => e.id === id)!
@@ -290,12 +293,12 @@ describe('a finished paper', () => {
     expect([view.phone, view.body!.phone, view.howToPay]).toEqual(['816-555-0199', '816-555-0100', 'Check'])
   })
   const KEYS = ['kind', 'state', 'number', 'lang', 'company', 'zone', 'phone', 'howToPay', 'body']
-  const BODY = ['date', 'contact', 'phone', 'legal', 'howToPay', 'customer', 'address', 'job', 'lines', 'subtotal', 'tax', 'total', 'before', 'until', 'deposit', 'answer', 'due', 'credits', 'toPay', 'payments', 'left', 'paidOn']
+  const BODY = ['date', 'contact', 'phone', 'legal', 'howToPay', 'customer', 'address', 'job', 'lines', 'subtotal', 'tax', 'total', 'before', 'until', 'deposit', 'answer', 'due', 'credits', 'toPay', 'payments', 'dropped', 'left', 'paidOn', 'returned']
   it('gives its customer exactly these fields, and nothing private', () => {
-    const base = run(paid(1350, 7), ...bill('i', 1350, 7), pay('x', 'i', 10))
+    const base = run(paid(1350, 7), ...bill('i', 1350, 7), pay('x', 'i', 10), refund('r', 'd', 5))
     const marked: State = {
       ...base, orders: base.orders.map((o) => ({ ...o, note: 'SECRET', limit: 987654, about: 'SECRET', hold: 'SECRET' })), people: base.people.map((p) => ({ ...p, name: 'SECRET', email: 'SECRET' })),
-      places: base.places.map((p) => ({ ...p, contact: 'SECRET', phone: 'SECRET', email: 'SECRET' })), payments: base.payments.map((p) => ({ ...p, how: 'SECRET' })), estimates: base.estimates.map((e) => ({ ...e, who: 'SECRET' })),
+      places: base.places.map((p) => ({ ...p, contact: 'SECRET', phone: 'SECRET', email: 'SECRET' })), payments: base.payments.map((p) => ({ ...p, how: 'SECRET' })), refunds: base.refunds.map((p) => ({ ...p, how: 'SECRET' })), estimates: base.estimates.map((e) => ({ ...e, who: 'SECRET' })),
       links: base.links.map((l) => ({ ...l, key: 'SECRET' })), notes: base.notes.map((n) => ({ ...n, text: 'SECRET' })),
     }
     const views = [{ estimate: 'e' }, { invoice: 'i' }, { invoice: 'd' }].map((of) => paperOf(marked, of, today)!)
@@ -304,8 +307,9 @@ describe('a finished paper', () => {
       expect(Object.keys(v.body!).sort()).toEqual([...BODY].sort())
       expect(JSON.stringify(v)).not.toMatch(/SECRET|987654|"id"|"invoice":/)
     }
-    expect(Object.keys((views[1] as PaperView).body!.credits[0]).sort()).toEqual(['amount', 'number'])
+    expect(Object.keys((views[1] as PaperView).body!.credits[0]).sort()).toEqual(['amount', 'number', 'paid'])
     expect(Object.keys((views[1] as PaperView).body!.payments[0]).sort()).toEqual(['amount', 'day'])
+    expect(views[2].body!.returned).toEqual([{ day: today, amount: 5 }])
     expect(paperOf(run(empty, price('e', 5)[0]), { estimate: 'e' }, today)).toBeNull()
   })
 })
@@ -344,5 +348,103 @@ describe('two visits at once', () => {
     // Without its hour a visit has no length either, and a new length alone is not news.
     expect(run(next, { ...plan, visit: { ...plan.visit, time: null } } as Action).visits[1]).toMatchObject({ time: null, minutes: null })
     expect(run(next, { ...plan, visit: { ...plan.visit, minutes: 90 } } as Action).visits[1]).toMatchObject({ minutes: 90, was: {} })
+  })
+})
+
+describe('a job that closes with what was paid', () => {
+  const stands = (s: State) => s.invoices.map((i) => [i.id, invoiceState(s.payments, i, today)]), order = (s: State) => s.orders[0]
+  const part = run(empty, ...price('e', 1000), yes('e'), ...bill('i', 1000), pay('a', 'i', 400))
+  it('keeps the payment, asks for nothing more and cancels the job', () => {
+    expect(problem(part, { do: 'cancelOrder', id: 'j' })).toBe('locked')
+    const s = run(part, end)
+    expect([order(s).stage, stands(s), s.payments, s.invoices[0]]).toMatchObject(['cancelled', [['i', 'closed']], part.payments, { void: true, closed: today, paper: part.invoices[0].paper }])
+    expect(money(s)).toEqual({ price: 1000, paid: 400, returned: 0, owed: 0, asked: 0, toAsk: 0, left: 0, over: 0 })
+    expect(moneyNow(s, '2027-01-01')).toEqual({ owed: 0, late: 0, collected: 0, returned: 0, toBill: 0 })
+    expect([moneyNow(s, today).collected, billingOf(s, order(s), today)]).toEqual([400, 'part'])
+    expect(paperOf(s, { invoice: 'i' }, today)).toMatchObject({ state: 'closed', body: { total: 1000, toPay: 1000, payments: [{ amount: 400 }], dropped: 600, left: 0, paidOn: null, returned: [] } })
+    expect(s.notes.map((n) => [n.data, n.private]).slice(-2)).toEqual([[{ code: 'closed', number: '2026-001', paid: 400, left: 600 }, true], [{ code: 'moved', from: 'todo', to: 'cancelled' }, false]])
+    // A lost answer, and the same request again.
+    expect(run(s, end(part))).toEqual(s)
+  })
+  it('does nothing when the money is not what the screen says', () => {
+    const late = end(part), s = run(part, pay('b', 'i', 100))
+    expect([problem(s, late), problem(s, end)]).toEqual(['total', null])
+  })
+  it('voids what nobody paid, keeps a paid deposit and takes back the estimate that waits', () => {
+    const s = run(paid(), ...bill('i', 1350), ...price('e2', 200, { replaces: [] }), end)
+    expect([stands(s), est(s, 'e2').answer, order(s).stage, money(s)]).toMatchObject([[['d', 'paid'], ['i', 'void']], 'withdrawn', 'cancelled', { paid: 400, owed: 0, left: 0, over: 0 }])
+    expect([s.invoices[1].closed, paperOf(s, { invoice: 'i' }, today)!.body]).toEqual([null, null])
+    // Only the deposit, already paid: nothing closes but the job.
+    expect(stands(run(paid(), end))).toEqual([['d', 'paid']])
+  })
+  it('never says that a deposit nobody paid covers an invoice', () => {
+    const s = run(empty, ...price('e', 500), yes('e'), ...deposit('d', 500), ...bill('i', 500))
+    expect([stands(s), stands(run(s, end))]).toEqual([[['d', 'sent'], ['i', 'covered']], [['d', 'void'], ['i', 'void']]])
+    const half = run(s, pay('a', 'd', 200), end)
+    expect([stands(half), money(half)]).toMatchObject([[['d', 'closed'], ['i', 'void']], { paid: 200, owed: 0, left: 0, over: 0 }])
+  })
+  it('leaves a finished job finished, with nothing to bill until an owner says so', () => {
+    const s = run(part, close, end)
+    expect([order(s).stage, order(s).settled, toBill(s, order(s)), billingOf(s, order(s), today), money(s).left]).toEqual(['done', today, false, 'part', 0])
+    const more = run(s, { do: 'settleOrder', id: 'j', settled: false })
+    expect([toBill(more, order(more)), money(more).toAsk, problem(more, { do: 'settleOrder', id: 'j', settled: true })]).toEqual([true, 600, null])
+  })
+  it('that opens again asks only for the rest, and the next invoice subtracts what stayed', () => {
+    let s = run(part, end, refund('r', 'i', 100), { do: 'moveOrder', id: 'j', to: 'working', day: today })
+    expect([stands(s), money(s), depositDue(s, 'j')]).toMatchObject([[['i', 'closed']], { paid: 400, returned: 100, owed: 0, toAsk: 700, left: 700, over: 0 }, null])
+    s = run(s, ...bill('n', 1000))
+    expect(s.invoices[1].paper!.credits).toEqual([{ invoice: 'i', number: '2026-001', amount: 300, paid: true }])
+    expect([toPayOf(s.invoices[1]), money(s)]).toMatchObject([700, { owed: 700, left: 700, toAsk: 0, over: 0 }])
+    s = run(s, pay('b', 'n', 700), close)
+    expect([money(s), billingOf(s, order(s), today)]).toMatchObject([{ paid: 1100, returned: 100, left: 0, over: 0 }, 'paid'])
+  })
+  it('after a check that bounced, the closed invoice is like a voided one, and the payment can be written again', () => {
+    const s = run(part, end, { do: 'removePayment', id: 'a' })
+    expect([stands(s), money(s).paid, paperOf(s, { invoice: 'i' }, today)!.body]).toEqual([[['i', 'void']], 0, null])
+    const again = run(s, pay('b', 'i', 450))
+    expect([stands(again), money(again).owed, problem(s, pay('c', 'i', 1001)), problem(run(empty, ...bill('v', 10), { do: 'voidInvoice', id: 'v' }), pay('c', 'v', 1))]).toEqual([[['i', 'closed']], 0, 'tooMuch', 'gone'])
+  })
+  it('gives a new link of a closed invoice, and none of a voided one', () => {
+    const s = run(part, end), link: Action = { do: 'makeLink', id: 'l2', invoice: 'i' }
+    expect([problem(s, link), problem(run(s, { do: 'removePayment', id: 'a' }), link)]).toEqual([null, 'locked'])
+  })
+  it('is only for an owner, and so is a refund', () => {
+    const s = run(part, end)
+    for (const who of [dana, marta]) for (const a of [end(part), refund('r', 'i', 1), { do: 'removeRefund', id: 'r' }] as Action[]) expect(problem(s, a, today, who)).toBe('notAllowed')
+  })
+  it('counts the same for the version from before, which only knows that it is void', () => {
+    const s = run(part, end), before = s.invoices.filter((i) => i.sent && !i.void)
+    expect([before, s.invoices.every((i) => !i.closed || i.void)]).toEqual([[], true])
+  })
+})
+
+describe('money given back', () => {
+  const s = run(empty, ...price('e', 1000), yes('e'), ...bill('i', 1000), pay('a', 'i', 600), pay('b', 'i', 400))
+  it('never passes what came in, and never makes the customer owe again', () => {
+    expect([problem(s, refund('r', 'i', 1000.01)), problem(s, refund('r', 'i', 10, { day: '2026-06-16' })), problem(s, refund('r', 'no', 10))]).toEqual(['overRefund', 'future', 'gone'])
+    const back = run(s, refund('r', 'i', 250))
+    expect(problem(back, refund('r2', 'i', 750.01))).toBe('overRefund')
+    expect([money(back), moneyNow(back, today), invoiceState(back.payments, back.invoices[0], today)]).toMatchObject([{ paid: 1000, returned: 250, owed: 0, toAsk: 0, left: 0, over: 0 }, { owed: 0, collected: 750, returned: 250 }, 'paid'])
+    expect(paperOf(back, { invoice: 'i' }, today)).toMatchObject({ state: 'paid', body: { left: 0, dropped: 0, returned: [{ day: today, amount: 250 }] } })
+  })
+  it('waits until the invoice asks for nothing more', () => {
+    const owes = run(s, { do: 'removePayment', id: 'b' })
+    expect([problem(owes, refund('r', 'i', 10)), problem(run(owes, end), refund('r', 'i', 10))]).toEqual(['stillOwed', null])
+  })
+  it('is saved once, can be taken back, and does not come back late', () => {
+    const one = run(s, refund('r', 'i', 250)), off = run(one, { do: 'removeRefund', id: 'r' })
+    expect([run(one, refund('r', 'i', 250)), problem(one, refund('r', 'i', 251)), off.refunds, run(off, refund('r', 'i', 250)), run(off, { do: 'removeRefund', id: 'r' })]).toEqual([one, 'changed', [], off, off])
+    expect(one.notes.at(-1)).toMatchObject({ private: true, data: { code: 'refund', number: '2026-001', amount: 250, removed: false, refund: 'r' } })
+  })
+  it('stops the payment that it came from going away first', () => {
+    const all = run(s, refund('r', 'i', 500))
+    expect([problem(all, { do: 'removePayment', id: 'a' }), problem(all, { do: 'removePayment', id: 'b' }), problem(run(all, { do: 'removeRefund', id: 'r' }), { do: 'removePayment', id: 'a' })]).toEqual(['refunded', null, null])
+  })
+  it('of a deposit is not subtracted by the next invoice', () => {
+    const some = run(paid(), refund('r', 'd', 150)), all = run(paid(), end, refund('r', 'd', 400))
+    expect([money(some).toAsk, run(some, ...bill('i', 1350)).invoices[1].paper!.credits[0].amount]).toEqual([1100, 250])
+    expect([money(all), moneyNow(all, today).collected]).toMatchObject([{ paid: 400, returned: 400, left: 0, over: 0 }, 0])
+    const open = run(all, { do: 'moveOrder', id: 'j', to: 'working', day: today })
+    expect([money(open).toAsk, run(open, ...bill('i', 1350)).invoices[1].paper!.credits]).toEqual([1350, []])
   })
 })

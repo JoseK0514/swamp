@@ -81,8 +81,8 @@ export interface Paper {
   lines: Line[]; subtotal: number; tax: { name: string; rate: number; amount: number } | null; total: number
   /** An estimate made after an approval: what it does with the approved ones, by number. */
   before: { replaces: boolean; numbers: string[] } | null
-  /** An invoice for the work: the deposits that it subtracts, after tax. */
-  credits: { invoice: string; number: string; amount: number }[]
+  /** An invoice for the work: the deposits that it subtracts, after tax. `paid`: it is what they paid on a closed invoice. */
+  credits: { invoice: string; number: string; amount: number; paid?: true }[]
 }
 /** A draft while `sent` is null, then it waits for `answer`. Once finished it never changes: a new price is a new estimate. */
 export interface Estimate {
@@ -101,9 +101,11 @@ export interface Estimate {
   unseen: boolean
   paper: Paper | null
 }
-/** A draft while `sent` is null. It gets its number when it is finished. A deposit has no tax, and the invoice for the work subtracts it. */
-export interface Invoice { id: string; job: string; kind: 'work' | 'deposit'; number: string | null; what: string; amount: number; taxRate: number | null; sent: Day | null; due: Day | null; void: boolean; paper: Paper | null }
+/** A draft while `sent` is null. It gets its number when it is finished. A deposit has no tax, and the invoice for the work subtracts it. `void`: it asks for nothing more. `closed` is the day that an owner stopped asking for the rest and kept what was paid, and then it is `void` too. */
+export interface Invoice { id: string; job: string; kind: 'work' | 'deposit'; number: string | null; what: string; amount: number; taxRate: number | null; sent: Day | null; due: Day | null; void: boolean; closed: Day | null; paper: Paper | null }
 export interface Payment { id: string; invoice: string; day: Day; amount: number; how: string }
+/** Money given back, of what an invoice received. */
+export type Refund = Payment
 /** The address of one paper for its customer. `key` is what opens it. `shared`: an owner used Share or Copy. `opened`: somebody tapped something on the page. A stopped one never works again. */
 export interface Link { id: string; key: string; estimate: string | null; invoice: string | null; shared: string | null; opened: string | null; off: boolean }
 /** The five places of the board, and `cancelled` outside it. */
@@ -133,6 +135,9 @@ export type Event =
   | { code: 'answer'; number: string; answer: Estimate['answer']; who?: string; said?: string; link?: true }
   | { code: 'invoice'; number: string; total: number; void: boolean }
   | { code: 'payment'; number: string; amount: number; removed: boolean; payment?: string }
+  /** `paid` stays, and nobody asks for `left` any more. */
+  | { code: 'closed'; number: string; paid: number; left: number }
+  | { code: 'refund'; number: string; amount: number; removed: boolean; refund: string }
 /** The conversation and the history of a job. A comment has `text`, an event has `data`. The crew never receives a private one. `by` is null when it was the customer. */
 export interface Note { id: string; job: string; by: string | null; at: string; kind: 'comment' | 'event'; text: string; data: Event | null; private: boolean }
 
@@ -152,6 +157,7 @@ export interface State {
   estimates: Estimate[]
   invoices: Invoice[]
   payments: Payment[]
+  refunds: Refund[]
   links: Link[]
   notes: Note[]
   files: File[]
@@ -180,5 +186,5 @@ export interface View {
   owner: State | null
 }
 
-export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full' | 'choose' | 'total' | 'highDeposit' | 'badDates' | 'again' | 'credited' | 'depositOpen'
+export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full' | 'choose' | 'total' | 'highDeposit' | 'badDates' | 'again' | 'credited' | 'depositOpen' | 'stillOwed' | 'overRefund' | 'refunded'
 export type Result = { ok: true; state: State } | { ok: false; problem: Problem }
