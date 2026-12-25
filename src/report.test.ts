@@ -96,7 +96,9 @@ describe('the photos of a report', () => {
     const p = phone()
     await sendWords(p, words, true, fresh())
     p.plan = [null, 'photo', null]
-    expect(await sendPhotos(p, 'v3', files)).toBe('photo')
+    const told: string[] = []
+    expect(await sendPhotos(p, 'v3', files, (id, how) => told.push(`${id} ${how}`))).toBe('photo')
+    expect(told).toEqual(['f1 going', 'f1 there', 'f2 going', 'f2 failed', 'f3 going', 'f3 there'])
     expect(p.latest().photos.filter((x) => x.visit === 'v3').map((x) => x.id)).toEqual(['f1', 'f3'])
     expect(await sendPhotos(p, 'v3', files)).toBeNull()
     expect(p.sent).toEqual(['f1', 'f2', 'f3', 'f2'])

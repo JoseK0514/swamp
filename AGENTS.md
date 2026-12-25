@@ -97,7 +97,8 @@ Everything that arrives, waits, changes or leaves uses one of these. Do not writ
 | --- | --- |
 | The times and easings | The tokens in `src/styles.css`: `duration-quick`, `duration-move`, `duration-leave`, `ease-arrive`, `ease-leave`. A plain `transition-colors` already uses the quick one. |
 | A button works, or it worked | `Button`. Return the promise from `onClick`, and `true` in it shows a check for a moment. A form uses `busy` and `done`. It never changes its size. |
-| Something worked | `Done`, with `big` for a finished paper, a payment or an answer. A message has the small one already. The words say it too. |
+| A box or a choice without a button is being saved | `useSoon` in `src/ui/bits.tsx`. It shows the new choice at once and goes back if the save fails. A job that changes status uses `along` and `useGoing` in `src/screens/Jobs.tsx`. |
+| Something worked | `Done`, with `big` for a finished paper, a payment, an answer or a sent report. A message has the small one already. The words say it too. |
 | Something is on its way | `WaitRows`, `WaitPaper`, `WaitJob`, `WaitBoard` or `WaitPage` in `src/ui/Waiting.tsx`, with `says` for a screen reader. They stay hidden for the first moment. When a page changes its shape, change its outline. |
 | A line, a notice or a part opens, closes or changes its height | `<Grow>{wrong && <p>…</p>}</Grow>` in `src/ui/flow.tsx`. It stays in its place, and only what is inside comes and goes. `show` brings it into view. |
 | Rows arrive, leave or change places | `Rows`, or `Flow` without the card. Each child needs its key. In a table, `Places` around the rows. |

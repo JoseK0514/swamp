@@ -34,6 +34,21 @@ function go(el: HTMLElement, open: boolean, after: () => void = () => {}, before
   rest(el, () => { if (open) clear(el); else delete el.dataset.moving; after() })
 }
 
+/** What is `inside` can change its height by itself, and its box moves with it. */
+function follow(el: HTMLElement, inside: HTMLElement) {
+  let last: { width: number; height: number } | null = null, ready = false
+  // The letters of the page can arrive after its first drawing. That is no change to show.
+  void document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => { ready = true })))
+  const seen = new ResizeObserver(() => {
+    const now = { width: inside.offsetWidth, height: inside.offsetHeight }
+    // A box inside that is moving already takes this one with it.
+    if (ready && last && now.width === last.width && now.height !== last.height && !inside.querySelector('[data-moving]')) go(el, true, undefined, el.dataset.moving ? el.offsetHeight : last.height)
+    last = now
+  })
+  seen.observe(inside)
+  return () => seen.disconnect()
+}
+
 /** Brings something into view, whole when it fits. When it does not, the `most` important part of it comes, or its start. */
 export function bring(el: HTMLElement, most?: HTMLElement | null) {
   let up = el.parentElement
@@ -72,15 +87,7 @@ export function Grow({ open, keep, show, className, children, id, ...more }: Gro
     old.current = inside
     inside.inert = inside.hidden = false
     if (turned) go(el, true, () => { if (show) bring(el) })
-    let last: { width: number; height: number } | null = null
-    const seen = new ResizeObserver(() => {
-      const now = { width: inside.offsetWidth, height: inside.offsetHeight }
-      // A box inside that is moving already takes this one with it.
-      if (last && now.width === last.width && now.height !== last.height && !inside.querySelector('[data-moving]')) go(el, true, undefined, el.dataset.moving ? el.offsetHeight : last.height)
-      last = now
-    })
-    seen.observe(inside)
-    return () => seen.disconnect()
+    return follow(el, inside)
   }, [on, keep, show])
   return <div ref={box} id={id} className="grow-box">{(on || keep) && <div {...more} className={cn('flow-root', className)}>{children}</div>}</div>
 }
@@ -120,7 +127,9 @@ function Row({ list, children }: { list: { first: boolean; many: boolean }; chil
   useLayoutEffect(() => {
     const el = at.current!
     if (!list.first && !list.many) { Object.assign(el.style, shut(el)); go(el, true) }
+    const inside = el.firstElementChild, still = inside && follow(el, inside as HTMLElement)
     return () => {
+      still?.()
       if (!list.many) gone.push({ el, up: el.parentElement!, next: el.nextSibling })
       // Their list went away too.
       queueMicrotask(() => { gone.length = 0 })
@@ -149,7 +158,7 @@ export class Places extends Component<{ of: RefObject<HTMLElement | null>; order
   }
   render = () => this.props.children
 }
-/** A list whose rows open when they arrive, close when they leave and slide when their order changes. Each child needs its key. When many change at once it is another list, and nothing moves. */
+/** A list whose rows open when they arrive, close when they leave, slide when their order changes and grow with what is in them. Each child needs its key. When many change at once it is another list, and nothing moves. */
 export function Flow({ children, className }: { children: ReactNode; className?: string }) {
   const at = useRef<HTMLDivElement>(null), before = useRef<string[] | null>(null)
   const rows = Children.toArray(children).filter(isValidElement), keys = rows.map((r) => String(r.key))

@@ -34,12 +34,14 @@ export async function sendWords({ send, latest }: Pick<Phone, 'send' | 'latest'>
   return failure
 }
 
-/** One photo that fails does not stop the others. Two in a row are the connection. */
-export async function sendPhotos({ addPhoto, latest }: Pick<Phone, 'addPhoto' | 'latest'>, visit: string, photos: { id: string; picture: Blob }[]): Promise<Failure | null> {
+/** One photo that fails does not stop the others. Two in a row are the connection. `tell` hears how each one goes. */
+export async function sendPhotos({ addPhoto, latest }: Pick<Phone, 'addPhoto' | 'latest'>, visit: string, photos: { id: string; picture: Blob }[], tell: (id: string, how: 'going' | 'there' | 'failed') => void = () => {}): Promise<Failure | null> {
   let found: Failure | null = null, last = false
   for (const p of photos) {
     if (latest().photos.some((x) => x.id === p.id)) continue
+    tell(p.id, 'going')
     const failure = await addPhoto(visit, p.id, p.picture)
+    tell(p.id, failure ? 'failed' : 'there')
     found ??= failure
     if (failure && (last || failure !== 'photo')) return failure
     last = !!failure

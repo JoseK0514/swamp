@@ -1,4 +1,4 @@
-import { CalendarPlusIcon, CheckIcon, DotsThreeIcon, PencilSimpleIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, CalendarPlusIcon, CheckIcon, DotsThreeIcon, PencilSimpleIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -12,6 +12,7 @@ import { cn } from '../../lib/utils'
 import { PlanSheet } from '../../sheets/VisitSheets'
 import { useStore } from '../../store'
 import { comingOf, Names, Part, ReportWords, Rows } from '../../ui/bits'
+import { Grow, useSettle } from '../../ui/flow'
 import { Ask, Button, Sheet } from '../../ui/kit'
 
 /** What this person still believed about a visit that changed. Opening the job is learning of it, and its line stays until they leave. */
@@ -36,20 +37,37 @@ function useChanges(job: string) {
   }
 }
 
-function VisitEntry({ visit, fixed, changed, onReport }: { visit: Visit; fixed: boolean; changed: string | null; onReport: () => void }) {
+/** The place of a photo is there before it arrives. One that did not can be asked for again. */
+function Photo({ src, alt, onOpen, onFailed }: { src: string; alt: string; onOpen: (shape: number) => void; onFailed: (failed: boolean) => void }) {
+  const { tx } = useLang()
+  const [failed, setFailed] = useState(false), at = useRef<HTMLImageElement>(null)
+  const tell = (now: boolean) => { setFailed(now); onFailed(now) }
+  return (
+    <button type="button" aria-label={failed ? tx(`${alt}. Intentar otra vez`, `${alt}. Try again`) : undefined} onClick={() => (failed ? tell(false) : onOpen((at.current?.naturalWidth || 1) / (at.current?.naturalHeight || 1)))} className="grid aspect-square place-items-center overflow-clip rounded-md bg-ink/8 outline-offset-2">
+      {failed ? <ArrowClockwiseIcon aria-hidden="true" className="size-6 text-soft" /> : <img ref={at} src={src} loading="lazy" alt={alt} onError={() => tell(true)} className="size-full object-cover text-transparent" />}
+    </button>
+  )
+}
+
+/** The overlap that the top of the page says, and the visit that its button changes. */
+export interface Said { key: string; visit: string }
+
+function VisitEntry({ visit, fixed, changed, said, onReport }: { said?: Said; visit: Visit; fixed: boolean; changed: string | null; onReport: () => void }) {
   const { view, today, photo } = useStore()
   const { tx } = useLang()
   const { full, words } = useLabels()
-  const clash = visit.report === null ? clashesOf(view, visit.job, today).find((c) => c.visits.includes(visit.id)) : undefined
+  const clash = visit.report === null ? clashesOf(view, visit.job, today).find((c) => c.visits.includes(visit.id) && c.key !== said?.key) : undefined, fixes = !!clash && !fixed && said?.visit !== visit.id
   const [open, setOpen] = useState<'plan' | 'remove' | null>(null)
-  const [shown, setShown] = useState<string | null>(null)
+  const [shown, setShown] = useState<{ id: string; /** Its width for each unit of height. */ shape: number } | null>(null)
+  const [lost, setLost] = useState<string[]>([])
+  const at = useSettle<HTMLDivElement>(`${visit.report} ${visit.day} ${visit.time} ${visit.minutes} ${visit.people} ${visit.plan}`)
   const photos = view.photos.filter((p) => p.visit === visit.id), coming = comingOf(visit, today)
   const mayWrite = !fixed && visit.day <= today && (view.owner || !visit.by || visit.by === view.me.id)
   const planned = visit.report === null
   const mayPlan = planned && may(view.me, 'planVisit'), mayRemove = !!view.owner || mayPlan
   const close = () => setOpen(null)
   return (
-    <div className="px-4 py-3">
+    <div ref={at} className="px-4 py-3">
       <div className="flex items-start gap-2">
         {!planned && <CheckIcon aria-hidden="true" weight="bold" className="mt-0.5 size-4 shrink-0 text-brand" />}
         <div className="min-w-0 grow">
@@ -70,28 +88,29 @@ function VisitEntry({ visit, fixed, changed, onReport }: { visit: Visit; fixed: 
       {visit.report !== null && <p className="mt-2 text-xs font-medium text-soft">{tx('Informe', 'Report')}</p>}
       {planned ? visit.plan && <p className="mt-1 text-sm whitespace-pre-line">{visit.plan}</p> : <p className="text-sm whitespace-pre-line"><ReportWords visit={visit} /></p>}
       {!planned && visit.report && !photos.length && !coming && <p className="mt-1 text-xs text-soft">{tx('Sin fotos', 'No photos')}</p>}
-      {photos.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2">{photos.map((p, i) => <button key={p.id} type="button" onClick={() => setShown(p.id)}><img src={photo(p.id)} loading="lazy" alt={tx(`Foto ${i + 1} de la visita`, `Visit photo ${i + 1}`)} className="aspect-square w-full rounded-md object-cover outline outline-1 -outline-offset-1 outline-black/10" /></button>)}</div>}
+      {photos.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2">{photos.map((p, i) => <Photo key={p.id} src={photo(p.id)} alt={tx(`Foto ${i + 1} de la visita`, `Visit photo ${i + 1}`)} onOpen={(shape) => setShown({ id: p.id, shape })} onFailed={(failed) => setLost((all) => [...all.filter((x) => x !== p.id), ...(failed ? [p.id] : [])])} />)}</div>}
+      {lost.length > 0 && <p role="status" className="mt-2 text-sm">{lost.length === 1 ? tx('Una foto no abrió. Tócala para intentar otra vez.', 'One photo didn’t load. Tap it to try again.') : tx(`${lost.length} fotos no abrieron. Tócalas para intentar otra vez.`, `${lost.length} photos didn’t load. Tap them to try again.`)}</p>}
       {coming > 0 && <p className="mt-2 text-sm">{coming === 1 ? tx('Falta 1 foto por llegar.', '1 photo still to arrive.') : tx(`Faltan ${coming} fotos por llegar.`, `${coming} photos still to arrive.`)}</p>}
-      {(clash || (planned && mayWrite)) && <div className="mt-2.5 flex flex-wrap gap-2">
+      {(fixes || (planned && mayWrite)) && <div className="mt-2.5 flex flex-wrap gap-2">
         {planned && mayWrite && <Button size="sm" onClick={onReport}>{tx('Escribir informe', 'Write report')}</Button>}
-        {clash && !fixed && <Button size="sm" onClick={() => setOpen('plan')}>{tx('Cambiar visita', 'Change visit')}</Button>}
+        {fixes && <Button size="sm" onClick={() => setOpen('plan')}>{tx('Cambiar visita', 'Change visit')}</Button>}
       </div>}
       {open === 'plan' && <PlanSheet job={visit.job} visit={visit} onClose={close} />}
       {open === 'remove' && <Ask title={tx('Borrar la visita', 'Delete the visit')} yes={tx('Borrar visita', 'Delete visit')} action={{ do: 'removeVisit', id: visit.id }} onClose={close}>{planned ? tx('El equipo deja de verla. No se puede deshacer.', 'The crew stops seeing it. You can’t undo it.') : tx('También se borran su informe y sus fotos. No se puede deshacer.', 'This also deletes its report and photos. You can’t undo it.')}</Ask>}
-      {shown && <Sheet title={tx('Foto', 'Photo')} onClose={() => setShown(null)} footer={<Button onClick={() => setShown(null)}>{tx('Cerrar', 'Close')}</Button>}><img src={photo(shown)} alt={tx('Foto de la visita', 'Visit photo')} className="mx-auto max-h-[70dvh] max-w-full rounded-md" /></Sheet>}
+      {shown && <Sheet title={tx('Foto', 'Photo')} onClose={() => setShown(null)} footer={<Button onClick={() => setShown(null)}>{tx('Cerrar', 'Close')}</Button>}><img src={photo(shown.id)} alt={tx('Foto de la visita', 'Visit photo')} style={{ aspectRatio: shown.shape, width: `min(100%, ${70 * shown.shape}dvh)` }} className="mx-auto rounded-md bg-ink/8" /></Sheet>}
     </div>
   )
 }
 
 /** The visits of a job, the newest first. `here` is today's visit without a report, and `reporting`: the main button already writes one. */
-export function Visits({ job, here, reporting, onReport, onPlan }: { job: CrewOrder; here?: Visit; reporting: boolean; onReport: (visit?: Visit) => void; onPlan: () => void }) {
+export function Visits({ job, here, reporting, said, onReport, onPlan }: { said?: Said; job: CrewOrder; here?: Visit; reporting: boolean; onReport: (visit?: Visit) => void; onPlan: () => void }) {
   const { view } = useStore()
   const { tx } = useLang()
   const changed = useChanges(job.id)
   const all = runs(view.me), fixed = !isOpen(job), visits = visitsOf(view, job.id).reverse()
   return (
     <Part title={tx('Visitas', 'Visits')} count={visits.length || undefined} action={!fixed && <span className="flex flex-wrap justify-end">{!here && !reporting && <Button look="quiet" size="sm" icon="camera" className="sm:hidden" onClick={() => onReport(here)}>{tx('Informe', 'Report')}</Button>}{all && <Button look="quiet" size="sm" icon="plus" onClick={onPlan}>{tx('Planear', 'Plan')}</Button>}</span>}>
-      {visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} visit={v} fixed={fixed} changed={changed(v)} onReport={() => onReport(v)} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : all ? tx('Planea la primera visita y saldrá en la agenda.', 'Plan the first visit and it will be on the schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}
+      <Grow>{visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} said={said} visit={v} fixed={fixed} changed={changed(v)} onReport={() => onReport(v)} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : all ? tx('Planea la primera visita y saldrá en la agenda.', 'Plan the first visit and it will be on the schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}</Grow>
     </Part>
   )
 }

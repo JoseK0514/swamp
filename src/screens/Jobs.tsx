@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, CalendarBlankIcon, DotsThreeIcon, FlagIcon, FunnelSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, UserPlusIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, ArrowRightIcon, CalendarBlankIcon, CircleNotchIcon, DotsThreeIcon, FlagIcon, FunnelSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, UserPlusIcon } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
@@ -18,14 +18,32 @@ import { NewButton } from '../sheets/TodoSheet'
 import { useStore } from '../store'
 import { Bar, Face, Faces, Quiet, Rows, useAct, useSay } from '../ui/bits'
 import type { Board as BoardOf } from '../ui/Board'
+import { bring, Flow, Grow, settled, useSettle } from '../ui/flow'
 import { Button, Choices, Field, Sheet, Tabs, Tick, useSave } from '../ui/kit'
 import { late, Late } from '../ui/Late'
 import { PhaseMark, TaskCount, TaskRing } from '../ui/Mark'
-import { BackLink } from '../ui/place'
+import { BackLink, useKept } from '../ui/place'
 import { WaitBoard } from '../ui/Waiting'
 
 const GOALS: Goal[] = ['todo', 'working', 'review', 'done']
 export const search = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Jobs on their way to another status. Every place that shows one has it there at once. If it is not saved, it goes back. */
+const going = new Map<string, Phase>()
+const heard = new Set<() => void>()
+const tell = () => { for (const h of heard) h() }
+/** Shows the job there while `work` saves it. */
+export async function along<T>(id: string, to: Phase, work: () => Promise<T>): Promise<T> {
+  going.set(id, to)
+  tell()
+  try { return await work() } finally { going.delete(id); tell() }
+}
+/** Where a job is, or where it is going now. A state and not an external store: it ends in the same drawing that brings the answer. */
+export function useGoing() {
+  const [, draw] = useState(0)
+  useEffect(() => { const h = () => draw((n) => n + 1); heard.add(h); return () => { heard.delete(h) } }, [])
+  return going as ReadonlyMap<string, Phase>
+}
 
 /** Moves a job, offers the way out when it still waits for its approval, and asks once before a job with open tasks or visits goes to be checked or closed. Draw `ask` next to what moves it. */
 export function useMove() {
@@ -51,10 +69,10 @@ export function useMove() {
     if (to === 'done' && !runs(view.me)) return refuse(tx(`Solo un dueño o un encargado lo da por terminado. Pásalo a “${phase.review}”.`, `Only an owner or a manager can mark it as done. Move it to “${phase.review}”.`))
     const left = leftIn(view, id, today)
     if ((to === 'review' || to === 'done') && isOpen(job) && phaseOf(job) !== to && !waiting(job) && !sure && (left.tasks || left.visits.length)) { setAsking({ id, to, ...left }); return false }
-    const failure = await send({ do: 'moveOrder', id, to, day: today })
+    const failure = await along(id, to, () => send({ do: 'moveOrder', id, to, day: today }))
     const words = job.stage === 'cancelled' ? tx('Abierto otra vez', 'Reopened') : to === 'review' && !runs(view.me) ? tx('Enviado para revisar.', 'Sent to be checked.') : `${job.title}: ${phase[to]}`
     if (!failure) { say(words, job.stage === 'cancelled' ? undefined : () => undo(job, to)); return true }
-    const begin = async () => { if (await act({ do: 'startOrder', id, day: today }) && await act({ do: 'moveOrder', id, to, day: today })) say(words, () => undo(job, to)) }
+    const begin = async () => { if (await along(id, to, async () => await act({ do: 'startOrder', id, day: today }) && await act({ do: 'moveOrder', id, to, day: today }))) say(words, () => undo(job, to)) }
     toast.error(problem[failure], failure === 'waiting' && view.owner ? { duration: Infinity, closeButton: true, action: { label: tx('Empezar igual', 'Start anyway'), onClick: () => void begin() } } : undefined)
     return false
   }
@@ -85,7 +103,7 @@ export function HoldSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   return (
     <Sheet title={old ? tx('Cambiar la pausa', 'Change the hold') : name} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{old ? tx('Guardar', 'Save') : name}</Button>}>
       <Choices label={tx('¿Por qué?', 'Why?')} missing={tx('Escoge por qué.', 'Choose why.')} items={words.causeList} value={why} onChange={setWhy} />
-      <Field label={tx('¿Cuándo lo revisamos?', 'When do we check again?')} type="date" required min={min} max={max} value={check} onChange={(e) => setCheck(e.target.value)} hint={!check ? undefined : runs(view.me) ? tx(`${full(check)}. Ese día sale en Hoy.`, `${full(check)}. It shows on Today that day.`) : full(check)} />
+      <Field label={tx('¿Cuándo lo revisamos?', 'When do we check again?')} type="date" required min={min} max={max} value={check} onChange={(e) => setCheck(e.target.value)} hint={!check ? '\u00a0' : runs(view.me) ? tx(`${full(check)}. Ese día sale en Hoy.`, `${full(check)}. It shows on Today that day.`) : full(check)} />
       <Field label={tx('Nota', 'Note')} optional={why !== 'other'} required={why === 'other'} missing={tx('Escribe por qué.', 'Write why.')} maxLength={MAX.hold} value={note} onChange={(e) => setNote(e.target.value)} hint={alone(view) ? undefined : tx('El equipo verá esto en el trabajo.', 'The crew sees this on the job.')} />
       {!old && planned.length > 0 && <div className="text-sm"><p>{openVisits(planned, false)} {!clear && tx('En la agenda dirán que el trabajo está en pausa.', 'On the schedule they will say that the job is on hold.')}</p>{may(view.me, 'planVisit') && <Tick checked={clear} onChange={setClear}>{planned.length > 1 ? tx('Borrar esas visitas', 'Delete those visits') : tx('Borrar esa visita', 'Delete that visit')}</Tick>}</div>}
       {trouble}
@@ -97,7 +115,7 @@ export function useResume() {
   const { tx } = useLang()
   const act = useAct()
   const say = useSay()
-  return async (job: CrewOrder) => { if (await act({ do: 'setHold', id: job.id, hold: null })) say(tx('El trabajo sigue', 'Job resumed'), { do: 'setHold', id: job.id, hold: { why: job.holdWhy!, note: job.hold, check: job.holdCheck } }) }
+  return async (job: CrewOrder) => { if (await along(job.id, phaseOf(job), () => act({ do: 'setHold', id: job.id, hold: null }))) say(tx('El trabajo sigue', 'Job resumed'), { do: 'setHold', id: job.id, hold: { why: job.holdWhy!, note: job.hold, check: job.holdCheck } }) }
 }
 
 /** Every place a job can go, on a phone and with the keyboard too. */
@@ -168,19 +186,23 @@ const Crew = ({ job }: { job: CrewOrder }) => {
   return job.crew.length ? <Faces ids={job.crew} /> : isOpen(job) && <span className="inline-flex items-center gap-1 text-xs text-soft"><UserPlusIcon aria-hidden="true" className="size-3.5" />{tx('Sin asignar', 'Unassigned')}</span>
 }
 
+/** What washes over a job in a list when it changes. */
+const settles = (job: CrewOrder) => `${phaseOf(job)} ${job.holdWhy} ${job.due} ${job.crew}`
+
 function JobCard({ job }: { job: CrewOrder }) {
   const { view } = useStore()
   const { waitsFor } = useLabels()
   const { tx } = useLang()
-  const tasks = tasksOf(view, job.id)
+  const tasks = tasksOf(view, job.id), busy = useGoing().has(job.id)
+  const at = useSettle<HTMLDivElement>(settles(job))
   return (
-    <div className="flex flex-col gap-2 p-3">
+    <div ref={at} aria-busy={busy || undefined} className="flex flex-col gap-2 rounded-[inherit] p-3 transition-opacity aria-busy:opacity-70">
       <div className="flex min-h-5 items-center justify-between gap-2 pr-6 text-xs text-soft"><span className="truncate">{view.places.find((p) => p.id === job.place)?.name}</span></div>
       <a href={`#job-${job.id}`} draggable={false} className="block text-sm/5 font-medium outline-none after:absolute after:inset-0">{job.title}</a>
       <Hold job={job} />
       {waiting(job) && <span className="text-xs text-ink">{waitsFor(job)}</span>}
       <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs"><Urgent job={job} /><Due job={job} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <span className="text-soft"><TaskRing done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}{job.stage === 'done' && <Billing id={job.id} />}<span className="ml-auto"><Crew job={job} /></span></div>
-      <MoveMenu job={job}><Base variant="ghost" size="icon-sm" aria-label={tx(`Mover ${job.title}`, `Move ${job.title}`)} className="absolute top-1 right-1 z-1 size-7 text-soft"><DotsThreeIcon weight="bold" /></Base></MoveMenu>
+      <MoveMenu job={job}><Base variant="ghost" size="icon-sm" aria-label={tx(`Mover ${job.title}`, `Move ${job.title}`)} className="absolute top-1 right-1 z-1 size-7 text-soft">{busy ? <CircleNotchIcon className="animate-spin" /> : <DotsThreeIcon weight="bold" />}</Base></MoveMenu>
     </div>
   )
 }
@@ -190,8 +212,9 @@ export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolea
   const { phase, waitsFor, words } = useLabels()
   const now = phaseOf(job), planned = runs(view.me) && words.planned(job)
   const tasks = tasksOf(view, job.id)
+  const at = useSettle<HTMLDivElement>(settles(job))
   return (
-    <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-brand hover:bg-muted/60">
+    <div ref={at} className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-brand hover:bg-muted/60">
       <span className="min-w-[min(9rem,100%)] flex-1">
         {/* The whole row opens the job, and the link says only the job and its customer. */}
         <a href={`#job-${job.id}`} className="block outline-none after:absolute after:inset-0">
@@ -229,7 +252,7 @@ function SomeJobs({ only }: { only: Only }) {
       <Bar title={<Base asChild variant="ghost" className="-ml-3 text-soft"><BackLink to="jobs"><ArrowLeftIcon aria-hidden="true" />{tx('Todos los trabajos', 'All jobs')}</BackLink></Base>} />
       <div className="max-w-3xl px-4 py-6 md:px-6">
         <h1 className="mb-4">{names[only]} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h1>
-        {jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <Quiet>{tx('Ya no queda ninguno.', 'None left.')}</Quiet>}
+        <Grow>{jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <Quiet>{tx('Ya no queda ninguno.', 'None left.')}</Quiet>}</Grow>
       </div>
     </>
   )
@@ -248,27 +271,34 @@ function AllJobs() {
   const { phase } = useLabels()
   const { move, ask } = useMove()
   const all = runs(view.me), mayAdd = may(view.me, 'addOrder')
-  const [words, setWords] = useState('')
-  const [who, setWho] = useState('')
+  const [words, setWords] = useKept('words', '')
+  const [who, setWho] = useKept('who', '')
   const [list, setList] = useState(remembered)
   const board = useWide() && !list
   const [adding, setAdding] = useState(false)
-  const [old, setOld] = useState(false)
+  const [old, setOld] = useKept('old', false)
   const older = useRef<HTMLHeadingElement>(null)
   const filtered = !!words.trim() || !!who
   const matches = view.orders.filter((o) => (!who || o.crew.includes(who)) && search([o.number, o.title, view.places.find((p) => p.id === o.place)?.name].join(' ')).includes(search(words.trim())))
-  const at = (p: Phase) => matches.filter((o) => phaseOf(o) === p).sort((a, b) => (p === 'done' || p === 'cancelled' ? (b.closed ?? '').localeCompare(a.closed ?? '') : byNeed(a, b)))
+  const on = useGoing(), phaseNow = (o: CrewOrder) => on.get(o.id) ?? phaseOf(o)
+  const at = (p: Phase) => matches.filter((o) => phaseNow(o) === p).sort((a, b) => (p === 'done' || p === 'cancelled' ? (b.closed ?? today).localeCompare(a.closed ?? today) : byNeed(a, b)))
   // A finished job stays on the board for 30 days, and until it is paid. The list has all of them.
   const recent = (o: CrewOrder) => !o.closed || Date.parse(today) - Date.parse(o.closed) < 30 * 86400_000 || (!!view.owner && !['paid', 'none'].includes(billingOf(view.owner, view.owner.orders.find((x) => x.id === o.id)!, today)))
   const empty: Record<Phase, string> = { quote: tx('Ningún estimado por hacer.', 'No estimates to make.'), todo: tx('Nada por empezar.', 'Nothing left to start.'), working: tx('Arrastra aquí un trabajo cuando empiece.', 'Drag a job here when work starts.'), review: tx('Nada por revisar.', 'Nothing to check.'), done: tx('Nada en los últimos 30 días.', 'Nothing in the last 30 days.'), cancelled: '' }
-  const choose = (v: 'board' | 'list') => { setList(v === 'list'); try { localStorage.setItem('jobs', v) } catch { /* private mode */ } }
-  const clear = () => { setWords(''); setWho('') }
+  /** Somebody turned from one to the other here. */
+  const [turned, setTurned] = useState(false)
+  const choose = (v: 'board' | 'list') => { setTurned(true); setList(v === 'list'); try { localStorage.setItem('jobs', v) } catch { /* private mode */ } }
+  const filter = useRef<HTMLInputElement>(null)
+  // The button goes away with the filter. On a phone the field would open its keyboard.
+  const clear = () => { setWords(''); setWho(''); if (matchMedia('(pointer: fine)').matches) filter.current?.focus({ preventScroll: true }) }
   const nothing = !view.orders.length
   // The crew cannot do anything yet with a job that waits for its approval, so it comes last for them, as on Today.
   const groups = (all ? PHASES : [...PHASES].sort((a, b) => Number(a === 'quote') - Number(b === 'quote'))).map((p) => ({ p, jobs: at(p) })).filter((g) => g.jobs.length)
   const closed = (p: Phase) => p === 'done' || p === 'cancelled'
-  const seeOld = () => { setList(true); setOld(true) }
-  useEffect(() => { if (old) { older.current?.scrollIntoView({ block: 'center' }); older.current?.focus({ preventScroll: true }) } }, [old])
+  const seeOld = () => { setTurned(true); setList(true); setOld(true) }
+  // Only when somebody asks for them, and not when the page opens with them.
+  const showed = useRef(old)
+  useEffect(() => { if (old && !showed.current) { older.current?.focus({ preventScroll: true }); settled(() => older.current && bring(older.current.parentElement!)) } showed.current = old }, [old])
   const workers = all ? view.people.filter((p) => view.orders.some((o) => o.crew.includes(p.id))) : []
   return (
     <div data-page className="flex min-h-full flex-col">
@@ -276,20 +306,22 @@ function AllJobs() {
         <div className="hidden lg:block"><Tabs label={tx('Vista', 'View')} value={list ? 'list' : 'board'} onChange={choose} items={[{ value: 'board', label: tx('Tablero', 'Board') }, { value: 'list', label: tx('Lista', 'List') }]} /></div>
         {mayAdd && <NewButton onJob={() => setAdding(true)} />}
       </Bar>
-      {!nothing && <div className="flex flex-wrap items-center gap-2 px-4 pt-4 md:px-6">
-        <label className="relative w-full sm:w-72"><span className="sr-only">{tx('Filtrar trabajos', 'Filter jobs')}</span><FunnelSimpleIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-soft" /><Input type="search" className="pl-9" placeholder={tx('Filtrar por trabajo o cliente', 'Filter by job or customer')} value={words} onChange={(e) => setWords(e.target.value)} /></label>
-        {workers.length > 1 && <fieldset className="max-sm:-ml-2"><legend className="sr-only">{tx('Persona', 'Person')}</legend><div className="flex flex-wrap items-center gap-1">{workers.map((p) => <button key={p.id} type="button" aria-pressed={who === p.id} aria-label={p.name} onClick={() => setWho(who === p.id ? '' : p.id)} className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm aria-pressed:bg-brand-wash aria-pressed:outline-2 aria-pressed:-outline-offset-2 aria-pressed:outline-brand hover:bg-muted focus-visible:outline-offset-2 pointer-coarse:h-11"><Face id={p.id} />{p.name.split(' ')[0]}</button>)}</div></fieldset>}
-        <p role="status" className="text-sm text-soft empty:hidden">{filtered && (matches.length ? `${matches.length} ${matches.length === 1 ? tx('trabajo', 'job') : tx('trabajos', 'jobs')}` : tx('Ningún trabajo coincide.', 'No job matches.'))}</p>
-        {filtered && <Button look="quiet" size="sm" onClick={clear}>{tx('Quitar filtro', 'Clear filter')}</Button>}
+      {!nothing && <div className="flex flex-wrap items-center gap-x-2 px-4 pt-4 md:px-6">
+        <label className="relative w-full sm:w-72"><span className="sr-only">{tx('Filtrar trabajos', 'Filter jobs')}</span><FunnelSimpleIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-soft" /><Input ref={filter} type="search" className="pl-9" placeholder={tx('Filtrar por trabajo o cliente', 'Filter by job or customer')} value={words} onChange={(e) => setWords(e.target.value)} /></label>
+        {workers.length > 1 && <fieldset className="max-sm:-ml-2 max-lg:mt-2"><legend className="sr-only">{tx('Persona', 'Person')}</legend><div className="flex flex-wrap items-center gap-1">{workers.map((p) => <button key={p.id} type="button" aria-pressed={who === p.id} aria-label={p.name} onClick={() => setWho(who === p.id ? '' : p.id)} className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm aria-pressed:bg-brand-wash aria-pressed:outline-2 aria-pressed:-outline-offset-2 aria-pressed:outline-brand hover:bg-muted focus-visible:outline-offset-2 pointer-coarse:h-11"><Face id={p.id} />{p.name.split(' ')[0]}</button>)}</div></fieldset>}
+        {/* On a wide screen it goes beside the filter. On a narrow one it opens its own line. */}
+        <div className="max-lg:w-full"><Grow className="max-lg:pt-2">{filtered && <div className="flex flex-wrap items-center gap-x-2"><p role="status" className="text-sm text-soft">{(matches.length ? `${matches.length} ${matches.length === 1 ? tx('trabajo', 'job') : tx('trabajos', 'jobs')}` : tx('Ningún trabajo coincide.', 'No job matches.'))}</p><Button look="quiet" size="sm" onClick={clear}>{tx('Quitar filtro', 'Clear filter')}</Button></div>}</Grow></div>
       </div>}
       {nothing ? (
         <div className="grid grow place-content-center justify-items-center gap-4 px-6 py-20 text-center"><PhaseMark phase="working" className="size-12 text-brand" /><div><h2 className="text-base">{mayAdd ? tx('Crea tu primer trabajo', 'Create your first job') : tx('Todavía no tienes trabajos', 'You have no jobs yet')}</h2><p className="mt-1 max-w-sm text-soft">{mayAdd ? tx('Escribe qué hay que hacer y dónde. Lo demás puede esperar.', 'Write what needs doing and where. The rest can wait.') : tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</p></div>{mayAdd && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</div>
       ) : (
         <>
-          {board ? <div className="flex min-h-0 grow flex-col"><Late wait={WaitBoard}><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
-          : <div className="space-y-6 px-4 pt-5 pb-8 md:px-6">
-            {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === 'done' ? older : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
-            {!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{all ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}
+          {board ? <div key="board" className={cn('flex min-h-0 grow flex-col', turned && 'arrive')}><Late wait={WaitBoard}><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
+          : <div key="list" className={cn('px-4 pt-5 pb-8 md:px-6', turned && 'arrive')}>
+            <Flow className="space-y-6">
+            {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === groups.find((g) => closed(g.p))?.p ? older : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
+            </Flow>
+            <Grow className="pt-6">{!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{all ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}</Grow>
           </div>}
         </>
       )}

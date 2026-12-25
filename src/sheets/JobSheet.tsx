@@ -8,7 +8,9 @@ import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { PlaceSheet } from '../screens/Customers'
 import { newId, useStore } from '../store'
+import { useSay } from '../ui/bits'
 import { goTo } from '../ui/back'
+import { Grow } from '../ui/flow'
 import { Amount, Button, Choices, Field, People, Select, Sheet, Tick, useSave } from '../ui/kit'
 import { Clash, When } from './VisitSheets'
 
@@ -25,7 +27,7 @@ function WhoGoes({ job, was, crew }: { job: string; was: string[]; crew: string[
   const { names, short } = useLabels()
   const now = view.orders.find((o) => o.id === job)
   const coming = now && crew.join() !== was.join() ? visitsAfter(view.visits, now, crew, today).filter((v) => v.job === job && v.report === null && v.day >= today) : []
-  return coming.length ? <div className="text-sm"><p className="font-medium">{tx('Quién irá a las visitas', 'Who will go to the visits')}</p><ul>{coming.map((v) => <li key={v.id}>{short(v.day)}: {v.people.length ? names(v.people) : tx('nadie', 'no one')}</li>)}</ul></div> : null
+  return <Grow className="text-sm">{coming.length > 0 && <><p className="font-medium">{tx('Quién irá a las visitas', 'Who will go to the visits')}</p><ul>{coming.map((v) => <li key={v.id}>{short(v.day)}: {v.people.length ? names(v.people) : tx('nadie', 'no one')}</li>)}</ul></>}</Grow>
 }
 
 /** Only who works on it: what "Assign someone" opens. */
@@ -50,6 +52,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
   const { tx } = useLang()
   const { problem } = useLabels()
   const { save, busy, trouble } = useSave()
+  const say = useSay()
   const { owner } = view, one = alone(view)
   const [id] = useState(() => order?.id ?? newId())
   const [was] = useState<OrderFields>(() => ({ limit: null, note: '', ...(order ?? { number: nextJob(view.orders), place, title: '', about: '', issued: today, crew: [], urgent: false }) }))
@@ -78,6 +81,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
     if (!await save(...actions)) return
     onClose()
     if (!order) goTo(`job-${id}`)
+    else if (Object.keys(changed).length) say(tx('Trabajo guardado', 'Job saved'))
   }
   return (
     <>

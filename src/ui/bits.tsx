@@ -1,5 +1,5 @@
-import { NavigationArrowIcon, PhoneIcon } from '@phosphor-icons/react'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { CircleNotchIcon, NavigationArrowIcon, PhoneIcon } from '@phosphor-icons/react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -76,8 +76,13 @@ export function useSay() {
   const { problem } = useLabels()
   const fail = (failure: keyof typeof problem) => void toast.error(problem[failure], { duration: 8000 })
   const back = async (undo: Undo) => {
-    if (typeof undo === 'function') return void undo()
-    for (const action of [undo].flat()) { const failure = await send(action); if (failure) return fail(failure) }
+    // The message with the button is gone, so another one says that it is on its way, unless it is quick.
+    let said: string | number | undefined
+    const slow = setTimeout(() => { said = toast.loading(tx('Deshaciendo', 'Undoing'), { icon: <CircleNotchIcon aria-hidden="true" className="size-5 animate-spin text-soft" /> }) }, 250)
+    try {
+      if (typeof undo === 'function') return void await undo()
+      for (const action of [undo].flat()) { const failure = await send(action); if (failure) return fail(failure) }
+    } finally { clearTimeout(slow); if (said !== undefined) toast.dismiss(said) }
   }
   return Object.assign((said: string, undo?: Undo | Go) => void toast.success(said, undo && { duration: 10_000, action: 'go' in undo ? { label: undo.label, onClick: () => void undo.go() } : { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }), { fail })
 }
@@ -92,6 +97,17 @@ export function useAct() {
     else if (said) say(said, undo)
     return !failure
   }
+}
+
+/** What somebody chose shows at once, while it is being saved. When it could not be saved, it goes back. The answer has what to show, if it is on its way, and what a tap calls. */
+export function useSoon<T>(saved: T) {
+  const [soon, setSoon] = useState<{ to: T } | null>(null)
+  const choose = async (to: T, save: () => Promise<unknown>) => {
+    if (soon) return
+    setSoon({ to })
+    try { await save() } finally { setSoon(null) }
+  }
+  return [soon ? soon.to : saved, soon !== null, choose] as const
 }
 
 /** The top of a screen. It stays in view, so the main button does too. With large text the buttons go to their own line. */

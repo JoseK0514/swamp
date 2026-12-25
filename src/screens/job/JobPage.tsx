@@ -1,5 +1,5 @@
-import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CaretRightIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, type Icon } from '@phosphor-icons/react'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CaretRightIcon, CircleNotchIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, type Icon } from '@phosphor-icons/react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -18,13 +18,14 @@ import { InvoiceSheet } from '../../sheets/InvoiceSheet'
 import { CrewSheet, JobSheet } from '../../sheets/JobSheet'
 import { PlanSheet, ReportSheet } from '../../sheets/VisitSheets'
 import { newId, useStore } from '../../store'
-import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct, useSay } from '../../ui/bits'
+import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct, useSay, useSoon } from '../../ui/bits'
+import { Grow, useSettle } from '../../ui/flow'
 import { Icon as Named } from '../../ui/Icon'
 import { Ask, Button, Field, Sheet, useSave } from '../../ui/kit'
 import { PhaseMark, TaskCount } from '../../ui/Mark'
 import { BackLink } from '../../ui/place'
 import { ShareButton } from '../../ui/Share'
-import { cameFrom, HoldSheet, MoveMenu, Urgent, useMove, useResume } from '../Jobs'
+import { along, cameFrom, HoldSheet, MoveMenu, Urgent, useGoing, useMove, useResume } from '../Jobs'
 import { CustomerSheet } from '../Customers'
 import { Activity } from './Activity'
 import { DateSheet } from './DateSheet'
@@ -53,20 +54,21 @@ function TaskRow({ task, fixed, lookOnly }: { task: Task; fixed: boolean; lookOn
   const words = useId()
   const [open, setOpen] = useState<'due' | 'remove' | null>(null)
   const people = alone(view) ? [] : view.people.filter((p) => view.orders.find((o) => o.id === task.job)?.crew.includes(p.id) || p.id === task.who)
-  const who = task.done ? task.doneBy : task.who, day = taskDay(task)
+  const [checked, saving, check] = useSoon(!!task.done), [whose, giving, give] = useSoon(task.who)
+  const who = task.done ? task.doneBy : whose, day = taskDay(task), at = useSettle<HTMLDivElement>(`${task.done} ${task.who} ${task.due}`)
   return (
-    <div className="flex items-start pr-2 pl-1.5">
-      <label className="grid size-10 shrink-0 place-items-center pointer-coarse:size-12"><Checkbox aria-labelledby={words} checked={!!task.done} disabled={fixed || lookOnly} onCheckedChange={(on) => void act({ do: 'setTask', id: task.id, done: on === true })} /></label>
+    <div ref={at} className="flex items-start pr-2 pl-1.5">
+      <label className="grid size-10 shrink-0 place-items-center pointer-coarse:size-12"><Checkbox aria-labelledby={words} checked={checked} aria-busy={saving || undefined} disabled={fixed || lookOnly} onCheckedChange={(on) => void check(on === true, () => act({ do: 'setTask', id: task.id, done: on === true }))} /></label>
       <div className="min-w-0 grow py-2.5 pointer-coarse:py-3.5">
         <p id={words} className={cn('text-sm/5', task.done && 'text-soft line-through')}>{task.what}</p>
-        {(who || day) && <p className="text-xs text-soft first-letter:uppercase">{who && <Names ids={[who]} />}{who && day && ', '}{day && <span className={cn(day.bad && 'font-medium text-bad')}>{day.text}</span>}</p>}
+        {(who || day) && <p aria-busy={giving || undefined} className="aria-busy:opacity-70 text-xs text-soft first-letter:uppercase">{who && <Names ids={[who]} />}{who && day && ', '}{day && <span className={cn(day.bad && 'font-medium text-bad')}>{day.text}</span>}</p>}
       </div>
       {may(view.me, 'editTask') && !fixed && <DropdownMenu>
         <DropdownMenuTrigger asChild><Base variant="ghost" size="icon-sm" className="mt-1 text-soft" aria-label={tx(`Opciones de ${task.what}`, `Options for ${task.what}`)}><DotsThreeIcon weight="bold" /></Base></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-52">
           {!task.done && <>
             {people.length > 0 && <><DropdownMenuLabel className="text-xs font-normal text-soft">{tx('Quién la hace', 'Who does it')}</DropdownMenuLabel>
-              {people.map((p) => <DropdownMenuCheckboxItem key={p.id} checked={task.who === p.id} onCheckedChange={(on) => void act({ do: 'editTask', id: task.id, set: { who: on ? p.id : null } })}>{p.name}</DropdownMenuCheckboxItem>)}
+              {people.map((p) => <DropdownMenuCheckboxItem key={p.id} checked={task.who === p.id} onCheckedChange={(on) => void give(on ? p.id : null, () => act({ do: 'editTask', id: task.id, set: { who: on ? p.id : null } }))}>{p.name}</DropdownMenuCheckboxItem>)}
               <DropdownMenuSeparator /></>}
             <DropdownMenuItem onSelect={() => setOpen('due')}><CalendarBlankIcon />{task.due ? tx('Cambiar fecha límite', 'Change due date') : tx('Poner fecha límite', 'Set due date')}</DropdownMenuItem>
           </>}
@@ -86,13 +88,19 @@ function Tasks({ job, fixed }: { job: CrewOrder; fixed: boolean }) {
   const [what, setWhat] = useState('')
   const [id, setId] = useState(newId)
   const tasks = tasksOf(view, job.id), mayAdd = may(view.me, 'addTask')
-  const add = async () => { if (what.trim() && await act({ do: 'addTask', id, job: job.id, what: what.trim() })) { setWhat(''); setId(newId()) } }
-  if (!tasks.length && !mayAdd) return null
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    if (!what.trim() || busy) return
+    setBusy(true)
+    if (await act({ do: 'addTask', id, job: job.id, what: what.trim() })) { setWhat(''); setId(newId()) }
+    setBusy(false)
+  }
+  if (!tasks.length && (!mayAdd || fixed)) return null
   return (
     <Part title={tx('Tareas', 'Tasks')} action={tasks.length > 0 && <span className="text-xs text-soft"><TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}>
       <Rows>
         {tasks.map((t) => <TaskRow key={t.id} task={t} fixed={fixed} lookOnly={waiting(job)} />)}
-        {mayAdd && !fixed && <form className="flex items-center gap-3 pr-2 pl-4 -outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void add() }}><PlusIcon aria-hidden="true" className="size-[1.125rem] shrink-0 text-soft" /><input aria-label={tx('Tarea nueva', 'New task')} placeholder={tx('Añadir una tarea', 'Add a task')} maxLength={MAX.task} value={what} onChange={(e) => setWhat(e.target.value)} className="h-11 min-w-0 grow bg-transparent text-base outline-none placeholder:text-soft md:text-sm" />{what.trim() && <Button size="sm" type="submit">{tx('Añadir', 'Add')}</Button>}</form>}
+        {mayAdd && !fixed && <form className="flex items-center gap-3 pr-2 pl-4 -outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void add() }}><PlusIcon aria-hidden="true" className="size-[1.125rem] shrink-0 text-soft" /><input aria-label={tx('Tarea nueva', 'New task')} placeholder={tx('Añadir una tarea', 'Add a task')} maxLength={MAX.task} value={what} readOnly={busy} onChange={(e) => setWhat(e.target.value)} className="h-11 min-w-0 grow bg-transparent text-base outline-none placeholder:text-soft md:text-sm" />{what.trim() && <Button size="sm" type="submit" className="arrive" busy={busy}>{tx('Añadir', 'Add')}</Button>}</form>}
       </Rows>
     </Part>
   )
@@ -120,10 +128,13 @@ function BackSheet({ job, onClose }: { job: CrewOrder; onClose: () => void }) {
   )
 }
 
-/** A fact of the job. With `end`, the button inside covers the whole row and `end` is its picture. */
-const Row = ({ name, end: End, children }: { name: ReactNode; end?: Icon | false; children: ReactNode }) => (
-  <div className={cn('relative flex items-start gap-3 px-4 py-2.5 text-sm max-[19rem]:flex-wrap max-[19rem]:gap-y-1 pointer-coarse:py-3', End && 'hover:bg-muted/60')}><dt className="w-20 shrink-0 text-soft max-[19rem]:w-full">{name}</dt><dd className="min-w-0 flex-1">{children}</dd>{End && <End aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" />}</div>
-)
+/** A fact of the job. With `end`, the button inside covers the whole row and `end` is its picture. When `of` changes, the row says so. Without room for its words beside the name, they go under it. */
+function Row({ name, end: End, of, busy, children }: { name: ReactNode; end?: Icon | false; of?: unknown; /** Its change is being saved. */ busy?: boolean; children: ReactNode }) {
+  const at = useSettle<HTMLDivElement>(of)
+  return (
+    <div ref={at} aria-busy={busy || undefined} className={cn('relative flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-2.5 text-sm pointer-coarse:py-3', End && 'hover:bg-muted/60')}><dt className="w-20 shrink-0 text-soft">{name}</dt><dd className="min-w-0 flex-[1_1_min(8rem,calc(100%-1.75rem))]"><Grow>{children}</Grow></dd>{busy ? <CircleNotchIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin text-soft" /> : End && <End aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" />}</div>
+  )
+}
 /** On a button inside a row: the row is what a finger presses. */
 const WHOLE = 'text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand'
 
@@ -140,7 +151,7 @@ function DateOf({ job, onChange }: { job: CrewOrder; onChange: (() => void) | fa
   const text = date?.day ?? tx('Sin fecha', 'No date')
   const pause = runs(view.me) ? words.wasHeld(job) : null
   return (
-    <Row name={waiting(job) ? tx('Fecha', 'Date') : tx('Fecha límite', 'Due date')} end={onChange && PencilSimpleIcon}>
+    <Row name={waiting(job) ? tx('Fecha', 'Date') : tx('Fecha límite', 'Due date')} end={onChange && PencilSimpleIcon} of={job.due}>
       {onChange ? <button type="button" className={cn(WHOLE, 'font-medium')} aria-label={`${date?.text ?? text}. ${date ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')}`} onClick={onChange}>{text}</button> : <span className={date ? 'font-medium' : 'text-soft'}>{text}</span>}
       {said && <p className="mt-0.5">{red && <span className="font-medium text-bad">{red}</span>}{said.text.slice(red.length)}</p>}
       {why && <p className="mt-0.5 text-soft">{why}</p>}
@@ -157,7 +168,7 @@ function PriceOf({ id, onOpen }: { id: string; onOpen: (paper: { estimate: strin
   const price = useStanding().price(view.owner!.orders.find((o) => o.id === id)!)
   if (!price) return null
   return (
-    <Row end={CaretRightIcon} name={<span className="flex items-center gap-1.5">{tx('Precio', 'Price')}<LockSimpleIcon aria-label={tx('Solo los dueños lo ven', 'Only owners see this')} className="size-3.5" /></span>}>
+    <Row end={CaretRightIcon} of={`${price.amount} ${price.waits} ${price.under}`} name={<span className="flex items-center gap-1.5">{tx('Precio', 'Price')}<LockSimpleIcon aria-label={tx('Solo los dueños lo ven', 'Only owners see this')} className="size-3.5" /></span>}>
       <button type="button" className={cn(WHOLE, 'tabular-nums')} onClick={() => onOpen(price.opens)}><span className="font-medium">{price.amount}</span>{price.waits && tx(', sin respuesta', ', no answer yet')}</button>
       {price.under && <p className="mt-0.5 tabular-nums">{price.under}</p>}
       {price.late && <p className="mt-0.5 font-medium text-bad">{tx(`Venció el ${short(price.late)}`, `Was due ${short(price.late)}`)}</p>}
@@ -182,6 +193,20 @@ function Customer({ place }: { place: SeenPlace }) {
   )
 }
 
+/** The main button can turn into another one, or go away with its last step. The keyboard stays on it, or goes to the title. */
+function useStays() {
+  const at = useRef<HTMLSpanElement>(null), last = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!last.current || last.current.isConnected) return
+    last.current = null
+    if (document.activeElement !== document.body) return
+    const next = at.current?.querySelector<HTMLElement>('button:last-of-type') ?? document.querySelector<HTMLElement>('#main h1')
+    if (next?.matches('h1')) next.tabIndex = -1
+    next?.focus({ preventScroll: true })
+  })
+  return { ref: at, onFocus: (e: FocusEvent<HTMLElement>) => { last.current = e.target } }
+}
+
 /** The report stays open with its words when the job goes away or its visit is deleted meanwhile. */
 export function JobPage({ id, paper }: { id: string; /** An estimate or an invoice to open at once. */ paper?: string }) {
   const [report, setReport] = useState<{ visit?: Visit } | null>(null)
@@ -194,7 +219,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
   const { phase, short, waitsFor, words, only, checkOn } = useLabels()
   const act = useAct()
   const { move, ask } = useMove()
-  const resume = useResume()
+  const resume = useResume(), going = useGoing().get(id), stays = useStays()
   const [open, setOpen] = useState<'edit' | 'crew' | 'date' | 'plan' | 'cancel' | 'hold' | 'back' | null>(null)
   /** The visit that the main button is about. Without one, `open` starts a new one. */
   const [chosen, setChosen] = useState<Visit | undefined>()
@@ -244,10 +269,12 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
     }
   }
   const sharing = owner && step?.do === 'share' ? { link: linkOf(owner, step.paper), paper: paperOf(owner, { [step.kind]: step.paper }, today) } : null
-  const twice = fixed ? undefined : clashesOf(view, id, today)[0]
+  // It goes where its button is: up here when the main one fixes it, and otherwise with its visit.
+  const clash = fixed ? undefined : clashesOf(view, id, today)[0], twice = clash && step?.do === 'plan' && step.visit && clash.visits.includes(step.visit) ? { ...clash, visit: step.visit } : undefined
   const also = () => (next?.also === 'back' ? setOpen('back') : start())
   const reporting = step?.do === 'report', planning = step?.do === 'plan'
-  const state = held ? <><PauseIcon aria-hidden="true" weight="fill" className="text-working" />{tx('En pausa', 'On hold')}</> : <><PhaseMark phase={now} />{phase[now]}</>
+  // On hold it can move and still wait.
+  const state = held && going !== now ? <><PauseIcon aria-hidden="true" weight="fill" className="text-working" />{tx('En pausa', 'On hold')}</> : <><PhaseMark phase={going ?? now} />{phase[going ?? now]}</>
   const moves = !waits && now !== 'cancelled' && !(now === 'done' && !all)
   const status = moves ? <MoveMenu job={job} align="start"><button type="button" className={cn(WHOLE, 'inline-flex items-center gap-1.5 font-medium')}>{state}</button></MoveMenu> : <span className="flex items-center gap-1.5 font-medium">{state}</span>
   const note = words.notesOf(job).status
@@ -256,17 +283,17 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
     <>
       <Bar title={back}>
         {!fixed && !planning && !reporting && <Button icon="camera" onClick={() => onReport(here)} className="max-sm:hidden">{tx('Informe', 'Report')}</Button>}
-        {next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
-        {sharing?.link && sharing.paper ? <ShareButton full look="main" link={sharing.link} paper={sharing.paper} /> : step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}
+        <span {...stays} className="contents">{next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
+        {sharing?.link && sharing.paper ? <ShareButton full look="main" link={sharing.link} paper={sharing.paper} /> : step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}</span>
         {(owner || reopens || (!fixed && (all || !waits))) && <DropdownMenu>
-          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" className="max-[19rem]:-ml-2" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
             {next?.also && <DropdownMenuItem className="sm:hidden" onSelect={() => void also()}>{next.also === 'back' ? <PlusIcon /> : <PlayIcon />}{words.step({ do: next.also })}</DropdownMenuItem>}
             {all && !fixed && <DropdownMenuItem onSelect={() => setOpen('edit')}><PencilSimpleIcon />{tx('Editar', 'Edit')}</DropdownMenuItem>}
             {all && !fixed && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Planear visita', 'Plan a visit')}</DropdownMenuItem>}
             {!fixed && !waits && <DropdownMenuItem onSelect={() => setOpen('hold')}><PauseIcon />{held ? tx('Cambiar la pausa', 'Change the hold') : tx('Poner en pausa', 'Put on hold')}</DropdownMenuItem>}
-            {owner && waits && <DropdownMenuItem onSelect={() => void act({ do: 'startOrder', id, day: today }, { said: tx(`Estado: ${phase.todo}`, `Status: ${phase.todo}`), undo: { do: 'holdOrder', id } })}><PlayIcon />{tx('Empezar sin aprobación', 'Start without approval')}</DropdownMenuItem>}
-            {owner && now === 'todo' && approvedOf(owner, id) === null && <DropdownMenuItem onSelect={() => void act({ do: 'holdOrder', id }, tx(`Estado: ${phase.quote}`, `Status: ${phase.quote}`))}><FileTextIcon />{tx('Hacer un estimado primero', 'Make an estimate first')}</DropdownMenuItem>}
+            {owner && waits && <DropdownMenuItem onSelect={() => void along(id, 'todo', () => act({ do: 'startOrder', id, day: today }, { said: tx(`Estado: ${phase.todo}`, `Status: ${phase.todo}`), undo: { do: 'holdOrder', id } }))}><PlayIcon />{tx('Empezar sin aprobación', 'Start without approval')}</DropdownMenuItem>}
+            {owner && now === 'todo' && approvedOf(owner, id) === null && <DropdownMenuItem onSelect={() => void along(id, 'quote', () => act({ do: 'holdOrder', id }, tx(`Estado: ${phase.quote}`, `Status: ${phase.quote}`)))}><FileTextIcon />{tx('Hacer un estimado primero', 'Make an estimate first')}</DropdownMenuItem>}
             {reopens && <DropdownMenuItem onSelect={() => void move(id, now === 'cancelled' ? 'todo' : 'working')}><PlayIcon />{tx('Abrir otra vez', 'Reopen')}</DropdownMenuItem>}
             {owner && !fixed && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onSelect={() => setOpen('cancel')}><ProhibitIcon />{tx('Cancelar trabajo', 'Cancel job')}</DropdownMenuItem></>}
           </DropdownMenuContent>
@@ -277,20 +304,20 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
           {job.number && <p className="mb-1 text-sm text-soft tabular-nums">{tx('Trabajo', 'Job')} {job.number}</p>}
           <h1>{job.title}</h1>
           {waits && !all && <p className="mt-2 text-sm">{tx('Por ahora, solo para ver y medir.', 'For now, only look and measure.')}</p>}
-          {twice && <p className="mt-2 text-sm">{words.needLine(twice).fact}. {words.needLine(twice).about}</p>}
+          <Grow className="pt-2 text-sm">{twice && <p>{words.needLine(twice).fact}. {words.needLine(twice).about}</p>}</Grow>
         </header>
         <aside className="space-y-6 lg:order-last lg:space-y-8">
           <section>
             <h2 className="mb-2 flex min-h-9 items-center max-lg:sr-only">{tx('Detalles', 'Details')}</h2>
-            <dl className="divide-y divide-line overflow-clip rounded-lg border border-transparent bg-white shadow-card">
-              <Row name={tx('Estado', 'Status')} end={moves && CaretDownIcon}><span className="flex flex-wrap items-center gap-x-3 gap-y-1">{status}<Urgent job={job} /></span>{held && words.holdOf(job) && <p className="mt-0.5 first-letter:uppercase">{words.holdOf(job)}</p>}{held && job.holdCheck && (job.holdCheck > today || !all) && <p className="mt-0.5 text-soft">{checkOn(job.holdCheck)}</p>}{(note ?? (waits && waitsFor(job))) && <p className="mt-0.5">{note ?? waitsFor(job)}</p>}</Row>
+            <Grow><dl className="divide-y divide-line overflow-clip rounded-lg border border-transparent bg-white shadow-card">
+              <Row name={tx('Estado', 'Status')} end={moves && CaretDownIcon} of={`${now} ${held}`} busy={!!going}><span className="flex flex-wrap items-center gap-x-3 gap-y-1">{status}<Urgent job={job} /></span>{held && words.holdOf(job) && <p className="mt-0.5 first-letter:uppercase">{words.holdOf(job)}</p>}{held && job.holdCheck && (job.holdCheck > today || !all) && <p className="mt-0.5 text-soft">{checkOn(job.holdCheck)}</p>}{(note ?? (waits && waitsFor(job))) && <p className="mt-0.5">{note ?? waitsFor(job)}</p>}</Row>
               {job.closed ? <Row name={tx('Cierre', 'Closed')}>{short(job.closed)}</Row> : <DateOf job={job} onChange={may(view.me, 'setDue') && !fixed && (() => setOpen('date'))} />}
               {owner && <PriceOf id={id} onOpen={(p) => ('estimate' in p ? setEstimate({ id: p.estimate }) : setInvoice({ id: p.invoice }))} />}
-              {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')} end={all && !fixed && PencilSimpleIcon}>
+              {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')} end={all && !fixed && PencilSimpleIcon} of={job.crew.join()}>
                 {job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" /><span className="min-w-0">{view.people.find((p) => p.id === c)?.name}</span></li>)}</ul> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}
                 {all && !fixed && <button type="button" className="absolute inset-0 -outline-offset-2" aria-label={job.crew.length ? tx('Cambiar el equipo', 'Change the crew') : tx('Asignar a alguien', 'Assign someone')} onClick={() => setOpen('crew')} />}
               </Row>}
-            </dl>
+            </dl></Grow>
           </section>
           <Customer place={place} />
           {owner && <div className="max-lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i, deposit) => setInvoice({ id: i, deposit })} /></div>}
@@ -300,7 +327,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
           {job.about && <p className="max-w-prose whitespace-pre-line">{job.about}</p>}
           {full?.note && <div className="rounded-lg bg-muted px-4 py-3 text-sm"><p className="flex items-center gap-1.5 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{tx('Solo los dueños lo ven', 'Only owners see this')}</p><p className="mt-1 whitespace-pre-line">{full.note}</p></div>}
           <Tasks job={job} fixed={fixed} />
-          <Visits job={job} here={here} reporting={reporting} onReport={onReport} onPlan={() => setOpen('plan')} />
+          <Visits job={job} here={here} reporting={reporting} said={twice} onReport={onReport} onPlan={() => setOpen('plan')} />
           {owner && <div className="lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i, deposit) => setInvoice({ id: i, deposit })} /></div>}
           <div className="lg:hidden"><Files job={id} fixed={fixed} /></div>
           <Activity key={view.me.id} job={id} />
