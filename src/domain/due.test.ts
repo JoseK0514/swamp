@@ -836,6 +836,23 @@ describe('the lines about prices, by link and by hand', () => {
     expect(needs(run(start, max, FRI, { do: 'comment', id: 'c', job: 'a', text: 'Go at 9', private: false }), FRI)).toEqual(needs(start, FRI))
     expect(needs(run(asked, ben, FRI, { do: 'removeComment', id: 'c2' }), FRI)[0]).toBe('Ben wrote: “I am here”')
   })
+  it('counts as read only the comments that were on the screen, and only of that job', () => {
+    const say = (id: string, of = 'a'): Action => ({ do: 'comment', id, job: of, text: `Words ${id}`, private: false })
+    const s = run(run(world({ orders: [job('a', { crew: ['ben'] }), job('b', { crew: ['ben'] })] }), ben, FRI, say('c1'), say('c2'), say('c3'), say('d1', 'b')), ana, FRI, { do: 'comment', id: 'own', job: 'a', text: 'Only owners', private: true })
+    const unread = (state: State) => state.notes.filter((n) => n.unseen).map((n) => n.id), read = (...notes: string[]): Action => ({ do: 'seeComments', id: 'a', notes })
+    for (const me of [ana, max]) {
+      expect(unread(run(s, me, FRI, read('c3')))).toEqual(['c1', 'c2', 'd1'])
+      // Today goes on with the last one that nobody read.
+      expect(needsOf(viewFor(run(s, me, FRI, read('c3')), me), FRI).flatMap((n) => (n.why === 'comment' ? [n.note] : []))).toEqual(expect.arrayContaining(['c2', 'd1']))
+      expect(unread(run(s, me, FRI, read('c1', 'c3'), read('c1')))).toEqual(['c2', 'd1'])
+      // One of another job, one that is gone, and none.
+      for (const a of [read('d1'), read('gone'), read('own'), read()]) expect(run(s, me, FRI, a).notes).toEqual(s.notes)
+      // A page from before this does not say which ones.
+      expect(unread(run(s, me, FRI, { do: 'seeComments', id: 'a' }))).toEqual(['d1'])
+    }
+    expect(problem(s, ben, FRI, read('c1'))).toBe('notAllowed')
+    expect(viewFor(run(s, max, FRI, read('c3')), ben).notes.some((n) => n.unseen)).toBe(false)
+  })
   it('says when the customer got a reminder of a late invoice', () => {
     const says = (shared: string | null) => needs(world({ orders: [job('a', { stage: 'done', closed: '2026-12-01' })], invoices: [{ id: 'i', job: 'a', number: '2027-001', what: '', amount: 50, taxRate: null, sent: '2026-12-01', due: '2027-01-04', void: false, ...BILL }], links: [{ id: 'l', key: 'k', estimate: null, invoice: 'i', shared, opened: null, off: false }] }), FRI)
     expect(says(null)).toEqual(['*Collect $50.00. It was due Jan 4'])

@@ -290,6 +290,14 @@ describe('the board and the conversation', () => {
     ])
     await send(elena, { do: 'seeComments', id: 'o4' })
     expect((await load(pool)).notes.at(-1)).toMatchObject({ id: 'c1', text: 'Voy de camino', unseen: false })
+    // A page says which ones were on its screen. The one that arrived meanwhile waits.
+    for (const id of ['c2', 'c3']) await send(ivan, { do: 'comment', id, job: 'o4', text: id, private: false })
+    const unread = async () => (await load(pool)).notes.filter((n) => n.unseen).map((n) => n.id)
+    expect((await send(ivan, { do: 'seeComments', id: 'o4', notes: ['c2'] })).problem).toBe('notAllowed')
+    await send(elena, { do: 'seeComments', id: 'o1', notes: ['c2'] })
+    expect(await unread()).toEqual(['c2', 'c3'])
+    await Promise.all([send(elena, { do: 'seeComments', id: 'o4', notes: ['c2'] }), send(elena, { do: 'seeComments', id: 'o4', notes: ['c2'] })])
+    expect(await unread()).toEqual(['c3'])
     expect(await card('o4')).toMatchObject({ begun: today, hold: '', urgent: false })
   })
   it('saves why it stopped, and who does a task until when', async () => {
@@ -509,6 +517,9 @@ describe('what a phone sends', () => {
     ['empty comment', { do: 'comment', id: 'x', job: 'o1', text: ' ', private: false }],
     ['comment that is too long', { do: 'comment', id: 'x', job: 'o1', text: 'x'.repeat(2001), private: false }],
     ['comment signed as somebody else', { do: 'comment', id: 'x', job: 'o1', text: 'x', private: false, by: 'marta' }],
+    ['comments that were read, outside a list', { do: 'seeComments', id: 'o1', notes: 'n1' }],
+    ['more comments than a screen has', { do: 'seeComments', id: 'o1', notes: Array.from({ length: 51 }, (_, i) => `n${i}`) }],
+    ['comments that were read by somebody else', { do: 'seeComments', id: 'o1', notes: [], by: 'dana' }],
     ['task finished in an edit', { do: 'editTask', id: 'o1-t3', set: { done: today } }],
     ['file that says it is ready', { do: 'editFile', id: 'f1', set: { ready: true } }],
     ['file with a path in its name', { do: 'editFile', id: 'f1', set: { name: '../x.pdf' } }],

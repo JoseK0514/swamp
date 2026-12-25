@@ -282,6 +282,41 @@ describe('a rule that looks at more than one job', () => {
   })
 })
 
+describe('a comment that nobody read in an older job', () => {
+  it('keeps the job here until the last one was on a screen, and then it is one of the older ones again', async () => {
+    const { view, today: day } = await page(max), { job, id: first } = view.notes.find((n) => n.unseen && view.orders.find((o) => o.id === n.job)!.closed! < addDays(since, -1))!, count = view.older!.jobs
+    await page(cruz, [], { do: 'comment', id: 'second', job, text: 'And the gate?', private: false })
+    const here = async (email: string) => { const { orders, notes } = (await page(email)).view; return [orders.some((o) => o.id === job), notes.filter((n) => n.job === job && n.unseen).map((n) => n.id)] }
+    // The crew has the job as they do, and never learns why.
+    const read = (...notes: string[]): Action => ({ do: 'seeComments', id: job, notes })
+    expect([await here(max), await here(olga), await here(cruz)]).toEqual([[true, [first, 'second']], [true, [first, 'second']], [true, []]])
+    expect(needsOf((await page(max)).view, day).find((n) => n.why === 'comment' && n.job === job)).toMatchObject({ note: 'second' })
+    await page(max, [job], read('second'))
+    expect([await here(max), await here(olga)]).toEqual([[true, [first]], [true, [first]]])
+    expect(needsOf((await page(max)).view, day).find((n) => n.why === 'comment' && n.job === job)).toMatchObject({ note: first })
+    // The page that has it open keeps it.
+    expect((await page(max, [job], read(first))).view.orders.some((o) => o.id === job)).toBe(true)
+    const last = await page(max, [job])
+    expect([last.view.older!.here, last.view.older!.jobs, last.view.orders.some((o) => o.id === job)]).toEqual([[job], count + 1, true])
+    expect([await here(max), await here(cruz)]).toEqual([[false, []], [false, []]])
+  })
+})
+
+describe('more than one page of the older jobs that somebody searched', () => {
+  it('has every one once, for an owner, a manager and the crew', async () => {
+    const mine = new Set<string>(), here = ids((await page(olga)).view.orders)
+    for (let skip = 0; mine.size < 274; skip += 50) for (const { id } of (await older(cruz, { skip })).view.orders) if (mine.size < 274 && !here.includes(id)) mine.add(id)
+    const all = [...mine], groups = [['one', all.slice(0, 51)], ['two', all.slice(51, 151)], ['three', all.slice(151)]] as const
+    for (const [word, some] of groups) await admin.query(`update orders set title = $1 where company = 'main' and id = any($2)`, [`Skylight ${word}`, some])
+    for (const email of [olga, max, cruz]) for (const [word, some] of groups) {
+      const found: string[] = [], words = ['skylight', word]
+      let total = 1
+      for (let turns = 0; found.length < total && turns < 9; turns++) { const r = await older(email, { words, skip: found.length }); total = r.total; expect(r.view.orders.length).toBe(Math.min(50, total - found.length)); found.push(...ids(r.view.orders)) }
+      expect([word, total, [...found].sort()]).toEqual([word, some.length, [...some].sort()])
+    }
+  }, 60_000)
+})
+
 describe('money that went back in an older job', () => {
   it('finds the job by the refund, takes it away and counts right, before and after', async () => {
     const total = async (page: () => Promise<{ view: { owner: State | null } }>) => { const { collected, returned } = moneyNow((await page()).view.owner!, today); return [collected, returned] }
