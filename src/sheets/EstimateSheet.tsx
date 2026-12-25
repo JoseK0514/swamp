@@ -9,7 +9,7 @@ import { useLang } from '../lang'
 import { useDueLimit } from '../screens/job/DateSheet'
 import { useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
+import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 
 /** A draft can be edited. A finished estimate only takes the client's answer: a new price is a new estimate. `answering` opens those fields at once. */
@@ -50,8 +50,8 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
       <p className="text-soft">{titleOf(order)}</p>
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} type="number" min={0.01} max={MAX.money} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} hint={order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
-        <Field label={`${taxName}, %`} optional type="number" min={0} max={100} step={0.001} value={tax} onChange={(e) => setTax(e.target.value)} />
+        <Amount label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={MAX.money} value={amount} onValue={setAmount} hint={order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
+        <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
       </div>
       <Facts><Fact label={taxName}>{usd(taxOf(estimate))}</Fact><Fact label="Total">{usd(totalOf(estimate))}</Fact></Facts>
       {pending

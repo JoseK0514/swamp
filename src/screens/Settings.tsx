@@ -5,7 +5,7 @@ import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, Face, Part, Rows, useSay } from '../ui/bits'
-import { Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
+import { Amount, Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
 
 export function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
   const { view } = useStore()
@@ -70,8 +70,8 @@ export function Settings() {
             </div>
             <div className="grid gap-5 sm:grid-cols-3">
               <Field label={tx('Nombre del impuesto', 'Tax name')} required maxLength={40} value={taxName} onChange={(e) => setTaxName(e.target.value)} />
-              <Field label={tx('Porcentaje del impuesto', 'Tax rate, %')} type="number" min={0} max={100} step={0.001} value={tax} onChange={(e) => setTax(e.target.value)} hint={tx('Vacío si no cobras.', 'Leave empty for none.')} />
-              <Field label={tx('Días para pagar', 'Days to pay')} type="number" required min={0} max={365} step={1} value={days} onChange={(e) => setDays(e.target.value)} />
+              <Amount label={tx('Porcentaje del impuesto', 'Tax rate, %')} max={100} places={3} value={tax} onValue={setTax} hint={tx('Vacío si no cobras.', 'Leave empty for none.')} />
+              <Amount label={tx('Días para pagar', 'Days to pay')} required max={365} places={0} value={days} onValue={setDays} />
             </div>
             <div className="flex items-center gap-3"><Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button><span role="status" className="text-sm text-soft">{saved && tx('Guardado', 'Saved')}</span></div>
             {trouble}

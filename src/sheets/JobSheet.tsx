@@ -9,7 +9,7 @@ import { useLang } from '../lang'
 import { PlaceSheet } from '../screens/Customers'
 import { newId, useStore } from '../store'
 import { goTo } from '../ui/back'
-import { Button, Choices, Field, People, Select, Sheet, Tick, useSave } from '../ui/kit'
+import { Amount, Button, Choices, Field, People, Select, Sheet, Tick, useSave } from '../ui/kit'
 import { Clash } from './VisitSheets'
 
 /** The number after the highest one, with the same letters: A-1056 gives A-1057. The first job is 1001. */
@@ -112,7 +112,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label={tx('Número', 'Number')} optional maxLength={MAX.number} value={f.number} onChange={(e) => put({ number: e.target.value })} hint={tx('Usa el de la orden del cliente si te dieron una.', 'Use the customer’s order number if they gave you one.')} />
               <Field label={tx('Fecha de la orden', 'Order date')} type="date" required value={f.issued} onChange={(e) => put({ issued: e.target.value })} />
-              {owner && <Field label={tx('Precio sugerido, $', 'Suggested price, $')} optional type="number" min={0} max={MAX.money} step={0.01} value={f.limit ?? ''} onChange={(e) => put({ limit: number(e.target.value) })} hint={tx('Solo los dueños lo ven.', 'Only owners see this.')} />}
+              {owner && <Amount label={tx('Precio sugerido, $', 'Suggested price, $')} optional max={MAX.money} value={f.limit?.toString() ?? ''} onValue={(v) => put({ limit: number(v) })} hint={tx('Solo los dueños lo ven.', 'Only owners see this.')} />}
             </div>
             <Tick checked={f.urgent} onChange={(urgent) => put({ urgent })}>{tx('Es urgente. Sale marcado y va primero en Trabajos.', 'Urgent. It is marked and goes first in Jobs.')}</Tick>
             {owner && <Field label={tx('Nota privada', 'Private note')} optional lines={2} maxLength={MAX.about} value={f.note} onChange={(e) => put({ note: e.target.value })} hint={tx('Solo los dueños la ven.', 'Only owners see this.')} />}

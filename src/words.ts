@@ -47,6 +47,11 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     material: tx('Material', 'Material'), customer: tx('Cliente', 'Customer'), permit: tx('Permiso o inspección', 'Permit or inspection'),
     weather: tx('Clima', 'Weather'), people: tx('Falta gente', 'Not enough people'), other: tx('Otra', 'Other'),
   }
+  /** Why a date moved, as its own sentence. */
+  const moved: Record<Cause, string> = {
+    material: tx('Se movió por los materiales', 'It moved because of materials'), customer: tx('El cliente pidió el cambio', 'The customer asked for the change'), permit: tx('Se movió por un permiso o una inspección', 'It moved because of a permit or inspection'),
+    weather: tx('Se movió por el clima', 'It moved because of the weather'), people: tx('Se movió porque faltaba gente', 'It moved because there were not enough people'), other: '',
+  }
   /** A reason inside a sentence. "Other" says nothing, so it gives an empty text. */
   const cause = (why: Cause) => (why === 'other' ? '' : causes[why].toLowerCase())
   /** What holds a job: the reason and what somebody wrote, "material. Door closer". With only one of them, that one. */
@@ -55,7 +60,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   const holdShort = (o: CrewOrder) => o.hold || (o.holdWhy ? cause(o.holdWhy) : '')
   const with_ = (words: string, more: string) => (more ? `${words}: ${more}` : words)
 
-  const nobody = tx('Nadie asignado', 'Nobody assigned')
+  const nobody = tx('Sin asignar', 'Unassigned')
   const lateWords = (ids: string[]) => {
     const all = ids.map(task), n = all.length, who = n === 1 && all[0].who && alone(view) === null ? `, ${name(all[0].who)}` : ''
     const which = n > 2 ? [...all.slice(0, 2).map((t) => t.what), tx(`${n - 2} más`, `${n - 2} more`)] : all.map((t) => t.what)
@@ -88,7 +93,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     if (l.of === 'tasks') return { ...row, fact: lateWords(l.tasks) }
     if (l.of === 'task') {
       const when = tx(`Para ${l.day === today ? 'hoy' : l.day === addDays(today, 1) ? 'mañana' : `el ${short(l.day)}`}`, until(l.day))
-      return { ...row, fact: task(l.task).what, rest: l.one ? when : tx(`${when}, nadie la tiene`, `${when}, nobody has it`), quiet: l.one }
+      return { ...row, fact: task(l.task).what, rest: l.one ? when : tx(`${when}, sin asignar`, `${when}, unassigned`), quiet: l.one }
     }
     const rest = l.snag ? snag(l.snag, order(l.job)) : l.visit && (l.visit.day === today ? tx(`Visita hoy${l.visit.time ? `, ${hour(l.visit.time)}` : ''}`, `Visit today${l.visit.time ? `, ${hour(l.visit.time)}` : ''}`)
       : l.days ? tx(`Próxima visita ${short(l.visit.day)}`, `Next visit ${short(l.visit.day)}`) : tx(`Visita ${short(l.visit.day)}`, `Visit ${short(l.visit.day)}`))
@@ -171,9 +176,9 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       const text = l.due.of === 'job' && l.due.state === 'soon' ? line.rest : l.due.of === 'job' && l.due.state === 'unknown' ? snag(l.due.snag!, o) : line.rest ? `${line.fact}. ${line.rest}` : line.fact
       return text ? { text, bad: line.bad } : null
     },
-    /** The date of an open job as its page says it: "Due Jan 9. First date Dec 30". Null without a date or once it closed. */
+    /** The date of an open job as its page says it: "Due Jan 9" and "Originally due Dec 30. The customer asked for the change.". Null without a date or once it closed. */
     dueOf: (o: CrewOrder): { text: string; first: string | null } | null =>
-      o.due && !o.closed ? { text: waiting(o) ? tx(`Lo quieren para el ${short(o.due)}`, `They want it by ${short(o.due)}`) : until(o.due), first: o.first && o.first !== o.due ? tx(`Primera fecha: ${short(o.first)}`, `First date ${short(o.first)}`) + moveWhy(o) : null } : null,
+      o.due && !o.closed ? { text: waiting(o) ? tx(`Lo quieren para el ${short(o.due)}`, `They want it by ${short(o.due)}`) : until(o.due), first: o.first && o.first !== o.due ? tx(`La fecha original era el ${short(o.first)}`, `Originally due ${short(o.first)}`) + moveWhy(o) : null } : null,
     /** Who moved the date last and why, for the crew too. Null when it never moved. */
     movedLine: (o: CrewOrder): string | null => {
       const last = view.notes.filter((n) => n.job === o.id && n.data?.code === 'due' && n.data.from && n.data.to === o.due).sort((a, b) => a.at.localeCompare(b.at)).at(-1)
@@ -229,8 +234,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   /** The last reason to move the date of a job, after its first date. */
   function moveWhy(o: CrewOrder) {
     const why = view.notes.filter((n) => n.job === o.id && n.data?.code === 'due' && n.data.why).sort((a, b) => a.at.localeCompare(b.at)).at(-1)?.data
-    const said = why?.code === 'due' && why.why ? cause(why.why) : ''
-    return said && tx(`. Se movió: ${said}`, `. Moved: ${said}`)
+    const said = why?.code === 'due' && why.why ? moved[why.why] : ''
+    return said && `. ${said}.`
   }
   /** The date too when the weekday is not enough: without an hour, more than six days away, or the same weekday of another week. */
   function hourly(day: Day, time: string | null, next: Day) {
@@ -239,6 +244,6 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   }
   function dueEvent({ from, to, why }: { from: Day | null; to: Day | null; why: Cause | null }) {
     const said = !from ? tx(`puso la fecha límite: ${short(to!)}`, `set the due date: ${short(to!)}`) : !to ? tx(`quitó la fecha límite, que era el ${short(from)}`, `removed the due date, which was ${short(from)}`) : tx(`movió la fecha del ${short(from)} al ${short(to)}`, `moved the date from ${short(from)} to ${short(to)}`)
-    return why ? `${said}: ${why === 'other' ? tx('otra razón', 'other reason') : cause(why)}` : said
+    return why ? `${said}: ${why === 'other' ? tx('otra razón', 'other reason') : why === 'customer' ? tx('el cliente lo pidió', 'the customer asked') : cause(why)}` : said
   }
 }

@@ -6,7 +6,7 @@ import { titleOf, useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
+import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 
 /** A draft can be edited. A finished invoice only takes payments, or is voided. `paying` opens the fields of a payment at once. */
@@ -48,8 +48,8 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
       <p className="text-soft">{titleOf(order)}</p>
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} type="number" min={0.01} max={MAX.money} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} hint={approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
-        <Field label={`${taxName}, %`} optional type="number" min={0} max={100} step={0.001} value={tax} onChange={(e) => setTax(e.target.value)} />
+        <Amount label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={MAX.money} value={amount} onValue={setAmount} hint={approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
+        <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
       </div>
       <Facts><Fact label={taxName}><span>{usd(taxOf(invoice))}</span></Fact><Fact label="Total"><span>{usd(totalOf(invoice))}</span></Fact></Facts>
       <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />
@@ -104,7 +104,7 @@ function Sent({ id, onClose, paying = false }: { id: string; onClose: () => void
       ))}</div></section>}
       {open && <Opened title={tx('Anotar un pago', 'Record a payment')}>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={tx('Pago, $', 'Payment, $')} type="number" required missing={tx('Escribe cuánto pagaron.', 'Enter how much they paid.')} min={0.01} max={balance} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Amount label={tx('Pago, $', 'Payment, $')} required missing={tx('Escribe cuánto pagaron.', 'Enter how much they paid.')} min={0.01} max={balance} value={amount} onValue={setAmount} />
           <Field label={tx('Día', 'Day')} type="date" required max={today} value={day} onChange={(e) => setDay(e.target.value)} />
         </div>
         <Field label={tx('Cómo pagaron', 'How they paid')} optional maxLength={MAX.who} value={how} onChange={(e) => setHow(e.target.value)} />

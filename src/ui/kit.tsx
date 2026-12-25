@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { Action } from '../domain/actions'
+import { placesOf, readAmount } from '../domain/amount'
 import { useLabels, type Failure } from '../labels'
 import { useLang } from '../lang'
 import { useStore } from '../store'
@@ -41,14 +42,12 @@ function useWrong(missing?: string) {
   const [wrong, setWrong] = useState<string | null>(null)
   const day = (d: string) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(Date.parse(d))
   const words = (el: Control): string => {
-    const v = el.validity, { type, min, max, step, title } = el as HTMLInputElement
-    const date = type === 'date', places = step?.split('.')[1]?.length ?? 0
-    const n = (x: string) => new Intl.NumberFormat('en-US', { minimumFractionDigits: Number.isInteger(Number(x)) ? 0 : places }).format(Number(x))
-    if (v.badInput) return date ? tx('Escribe la fecha completa. Un día como el 31 de febrero no existe.', 'Enter the full date. A day like February 31 doesn’t exist.') : type === 'time' ? tx('Escribe la hora completa.', 'Enter the full time.') : tx('Escribe un número.', 'Enter a number.')
+    const v = el.validity, { type, min, max, title } = el as HTMLInputElement
+    const date = type === 'date'
+    if (v.badInput) return date ? tx('Escribe la fecha completa. Un día como el 31 de febrero no existe.', 'Enter the full date. A day like February 31 doesn’t exist.') : tx('Escribe la hora completa.', 'Enter the full time.')
     if (v.valueMissing) return missing ?? (date ? tx('Escoge una fecha.', 'Choose a date.') : el instanceof HTMLSelectElement ? tx('Escoge una opción.', 'Choose one.') : tx('Falta este dato.', 'Fill this in.'))
-    if (v.rangeUnderflow) return date ? tx(`Tiene que ser desde el ${day(min)}.`, `It can’t be before ${day(min)}.`) : tx(`Tiene que ser ${n(min)} o más.`, `It must be ${n(min)} or more.`)
-    if (v.rangeOverflow) return date ? tx(`No puede ser después del ${day(max)}.`, `It can’t be after ${day(max)}.`) : tx(`Tiene que ser ${n(max)} o menos.`, `It must be ${n(max)} or less.`)
-    if (v.stepMismatch) return places ? tx(`Usa hasta ${places} decimales.`, `Use up to ${places} decimals.`) : tx('Escribe un número entero.', 'Enter a whole number.')
+    if (date && v.rangeUnderflow) return tx(`Tiene que ser desde el ${day(min)}.`, `It can’t be before ${day(min)}.`)
+    if (date && v.rangeOverflow) return tx(`No puede ser después del ${day(max)}.`, `It can’t be after ${day(max)}.`)
     if (type === 'email') return tx('Escribe el correo completo, como ana@example.com.', 'Enter the full email, like ana@example.com.')
     return (v.customError && el.validationMessage) || title || tx('Revisa este dato.', 'Check this.')
   }
@@ -88,6 +87,22 @@ export function Field({ label, hint, lines, optional, missing, wrong: rule, clas
       {hint && <p id={`${id}h`} className="mt-1.5 text-sm text-soft first-letter:uppercase">{hint}</p>}
     </div>
   )
+}
+/** Money, a percent or a count. It is a text field: the wheel over a number field changes its value without a word, and that field refuses "1,200". `onValue` gets plain digits, or what was typed while it is not an amount, and then the form stops. */
+export function Amount({ value, onValue, min = 0, max, places = 2, ...rest }: Omit<FieldProps, 'value' | 'onChange' | 'type' | 'min' | 'max' | 'wrong' | 'lines'> & { value: string; onValue: (v: string) => void; min?: number; max: number; places?: number }) {
+  const { tx } = useLang()
+  const [typed, setTyped] = useState(value)
+  const read = readAmount(typed, max), now = read ?? typed
+  // The form can put another value here. "12." and "12" are the same one.
+  const text = (now === '') === (value === '') && Object.is(Number(now), Number(value)) ? typed : value
+  const n = (x: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : places }).format(x)
+  const amount = readAmount(text, max)
+  const wrong = amount === null ? (places ? tx('Escribe solo el número, como 85.50.', 'Enter only the number, like 85.50.') : tx('Escribe un número entero.', 'Enter a whole number.'))
+    : amount === '' ? false
+    : Number(amount) < min ? tx(`Tiene que ser ${n(min)} o más.`, `It must be ${n(min)} or more.`)
+    : Number(amount) > max ? tx(`Tiene que ser ${n(max)} o menos.`, `It must be ${n(max)} or less.`)
+    : placesOf(amount) > places && (places ? tx(`Usa hasta ${places} decimales.`, `Use up to ${places} decimals.`) : tx('Escribe un número entero.', 'Enter a whole number.'))
+  return <Field {...rest} inputMode={places ? 'decimal' : 'numeric'} autoComplete="off" value={text} wrong={wrong} onChange={(e) => { setTyped(e.target.value); onValue(readAmount(e.target.value, max) ?? e.target.value) }} onBlur={() => { if (amount !== null) setTyped(amount) }} />
 }
 /** The phone's own list, which is the easiest one to use with a thumb. */
 export function Select({ label, missing, className = '', children, onChange, ...rest }: { label: string; missing?: string } & ComponentProps<'select'>) {
@@ -224,7 +239,11 @@ export function useSave() {
     setBusy(true)
     saving++
     let found: Failure | null = null
-    try { for (const a of actions) { found = await (typeof a === 'function' ? a() : send(a)); if (found) break } } finally { saving-- }
+    try { for (const a of actions) { found = await (typeof a === 'function' ? a() : send(a)); if (found) break } } catch (e) {
+      // Something of ours broke. The words stay, and the button works again.
+      console.error(e)
+      found = 'offline'
+    } finally { saving-- }
     setFailure(found && { why: found })
     setBusy(false)
     return !found

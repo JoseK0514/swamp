@@ -231,7 +231,7 @@ function DateOf({ job, onChange }: { job: CrewOrder; onChange: () => void }) {
   const past = (why || pause) && <>{why && <p className="mt-2 text-soft">{why}</p>}{pause && <p className="mt-2 text-soft">{pause}</p>}</>
   return (
     <>
-      {may(view.me, 'setDue') && isOpen(job) ? <Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0" onClick={onChange}>{text}<PencilSimpleIcon aria-hidden="true" className="size-3 text-soft" /><span className="sr-only">. {date ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')}</span></Base> : <span className={cn(!date && 'text-soft')}>{text}</span>}
+      {may(view.me, 'setDue') && isOpen(job) ? <Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0" aria-label={`${text}. ${date ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')}`} onClick={onChange}>{text}<PencilSimpleIcon aria-hidden="true" className="size-3 text-soft" /></Base> : <span className={cn(!date && 'text-soft')}>{text}</span>}
       {runs(view.me) && past}
       {said && <p className="mt-2">{red && <span className="font-medium text-bad">{red}</span>}{said.text.slice(red.length)}</p>}
       {!runs(view.me) && past}

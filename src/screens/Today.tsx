@@ -29,7 +29,7 @@ function LineRow({ line, look: Shape, job, open }: Row) {
   const row = 'flex w-full items-center gap-3 px-4 py-3 text-left', press = cn(row, '-outline-offset-2 hover:bg-muted/60')
   const inside = <>
     <Shape aria-hidden="true" className={cn('size-5 shrink-0 max-[19rem]:hidden', line.bad ? 'text-bad' : 'text-soft')} />
-    <span className="min-w-0 grow text-sm"><span className="line-clamp-3 max-[19rem]:line-clamp-none"><span className={cn('font-medium', line.bad && 'text-bad')}>{line.fact}</span>{line.rest && <span className={line.quiet ? 'text-soft' : undefined}>. {line.rest}</span>}</span> <span className="block text-soft">{job?.urgent && <span className="mr-2"><Urgent job={job} /></span>}{line.about}</span></span>
+    <span className="min-w-0 grow text-sm"><span className="line-clamp-3 max-[19rem]:line-clamp-none"><span className={cn('font-medium', line.bad && 'text-bad')}>{line.fact}</span>{line.rest && <span className={line.quiet ? 'text-soft' : undefined}>. {line.rest}</span>}</span> <span className="block text-soft">{job?.urgent && <span className="mr-1"><Urgent job={job} />{' '}</span>}{line.about}</span></span>
   </>
   const arrow = <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
   if (line.to) return <a href={`#${line.to}`} className={press}>{inside}{arrow}</a>

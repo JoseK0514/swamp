@@ -39,7 +39,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - In a company with one active person (`alone`), nothing asks who goes, and it is always that person (`orAlone`).
 - The number of a job is optional. One customer cannot have it twice.
 - Today has two lists: Due dates (what has a day) and Needs you (what somebody must decide). A job is in one of them only. A to-do that this person has or gave shows its day in that list and not in Due dates. A new line there is a code with its place in the order, its words in `src/words.ts` and its tests: on a weekend, in two time zones, without a date, with one person and with no jobs.
-- Lines in Due dates go: late, not known, with a problem, the rest. Each one by date, and its icon says the problem. A visit counts for a clash and for Schedule only while its job is open.
+- Lines in Due dates go: late, not known, then by date. On the same day a problem goes first, and its icon says which. An amount is typed in `Amount` (`src/ui/kit.tsx`), never in a number field. A visit counts for a clash and for Schedule only while its job is open.
 - Before the first job, Today shows only Get started (`startRows`). Never say that all is well while a job has no date.
 - An estimate or an invoice gets its number when the owner finishes it (E2026-001 and 2026-001). The code calls that `sent`, but the owner sends the paper, not the program, so no button or message says that the program sent it. After that it never changes: the owner makes another. One job never has two estimates waiting for an answer.
 - Nobody types a percent. Progress is the number of finished tasks.

@@ -150,9 +150,10 @@ export function dueList(s: Work, today: Day): DueList {
   })
   const lines = [...s.orders.flatMap((o) => jobLine(s, o, today) ?? []), ...todos]
   const urgent = (l: DueLine) => l.state === 'late' && s.orders.some((o) => o.id === l.job && o.urgent)
-  // Late, then what nobody knows, then what has a problem, then the rest.
-  const rank = (l: DueLine) => (l.state === 'late' ? 0 : l.state === 'unknown' ? 1 : (l.of === 'job' && l.snag) || (l.of === 'task' && !l.one) ? 2 : 3)
-  lines.sort((a, b) => rank(a) - rank(b) || Number(urgent(b)) - Number(urgent(a)) || a.day.localeCompare(b.day))
+  const stuck = (l: DueLine) => (l.of === 'job' && l.snag !== null) || (l.of === 'task' && !l.one)
+  // Late, then what nobody knows, then by date, as the title says. On the same day, what has a problem goes first.
+  const rank = (l: DueLine) => (l.state === 'late' ? 0 : l.state === 'unknown' ? 1 : 2)
+  lines.sort((a, b) => rank(a) - rank(b) || Number(urgent(b)) - Number(urgent(a)) || a.day.localeCompare(b.day) || Number(stuck(b)) - Number(stuck(a)))
   return { lines, late: lines.filter((l) => l.state === 'late').length, until, noDate: s.orders.filter((o) => isLive(o) && !o.due).map((o) => o.id) }
 }
 
