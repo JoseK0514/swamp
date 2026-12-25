@@ -1,7 +1,7 @@
+import signature from './assets/nevora-field.svg'
 import { useEffect, useState } from 'react'
 import { useLang } from './lang'
 import { Button, Field } from './ui/kit'
-import { Logo } from './ui/Mark'
 
 type Answer = 'ok' | 'refused' | 'offline' | 'busy'
 async function ask(path: string, init?: RequestInit): Promise<Answer> {
@@ -38,7 +38,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   return (
     <main className="grid min-h-dvh place-items-center p-4">
       <div className="w-full max-w-sm rounded-xl border border-transparent bg-white p-6 shadow-card sm:p-8">
-        <Logo className="mb-6 size-10" /><h1 className="mb-5">{tx('Entra a tus trabajos', 'Sign in to your jobs')}</h1>
+        {/* The file has room around it. This puts the Flag in line with the words below. */}<img src={signature} alt="NEVORA Field" width="1310" height="336" className="-mt-3 -ml-[2.4%] mb-4 h-auto w-[90%]" /><h1 className="mb-5">{tx('Entra a tus trabajos', 'Sign in to your jobs')}</h1>
         {answer && answer !== 'ok' && <p role="alert" className="mb-4 font-medium text-bad">{trouble[answer]}</p>}
         {token ? <Button look="main" className="w-full" onClick={enter}>{tx('Entrar', 'Sign in')}</Button> : answer === 'ok' ? (
           <>

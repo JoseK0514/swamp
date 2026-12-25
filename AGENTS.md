@@ -73,7 +73,8 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Build with what is here: `src/components/ui` (shadcn on Radix), `src/ui/kit.tsx` for forms, `src/ui/bits.tsx` for screens. `src/ui/form.tsx` has the parts that know nothing of the store, and `src/customer/` uses only those. For something new, find a real component on 21st.dev, keep its behavior, use our tokens and write its address in the file.
 - Icons come from Phosphor. Filled marks the active place. No second icon set.
 - The page is a gray canvas with one white surface. Green is for the main button and what is chosen. Red is only for late or lost. Take colors, sizes and corners from `src/styles.css`.
-- A status is `PhaseMark` and its words. The lily pad is the logo and fills as the job moves. No pills, gradients or tinted notice boxes. A notice is a plain sentence.
+- The logo is the Flag of NEVORA Field. The whole signature (`src/assets/nevora-field.svg`, with the NEVORA wordmark) is on the sign-in page. `Logo` in `src/ui/Mark.tsx` and `public/icon-*.png` are the app's icon. Never redraw, recolor or stretch them. A customer's page and papers show neither.
+- A status is `PhaseMark` and its words, and fills as the job moves. No pills, gradients or tinted notice boxes. A notice is a plain sentence.
 - One main button per screen: the next thing to do.
 - Every state, date and problem gets its words from `useLabels` in `src/labels.ts`. A field says what is missing in our words, under it (`missing` and `wrong` in `src/ui/kit.tsx`).
 - Only the checkbox finishes a task. The words open the job.

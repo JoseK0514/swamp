@@ -1,8 +1,9 @@
+import { useId } from 'react'
 import type { Phase } from '../domain/types'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 
-// A lily pad is a circle with a notch. It is the logo, and it fills up as a job moves.
+// The mark of a status is a circle with a notch, and it fills up as a job moves.
 
 const at = (r: number, degrees: number) => { const a = (degrees * Math.PI) / 180; return `${(8 + r * Math.cos(a)).toFixed(2)} ${(8 + r * Math.sin(a)).toFixed(2)}` }
 /** A pad of radius `r` that covers `part` of the way around, clockwise from its notch. */
@@ -11,12 +12,17 @@ const pad = (r: number, part = 1, notch = 22, from = -52) => {
   return `M8 8L${at(r, start)}A${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${at(r, start + sweep)}Z`
 }
 
-export const Logo = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 28 28" aria-hidden="true" className={cn('size-7 shrink-0', className)}>
-    <rect width="28" height="28" rx="8" className="fill-brand" />
-    <g transform="translate(4.4 4.4) scale(1.2)"><path d={pad(6.4)} fill="#fff" strokeLinejoin="round" stroke="#fff" strokeWidth="0.6" /></g>
-  </svg>
-)
+/** The Flag, the app's icon. The same shapes and colors as the official files: `src/assets/nevora-field.svg` and `public/icon-512.png`. */
+export function Logo({ className }: { className?: string }) {
+  const night = useId()
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true" className={cn('size-7 shrink-0', className)}>
+      <linearGradient id={night} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="61.8" y2="98"><stop stopColor="#087661" /><stop offset="1" stopColor="#004d40" /></linearGradient>
+      <rect width="100" height="100" rx="24" fill={`url(#${night})`} />
+      <path d="M27 79V29Q27 23 33 23H80L71.5 37H42V71Z" fill="#fff" /><path d="M47 45H69L60.5 59H47Z" fill="#9cffd0" />
+    </svg>
+  )
+}
 
 const FILL: Partial<Record<Phase, number>> = { working: 0.5, review: 0.82 }
 const TONE: Record<Phase, string> = { quote: 'text-quote', todo: 'text-todo', working: 'text-working', review: 'text-review', done: 'text-done', cancelled: 'text-quote' }
