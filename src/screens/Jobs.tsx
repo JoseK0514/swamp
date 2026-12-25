@@ -297,7 +297,7 @@ function AllJobs() {
   const on = useGoing(), phaseNow = (o: CrewOrder) => on.get(o.id) ?? phaseOf(o)
   const at = (p: Phase) => matches.filter((o) => phaseNow(o) === p).sort((a, b) => (p === 'done' || p === 'cancelled' ? (b.closed ?? today).localeCompare(a.closed ?? today) : byNeed(a, b)))
   // A finished job stays on the board for 30 days, and until it is paid. The list has all of them.
-  const recent = (o: CrewOrder) => !o.closed || Date.parse(today) - Date.parse(o.closed) < 30 * 86400_000 || (!!view.owner && !['paid', 'none'].includes(billingOf(view.owner, view.owner.orders.find((x) => x.id === o.id)!, today)))
+  const recent = (o: CrewOrder) => !o.closed || Date.parse(today) - Date.parse(o.closed) < 30 * 86400_000 || (!!view.owner && !['paid', 'part', 'none'].includes(billingOf(view.owner, view.owner.orders.find((x) => x.id === o.id)!, today)))
   const empty: Record<Phase, string> = { quote: tx('Ningún estimado por hacer.', 'No estimates to make.'), todo: tx('Nada por empezar.', 'Nothing left to start.'), working: tx('Arrastra aquí un trabajo cuando empiece.', 'Drag a job here when work starts.'), review: tx('Nada por revisar.', 'Nothing to check.'), done: tx('Nada en los últimos 30 días.', 'Nothing in the last 30 days.'), cancelled: '' }
   /** Somebody turned from one to the other here. */
   const [turned, setTurned] = useState(false)

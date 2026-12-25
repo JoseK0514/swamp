@@ -169,8 +169,8 @@ export function useChanges<T extends object>(opened?: T) {
   return (now: T) => changes(first, sent, now)
 }
 
-/** Asks before something that cannot be undone with one tap. */
-export function Ask({ title, children, yes, action, onClose, onDone }: { title: string; children: ReactNode; yes: string; action: Action; onClose: () => void; onDone?: () => void }) {
+/** Asks before something that cannot be undone with one tap. `action` is one of ours, or what does it. */
+export function Ask({ title, children, yes, action, onClose, onDone }: { title: string; children: ReactNode; yes: string; action: Action | (() => Promise<Failure | null>); onClose: () => void; onDone?: () => void }) {
   const { tx } = useLang()
   const { save, busy, trouble } = useSave()
   return (

@@ -3,7 +3,7 @@ import type { Room } from '../src/domain/files.ts'
 import { nowFor } from '../src/domain/time.ts'
 import type { Day, Person, Problem, State, View } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
-import type { Auth } from './auth.ts'
+import { hadSession, type Auth } from './auth.ts'
 import { change, findCaller, load, type Caller } from './data.ts'
 import { BadInput, readAction } from './input.ts'
 import { roomOf } from './room.ts'
@@ -37,13 +37,13 @@ export const guard = (work: (request: Request) => Promise<object>) => async (req
 
 export type Session = Pick<Auth, 'emailOf' | 'site'>
 export const signedOut = (): never => { throw new Refused(401, 'signed-out') }
-/** They are signed in, and that company does not have them any more. Only that person learns it. */
+/** That company does not have them any more, or their phones were signed out. The page takes everything away. Only that person learns it. */
 export const left = (): never => { throw new Refused(401, 'left') }
 /** Who asks, and in which company. A picture or a download cannot send a header, so its address names the company. */
 export async function enter(pool: pg.Pool, auth: Session, request: Request): Promise<Caller> {
   const email = await auth.emailOf(request.headers)
   const asked = request.headers.get('x-company') ?? new URL(request.url).searchParams.get('company')
-  return email ? (await findCaller(pool, email, asked)) ?? left() : signedOut()
+  return email ? (await findCaller(pool, email, asked)) ?? left() : hadSession(request.headers) ? left() : signedOut()
 }
 /** Browsers name the page that sends a change. Another website is refused, whatever cookie comes with it. */
 export function sameSite(auth: Pick<Session, 'site'>, request: Request) {

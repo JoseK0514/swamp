@@ -19,7 +19,7 @@ import { asSaved } from '../../ui/typed'
 
 // Comments and history in one line of time. The structure is Activity Feed, 21st.dev/@felipemenezes098/components/comment-thread-3.
 
-const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIcon, hold: PauseIcon, due: CalendarBlankIcon, crew: UsersIcon, off: UsersIcon, task: CheckIcon, visit: VanIcon, file: FileIcon, estimate: CurrencyDollarIcon, answer: CurrencyDollarIcon, invoice: CurrencyDollarIcon, payment: CurrencyDollarIcon }
+const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIcon, hold: PauseIcon, due: CalendarBlankIcon, crew: UsersIcon, off: UsersIcon, task: CheckIcon, visit: VanIcon, file: FileIcon, estimate: CurrencyDollarIcon, answer: CurrencyDollarIcon, invoice: CurrencyDollarIcon, payment: CurrencyDollarIcon, closed: CurrencyDollarIcon, refund: CurrencyDollarIcon }
 
 /** `fresh`: it was written while somebody looks. */
 function Line({ note, fresh }: { note: Note; fresh: boolean }) {

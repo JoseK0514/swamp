@@ -86,6 +86,14 @@ describe('where an invoice stands', () => {
     expect(say(run(asked, TODAY, pay('p', 'd', 400))).i('d').text).toBe('Paid Dec 24.')
     expect(say(run(asked, TODAY, { do: 'voidInvoice', id: 'd' })).i('d').text).toBe('Voided.')
   })
+  it('says that it closed, and what went back', () => {
+    const back = (invoice: string, amount: number): Action => ({ do: 'addRefund', id: `r-${invoice}`, refund: { invoice, day: TODAY, amount, how: '' } })
+    const s = run(seed(TODAY), TODAY, { do: 'closeOrder', id: 'o9', seen: { paid: 1200, owed: 1325.2 } })
+    expect([say(s).i('i3').text, say(s, TODAY, 'es').i('i3').text]).toEqual(['Closed Dec 24 with what was paid.', 'Cerrada el 24 dic con lo pagado.'])
+    expect(say(s).price('o9')).toMatchObject({ amount: '$2,525.20', under: '$1,200.00 paid. Nothing more is asked for.', opens: { invoice: 'i3' }, late: null })
+    const less = run(s, TODAY, back('i3', 200), back('i1', 4.95))
+    expect([say(less).i('i3').text, say(less).paid('o9'), say(less, TODAY, 'es').i('i1').text]).toEqual(['Closed Dec 24 with what was paid. You returned $200.00.', '$1,200.00 paid. $200.00 returned. Nothing more is asked for.', 'Pagada el 24 nov. Devolviste $4.95.'])
+  })
   it('names the deposit that covers it', () => {
     const s = run(deposit(yes), TODAY, pay('p', 'd', 400)), part = work(s, 300)
     expect(say(part).i('w').text).toBe(`Deposit ${part.invoices.find((i) => i.id === 'd')!.number} covers this invoice.`)

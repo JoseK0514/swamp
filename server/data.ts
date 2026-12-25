@@ -2,6 +2,7 @@ import pg from 'pg'
 import { act, type Action } from '../src/domain/actions.ts'
 import { nowFor } from '../src/domain/time.ts'
 import type { Company, Person, Result, State } from '../src/domain/types.ts'
+import { endSessions } from './sessions.ts'
 
 // Loads the state of one company, runs a rule from src/domain on it and saves the rows that changed.
 // Every query here names the company. server/api.check.ts fails when one does not.
@@ -19,8 +20,9 @@ const TABLES = {
   visits: ['id', 'job', 'day', 'time', 'people', 'plan', 'report', 'by', 'was', 'minutes', 'coming'],
   photos: ['id', 'visit'],
   estimates: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'answer', 'answered', 'who', 'until', 'deposit', 'replaces', 'said', 'linkAt', 'unseen', 'paper'],
-  invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void', 'kind', 'paper'],
+  invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void', 'closed', 'kind', 'paper'],
   payments: ['id', 'invoice', 'day', 'amount', 'how'],
+  refunds: ['id', 'invoice', 'day', 'amount', 'how'],
   links: ['id', 'key', 'estimate', 'invoice', 'shared', 'opened', 'off'],
   notes: ['id', 'job', 'by', 'at', 'kind', 'text', 'data', 'private', 'unseen'],
   files: ['id', 'job', 'folder', 'name', 'type', 'size', 'by', 'at', 'private', 'ready'],
@@ -34,7 +36,7 @@ type Db = pg.ClientBase | pg.Pool
 const list = (name: Name, only = '') => `(select coalesce(json_agg(row order by seq), '[]') from (select seq, ${TABLES[name].map((f) => `${column(f)} as "${f}"`).join(', ')} from ${name} where company = $1${only}) as row) as ${name}`
 const READ = `select ${NAMES.map((name) => list(name)).join(', ')}`
 /** What `paperOf` needs, and nothing else of the company. */
-const READ_JOB = `select ${list('settings')}, ${list('estimates', ' and job = $2')}, ${list('invoices', ' and job = $2')}, ${list('payments', ' and invoice in (select id from invoices where company = $1 and job = $2)')}`
+const READ_JOB = `select ${list('settings')}, ${list('estimates', ' and job = $2')}, ${list('invoices', ' and job = $2')}, ${(['payments', 'refunds'] as const).map((name) => list(name, ' and invoice in (select id from invoices where company = $1 and job = $2)')).join(', ')}`
 
 /** What `viewFor` needs to say who opens one photo. */
 const READ_PHOTO = `select ${list('settings')}, ${list('people')}, ${list('photos', ' and id = $2')}, ${list('visits', ' and id = (select visit from photos where company = $1 and id = $2)')}, ${list('orders', ' and id = (select v.job from photos p join visits v on v.company = p.company and v.id = p.visit where p.company = $1 and p.id = $2)')}`
@@ -49,8 +51,8 @@ function readable(lists: Partial<Record<Name, Record<string, unknown>[]>>) {
 }
 /** Every list of one company in one trip and from one moment. */
 export const load = async (db: Db, company: string) => readable((await db.query(READ, [company])).rows[0]) as State
-/** The papers and payments of one job, for its customer. */
-export const loadJob = async (db: Db, company: string, job: string) => readable((await db.query(READ_JOB, [company, job])).rows[0]) as Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments'>
+/** The papers, payments and refunds of one job, for its customer. */
+export const loadJob = async (db: Db, company: string, job: string) => readable((await db.query(READ_JOB, [company, job])).rows[0]) as Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments' | 'refunds'>
 
 /** One photo with its visit and its job, and every other list empty. */
 export const loadPhoto = async (db: Db, company: string, photo: string): Promise<State> => ({ ...(Object.fromEntries(NAMES.map((name) => [name, []])) as unknown as State), ...(readable((await db.query(READ_PHOTO, [company, photo])).rows[0]) as Partial<State>) })
@@ -122,6 +124,9 @@ export const change = (pool: pg.Pool, { company, me: find }: Pick<Caller, 'compa
     const me = find(before)
     if (!me) return null
     const result = act(before, me, action, nowFor(before, at))
-    if (result.ok) await save(db, company, before, result.state)
+    if (result.ok) {
+      await save(db, company, before, result.state)
+      await endSessions(db, before, result.state, action)
+    }
     return { me, result, state: result.ok ? result.state : before }
   })

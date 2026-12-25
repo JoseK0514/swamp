@@ -24,7 +24,7 @@ export function seed(today: Day): State {
   const event = (job: string, by: string, day: number, time: string, data: Event, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'event', text: '', data, private: secret, unseen: false })
   const file = (id: string, job: string | null, folder: Folder, name: string, type: string, size: number, by: string, day: number, secret = false): File => ({ id, job, folder, name, type, size, by, at: at(day, '15:20'), private: secret, ready: true })
   const invoice = (id: string, job: string, n: number | null, what: string, amount: number, sent: number | null, more: Partial<Invoice> = {}): Invoice =>
-    ({ id, job, kind: 'work', number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 7, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, paper: null, ...more })
+    ({ id, job, kind: 'work', number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 7, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, closed: null, paper: null, ...more })
   const estimate = (id: string, job: string, n: number, what: string, amount: number, sent: number, answer: Estimate['answer'], answered: number | null, who = ''): Estimate =>
     ({ id, job, number: `E${year}-${String(n).padStart(3, '0')}`, what, amount, taxRate: 7, sent: d(sent), answer, answered: answered === null ? null : d(answered), who, until: d(sent + 30), deposit: null, replaces: [], said: '', linkAt: null, unseen: false, paper: null })
   /** A made-up key that everybody can read here. A real one is 32 random letters. */
@@ -96,6 +96,7 @@ export function seed(today: Day): State {
       { id: 'p1', invoice: 'i1', day: d(-30), amount: 304.95, how: 'Check 1180' },
       { id: 'p2', invoice: 'i3', day: d(-5), amount: 1200, how: 'Bank transfer' },
     ],
+    refunds: [],
     links: [link(1, { estimate: 'e1' }, -8), link(2, { estimate: 'e2' }, -6), link(3, { invoice: 'i1' }, -57), link(4, { invoice: 'i2' }, -38), link(5, { invoice: 'i3' }, -22)],
     notes: [
       ...([['o1', -37], ['o2', -16], ['o3', -9], ['o4', -4], ['o5', -1], ['o11', -8], ['o12', -2], ['o6', -28], ['o7', -41], ['o8', -58], ['o9', -52], ['o10', -75]] as const).map(([job, day]) => event(job, 'elena', day, '09:10', { code: 'created' })),
@@ -155,7 +156,7 @@ export function seedOther(today: Day): State {
       { ...o2, place: 'faro', title: 'Paint the gates', about: '', crew: [], begun: null, hold: '', holdWhy: null, holdCheck: null },
     ],
     tasks: [{ id: 'o1-t0', job: 'o1', position: 0, what: 'Cover the bookcases', done: null, doneBy: null, who: 'marta', due: today, by: null }],
-    visits: [], estimates: [], invoices: [], payments: [], links: [], files: [],
+    visits: [], estimates: [], invoices: [], payments: [], refunds: [], links: [], files: [],
     notes: [{ ...s.notes[0], id: 'n1' }],
   }
 }

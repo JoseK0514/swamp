@@ -7,6 +7,7 @@ import pg from 'pg'
 import { loadEnv, type Connect, type Plugin } from 'vite'
 import { createWorkApi } from './api.ts'
 import { createCopyApi, siteCopy } from './copies.ts'
+import { createExportApi } from './export.ts'
 import { createFileApi } from './files.ts'
 import { createPaperApi } from './paper.ts'
 import { createPhotoApi } from './photos.ts'
@@ -44,7 +45,7 @@ async function start(mode: string, host: string): Promise<Record<string, Api>> {
   const auth = siteAuth(pool, env)
   const disk = env.DATABASE_URL ? null : temporaryFiles()
   const storage = disk ?? blobStorage(env)
-  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth, Date.now, storage), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), copy: createCopyApi(pool, siteCopy(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
+  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth, Date.now, storage), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), export: createExportApi(pool, auth), copy: createCopyApi(pool, siteCopy(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
 }
 
 async function answer(api: Api, req: Connect.IncomingMessage, res: ServerResponse) {
@@ -64,7 +65,7 @@ export function workApi(): Plugin {
   let apis: Promise<Record<string, Api>> | undefined
   let mode = ''
   const serve = (middlewares: Connect.Server) => {
-    for (const name of ['work', 'photo', 'file', 'disk', 'paper', 'copy', 'auth'])
+    for (const name of ['work', 'photo', 'file', 'disk', 'export', 'paper', 'copy', 'auth'])
       middlewares.use(`/api/${name}`, (req, res, next) => {
         apis ??= start(mode, req.headers.host!)
         apis.then((all) => (all[name] ? answer(all[name], req, res) : next())).catch(next)

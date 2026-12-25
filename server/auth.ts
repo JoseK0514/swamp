@@ -34,7 +34,8 @@ export function createAuth({ pool, site, secret, sendLink }: AuthOptions) {
     user: { modelName: 'auth_users' },
     account: { modelName: 'auth_accounts' },
     verification: { modelName: 'auth_links' },
-    session: { modelName: 'auth_sessions', expiresIn: 30 * DAY, updateAge: DAY },
+    // Without the cookie cache, every request asks the database. With it, a phone that was signed out would go on for minutes.
+    session: { modelName: 'auth_sessions', expiresIn: 30 * DAY, updateAge: DAY, cookieCache: { enabled: false } },
     // Kept in the database, because each server on Vercel has its own memory.
     rateLimit: { enabled: true, storage: 'database', modelName: 'auth_attempts', window: 60, max: 60 },
     advanced: {
@@ -56,7 +57,7 @@ export function createAuth({ pool, site, secret, sendLink }: AuthOptions) {
         expiresIn: LINK_MINUTES * 60,
         storeToken: 'hashed',
         sendMagicLink: async ({ email, token }) => {
-          const { rows } = await pool.query(`select count(*)::int as live from auth_links where identifier like 'magic-link:%' and "expiresAt" > now() and position($1 in value) > 0`, [JSON.stringify(clean(email))])
+          const { rows } = await pool.query(`select count(*)::int as live from auth_links where identifier like 'magic-link:%' and "expiresAt" > now() and position($1 in lower(value)) > 0`, [JSON.stringify(clean(email))])
           if (rows[0].live > MAX_LINKS) return
           // Opens a page with a button. Mail scanners open links, and this one works only once.
           await sendLink(email, `${site}/#entrar-${token}`)
@@ -75,4 +76,6 @@ export function createAuth({ pool, site, secret, sendLink }: AuthOptions) {
     },
   }
 }
+/** This browser still has the cookie of a session. The cookie and the session end on the same day, and signing out there takes it away, so without its session somebody ended it from another place. */
+export const hadSession = (headers: Headers) => /(^|;\s*)(__Secure-)?better-auth\.session_token=./.test(headers.get('cookie') ?? '')
 export type Auth = ReturnType<typeof createAuth>

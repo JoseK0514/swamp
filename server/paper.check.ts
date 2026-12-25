@@ -56,6 +56,13 @@ describe('opening a link', () => {
     expect(JSON.parse(text)).toMatchObject({ paper: { kind: 'estimate', state: 'pending', number: 'E2026-002', body: { total } } })
     expect(text).not.toMatch(new RegExp(`${OPEN}|"id"|"o11"|"e2"|elena|@example\\.com|"key"|"invoice":`))
   })
+  it('says that nothing more is due once the job closed, and what went back', async () => {
+    expect((await read(ask(INVOICE))).paper).toMatchObject({ state: 'partial', body: { left: 1325.2 } })
+    await byOwner({ do: 'closeOrder', id: 'o9', seen: { paid: 1200, owed: 1325.2 } }, { do: 'addRefund', id: 'r1', refund: { invoice: 'i3', day: '2026-06-15', amount: 200, how: 'SECRET' } })
+    const text = await (await ask(INVOICE)).text()
+    expect(JSON.parse(text)).toMatchObject({ paper: { state: 'closed', body: { total: 2525.2, payments: [{ amount: 1200 }], dropped: 1325.2, left: 0, returned: [{ day: '2026-06-15', amount: 200 }] } } })
+    expect(text).not.toMatch(/SECRET|"id"|"how"|"r1"|"i3"/)
+  })
   it('answers the same for a wrong key, one that nobody has, one that stopped and none', async () => {
     await byOwner({ do: 'stopLink', id: 'l3' })
     const answers = await Promise.all([ask('x'), ask(key(99)), ask(key(3)), ask(null)].map(async (r) => { const a = await r; return [a.status, await a.text(), [...a.headers].filter(([h]) => h !== 'date').sort()] }))

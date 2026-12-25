@@ -73,6 +73,9 @@ const folder = oneOf(...FOLDERS)
 /** Letters of any language, without the signs that a computer reads as a path or that turn the text around. */
 export const fileName: Check<string> = (v) => { const name = text(200, 1)(v); return /[/\\\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name) ? fail() : name }
 
+/** Many amounts together. */
+const added = number(0, Number.MAX_SAFE_INTEGER / 100, 2)
+
 const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do'>> } = {
   addOrder: object({ id, order: object({ ...order, quote: yes, due: orNull(day) }), tasks: list(object({ id, what: text(MAX.task, 1) }), MAX.tasks) }),
   editOrder: object({ id, set: some(order), crew: maybe(object({ add: list(id, 30), remove: list(id, 30) })), from: maybe(list(some(orderWords), seen)) }),
@@ -82,6 +85,7 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day, from: maybe(oneOf('todo', 'working', 'review', 'done')) }),
   setHold: object({ id, hold, from: maybe(list(hold, seen)) }),
   cancelOrder: object(only),
+  closeOrder: object({ id, seen: object({ paid: added, owed: added }) }),
   settleOrder: object({ id, settled: yes }),
   addTask: object({ id, job: id, what: text(MAX.task, 1) }),
   editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),
@@ -97,10 +101,12 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   seeAnswer: object(only),
   saveDraft: object({ id, invoice: object({ ...bill, kind: maybe(kind) }) }),
   dropDraft: object(only),
-  sendInvoice: object({ id, invoice: object({ ...bill, kind }), day, due: day, ...seenTotal, seen: object({ asked: number(0, Number.MAX_SAFE_INTEGER / 100, 2), toAsk: number(0, Number.MAX_SAFE_INTEGER / 100, 2) }) }),
+  sendInvoice: object({ id, invoice: object({ ...bill, kind }), day, due: day, ...seenTotal, seen: object({ asked: added, toAsk: added }) }),
   voidInvoice: object(only),
   addPayment: object({ id, payment: object({ invoice: id, day, amount: cash, how: text(MAX.who) }), again: maybe(yes) }),
   removePayment: object(only),
+  addRefund: object({ id, refund: object({ invoice: id, day, amount: cash, how: text(MAX.who) }) }),
+  removeRefund: object(only),
   makeLink: (v) => { const a = object({ id, estimate: maybe(id), invoice: maybe(id) })(v); return (a.estimate === undefined) === (a.invoice === undefined) ? fail() : a },
   markShared: object(only),
   stopLink: object(only),
@@ -119,6 +125,7 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   removeComment: object(only),
   editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),
   removeFile: object(only),
+  signOutPhones: object(only),
 }
 /** Words of a customer, without the signs that turn the text around them. */
 const plain = (max: number): Check<string> => (v) => text(max)(text(max)(v).replace(/[\u202a-\u202e\u2066-\u2069]/g, ''))

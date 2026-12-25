@@ -30,6 +30,7 @@ GitHub runs the type check and the last three rows on every push and pull reques
 | Put on hold, resume, write reports, send to be checked | Yes | Yes | On their own jobs |
 | Prices, estimates, invoices, private notes and files | Yes | No | No |
 | Start without an approval, cancel a job, people, settings | Yes | No | No |
+| Sign out on all phones | Theirs, and those of anybody in the company | Theirs | Theirs |
 | To-dos | All, except one that another owner keeps | The ones they made or have | The ones they have |
 
 ## What Today says
@@ -51,6 +52,8 @@ GitHub runs the type check and the last three rows on every push and pull reques
 - After an approval, another estimate either replaces the approved price or adds extra work. The owner chooses.
 - An estimate can ask for a deposit. It is an invoice of its own, and the next invoice for the work subtracts it.
 - Invoices have their own numbers, such as 2026-001. The job shows how much is left to pay. A finished job stays in To bill until all of it is billed, or the owner says that nothing is left.
+- When a customer stops after paying a part, Cancel job (or Close with what was paid, on the invoice) keeps the payments and asks for nothing more. The owner can record money that went back, and the customer's link says both.
+- In Settings, an owner downloads one zip with lists for Excel: customers, jobs, estimates, invoices, tax, and payments and refunds. It is of this year, last year or everything. Pictures and files are not in it.
 - Estimates and invoices print from the browser, or save as PDF, in the language of the customer. A finished one keeps the name, address and words of its day.
 
 ## Prepare a database
@@ -73,6 +76,8 @@ Run `db:apply` before the new version goes live. Nothing runs it for you.
 `010_unread_comments.sql` adds one column. First run the file, then put the new version live. What the crew wrote before counts as read.
 
 `011_photos_outside.sql` only adds, and moves no picture. First run the file, then put the new version live. The version before it, and a page that was open, go on sending photos. If you go back to that version, the photos saved with the new one do not open until the new one is live again. They are not lost.
+
+`012_close_with_what_was_paid.sql` only adds. First run the file, then put the new version live. The version before it goes on saving, and sees a closed invoice as a voided one.
 
 ## Put it online
 

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 import pg from 'pg'
 import { afterAll, beforeEach, describe, expect, inject, it } from 'vitest'
-import { totalOf } from '../src/domain/money.ts'
+import { moneyOf, totalOf } from '../src/domain/money.ts'
 import { DEFAULTS } from '../src/domain/types.ts'
 import { load } from './data.ts'
 import { createAuthApi, siteAuth } from './site.ts'
@@ -67,7 +67,7 @@ describe('npm run db:apply', () => {
     const db = new pg.Pool({ connectionString: url })
     const s = await load(db, 'main')
     await db.end()
-    expect(Object.fromEntries(Object.entries(s).map(([name, rows]) => [name, rows.length]))).toEqual({ settings: 1, people: 2, places: 1, orders: 5, tasks: 2, visits: 4, photos: 1, estimates: 1, invoices: 1, payments: 1, links: 0, notes: 0, files: 0 })
+    expect(Object.fromEntries(Object.entries(s).map(([name, rows]) => [name, rows.length]))).toEqual({ settings: 1, people: 2, places: 1, orders: 5, tasks: 2, visits: 4, photos: 1, estimates: 1, invoices: 1, payments: 1, refunds: 0, links: 0, notes: 0, files: 0 })
     expect(s.settings[0]).toEqual({ id: 'main', ...DEFAULTS, company: 'Taller Ejemplo', taxRate: 11.5 })
     expect(s.places[0]).toMatchObject({ state: '', zip: '' })
     expect(Object.fromEntries(s.orders.map((o) => [o.id, o.begun]))).toEqual({ todo: null, task: '2026-05-09', visit: '2026-05-12', look: null, quote: null })
@@ -195,6 +195,40 @@ describe('npm run db:apply', () => {
     for (const set of [`key = 'x'`, `stored = now()`]) await expect(query(`update photos set ${set}`)).rejects.toThrow('check constraint')
     await query('delete from visits')
     expect(await query('select * from strays')).toEqual([])
+  })
+  it('lets the version from before 012 go on, and an invoice that closed asks for nothing there', async () => {
+    const mine = files.findIndex((f) => f.startsWith('012'))
+    await byHand(...files.slice(0, mine))
+    await query(`
+      insert into companies (id, name) values ('main', 'Uno');
+      insert into places (company, id, name, town, address, contact, phone, active) values ('main', 'p', 'Sample Bakery', '', '', '', '', true);
+      insert into orders (company, id, number, place, title, about, issued, crew, stage, note) values ('main', 'j', 'A-1', 'p', 'Tiles', '', '2026-05-01', '{}', 'open', '');
+      insert into invoices (company, id, job, number, what, amount, sent, due, void) values ('main', 'part', 'j', '2026-001', 'x', 100, '2026-05-21', '2026-06-20', false), ('main', 'gone', 'j', '2026-002', 'x', 50, '2026-05-21', '2026-06-20', true), ('main', 'live', 'j', '2026-003', 'x', 30, '2026-05-21', '2026-06-20', false);
+      insert into payments (company, id, invoice, day, amount, how) values ('main', 'y', 'part', '2026-05-22', 40, '')`)
+    expect(await run('apply', '--from', '012')).toContain('Applied: 012')
+    const db = new pg.Pool({ connectionString: url })
+    try {
+      const money = async () => { const s = await load(db, 'main'); return moneyOf(s, s.orders[0]) }
+      expect(await money()).toMatchObject({ paid: 40, returned: 0, owed: 90 })
+      // Its own list of columns, and the statement that its server sends for an invoice that changed.
+      const columns = ['id', 'job', 'number', 'what', 'amount', 'tax_rate', 'sent', 'due', 'void', 'kind', 'paper']
+      const before = async (id: string, change: Record<string, unknown>) => {
+        const row = { ...(await db.query(`select ${columns.join(', ')} from invoices where company = 'main' and id = $1`, [id])).rows[0], ...change }
+        await db.query(`insert into invoices (company, ${columns.join(', ')}) values ('main', ${columns.map((_, i) => `$${i + 1}`).join(', ')}) on conflict (company, id) do update set ${columns.slice(1).map((c) => `${c} = excluded.${c}`).join(', ')}`, columns.map((c) => row[c]))
+        return (await load(db, 'main')).invoices.find((i) => i.id === id)!
+      }
+      expect(await before('live', { void: true })).toMatchObject({ void: true, closed: null })
+      expect(await before('new', { id: 'new', job: 'j', number: '2026-004', what: 'x', amount: 5, sent: '2026-06-01', due: '2026-07-01', void: false, kind: 'work' })).toMatchObject({ closed: null, paper: { total: 5 } })
+      await query(`update invoices set void = true, closed = '2026-06-02' where id = 'part'; insert into refunds (company, id, invoice, day, amount) values ('main', 'r', 'part', '2026-06-03', 15)`)
+      // It knows only that it is void, so it asks for nothing. Saving it again there keeps the day.
+      expect(await query(`select void from invoices where id = 'part'`)).toEqual([{ void: true }])
+      expect(await before('part', {})).toMatchObject({ void: true, closed: '2026-06-02' })
+      expect(await money()).toMatchObject({ paid: 40, returned: 15, owed: 5 })
+      for (const wrong of [`closed = null where id = 'part'`, `closed = '2026-06-09' where id = 'part'`, `closed = '2026-06-09' where id = 'gone'`]) await expect(query(`update invoices set ${wrong}`)).rejects.toThrow('stays as it is')
+      await expect(query(`update invoices set void = false where id = 'part'`)).rejects.toThrow('stays voided')
+      await expect(query(`update invoices set closed = '2026-06-09' where id = 'new'`)).rejects.toThrow('check')
+      await expect(query(`insert into refunds (company, id, invoice, day, amount) values ('main', 'z', 'part', '2026-06-03', 0)`)).rejects.toThrow('check')
+    } finally { await db.end() }
   })
   it('refuses --from on an empty database', async () => expect(await run('apply', '--from', '003')).toMatch(/failed: .*empty/))
 })

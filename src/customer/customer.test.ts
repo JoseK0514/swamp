@@ -12,11 +12,11 @@ type Body = NonNullable<PaperView['body']>
 const body: Body = {
   date: '2026-12-24', contact: '1 Example St\n(816) 555-0100', phone: '816-555-0100', legal: 'License 0000', howToPay: 'Check', customer: 'Sample Bakery', address: '14 Example St', job: { number: 'A-1', title: 'Repair patio roof' },
   lines: [{ what: 'New panels', qty: 1, unit: '', price: 1350, taxed: false, amount: 1350 }], subtotal: 1350, tax: null, total: 1350,
-  before: null, until: '2027-01-23', deposit: 400, answer: null, due: null, credits: [], toPay: 1350, payments: [], left: 1350, paidOn: null,
+  before: null, until: '2027-01-23', deposit: 400, answer: null, due: null, credits: [], toPay: 1350, payments: [], dropped: 0, left: 1350, paidOn: null, returned: [],
 }
 const paper = (state: PaperStatus, more: Partial<Body> | null = {}, kind: PaperView['kind'] = 'estimate'): PaperView =>
   ({ kind, state, number: kind === 'estimate' ? 'E2026-004' : '2026-015', lang: 'en', company: 'Example Repair Co.', zone: 'America/Chicago', phone: '816-555-0199', howToPay: 'Check', body: more && { ...body, ...more } })
-const bill: Partial<Body> = { until: null, deposit: null, due: '2027-01-23', credits: [{ number: '2026-014', amount: 400 }], toPay: 950, left: 950 }
+const bill: Partial<Body> = { until: null, deposit: null, due: '2027-01-23', credits: [{ number: '2026-014', amount: 400, paid: false }], toPay: 950, left: 950 }
 const answer = (is: 'approved' | 'changes' | 'declined', who = '', at: string | null = '2026-12-24T18:00:00Z'): Partial<Body> => ({ answer: { is, day: '2026-12-24', at, who } })
 
 describe('the sentence of each state', () => {
@@ -36,6 +36,10 @@ describe('the sentence of each state', () => {
     ['late', paper('late', bill, 'invoice'), 'Quedan $950.00 por pagar. Venció el 23 ene 2027.', '$950.00 is left to pay. It was due Jan 23, 2027.'],
     ['covered', paper('covered', { ...bill, left: 0 }, 'invoice'), 'El depósito 2026-014 cubre esta factura.', 'Deposit 2026-014 covers this invoice.'],
     ['paid', paper('paid', { ...bill, left: 0, paidOn: '2027-01-05' }, 'invoice'), 'Pagada el 5 ene 2027. Gracias.', 'Paid Jan 5, 2027. Thank you.'],
+    ['paid, and a part went back', paper('paid', { ...bill, left: 0, paidOn: '2027-01-05', returned: [{ day: '2027-01-09', amount: 50 }] }, 'invoice'), 'Pagada el 5 ene 2027. Gracias. La compañía le devolvió $50.00 el 9 ene 2027.', 'Paid Jan 5, 2027. Thank you. The company returned $50.00 on Jan 9, 2027.'],
+    ['closed with a part paid', paper('closed', { ...bill, dropped: 650, left: 0 }, 'invoice'), 'Usted pagó $300.00. Ya no tiene que pagar nada más de esta factura.', 'You paid $300.00. Nothing more is due on this invoice.'],
+    ['closed, and it went back in two parts', paper('closed', { ...bill, dropped: 650, left: 0, returned: [{ day: '2027-01-09', amount: 100.1 }, { day: '2027-01-10', amount: 199.9 }] }, 'invoice'), 'Usted pagó $300.00. Ya no tiene que pagar nada más de esta factura. La compañía le devolvió $300.00.', 'You paid $300.00. Nothing more is due on this invoice. The company returned $300.00.'],
+    ['covered by a closed one', paper('covered', { ...bill, credits: [{ number: '2026-014', amount: 950, paid: true }], left: 0 }, 'invoice'), 'Lo ya pagado en 2026-014 cubre esta factura.', 'What was already paid on 2026-014 covers this invoice.'],
   ]
   it.each(all)('%s', (_, p, es, en) => expect([paperWords('es').sentence(p), paperWords('en').sentence(p)]).toEqual([es, en]))
   it('right after the tap says that it is done, for an answer only', () => {
@@ -57,6 +61,11 @@ describe('the paper', () => {
     const p = says(paper('sent', bill, 'invoice'))
     expect(p).toContain('|Total|$1,350.00|Deposit, invoice 2026-014|-$400.00|To pay|$950.00|')
     expect(p).not.toMatch(/received|paid|in full|Nevora/i)
+  })
+  it('of a closed invoice adds up to nothing left, and shows apart what went back', () => {
+    const p = paper('closed', { ...bill, payments: [{ day: '2027-01-05', amount: 300 }], dropped: 650, left: 0, returned: [{ day: '2027-01-09', amount: 100 }] }, 'invoice')
+    expect(says(p)).toContain('|Deposit, invoice 2026-014|-$400.00|Payment received, Jan 5, 2027|-$300.00|No longer due|-$650.00|To pay|$0.00|Returned, Jan 9, 2027|$100.00|')
+    expect([says(p).includes('How to pay'), printable(p)]).toEqual([false, true])
   })
   it('has the phone once, and asks how to pay only while something is left', () => {
     expect(says(paper('pending')).match(/555.0100/g)).toHaveLength(1)

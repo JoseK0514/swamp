@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -74,6 +74,8 @@ const odd = () => pool.query(`
   update orders set days = 9, due = null, first = null, about = E'Dos líneas\\n"y" \\\\ \\u2028 🛠', "limit" = 9999999.99 where company = 'main' and id = 'o1';
   update notes set at = '2026-06-15 10:11:12.123456+00' where company = 'main' and id = (select min(id) from notes where company = 'main');
   update orders set crew = '{"a,b","c\\"d"}' where company = 'other' and id = 'o1';
+  update invoices set void = true, closed = '2026-06-15' where company = 'main' and id = (select min(invoice) from payments where company = 'main');
+  insert into refunds (company, id, invoice, day, amount, how) select 'main', 'back', min(invoice), '2026-06-15', 0.01, 'Check' from payments where company = 'main';
   insert into photos (company, id, visit, size, data) select 'main', 'old' || n, 'v3', 4, decode('ffd8ff0' || n, 'hex') from generate_series(1, 7) n;
   insert into auth_users (id, name, email, "emailVerified") values ('u', 'Elena', 'elena@example.com', true);
   insert into auth_sessions (id, "expiresAt", token, "updatedAt", "userId") values ('s', now(), 'SESSION-TOKEN', now(), 'u');
@@ -92,7 +94,7 @@ describe('the daily copy', () => {
     await pool.query('update photos set data = null')
     const leave = /^(auth_|tries|applied)/, [was, is] = [await all(pool, leave), await all(empty, leave)]
     expect(is).toEqual(was)
-    expect(Object.keys(was)).toEqual(['companies', 'estimates', 'files', 'invoices', 'links', 'notes', 'orders', 'payments', 'people', 'photos', 'places', 'settings', 'strays', 'tasks', 'visits'])
+    expect(Object.keys(was)).toEqual(['companies', 'estimates', 'files', 'invoices', 'links', 'notes', 'orders', 'payments', 'people', 'photos', 'places', 'refunds', 'settings', 'strays', 'tasks', 'visits'])
     expect(done.tables.reduce((n, t) => n + t.rows, 0)).toBe(said.rows)
     for (const company of ['main', 'other']) expect(await load(empty, company)).toEqual(await load(pool, company))
     for (const lines of Object.values(await all(empty, /^(?!auth_|tries)/))) expect(lines).toEqual([])
@@ -269,14 +271,21 @@ describe('npm run db:restore', () => {
     const files = readdirSync('db').sort(), before = files.filter((f) => f < '011')
     await pool.end()
     pool = await open('copied')
-    await using(pool, (db) => applyFiles(db, undefined, before))
-    await pool.query(readFileSync('db/011_photos_outside.sql', 'utf8').replace(/^/, 'begin;') + ';')
+    // The example needs the tables of today. Then they go back to that day.
+    await using(pool, (db) => applyFiles(db))
     await fillExample(pool, now)
-    await pool.query('drop trigger photos_leave on photos; drop function photos_leave; drop table strays; alter table photos drop column key, drop column stored; commit')
+    await pool.query(`begin;
+      drop trigger closed_stays on invoices; drop function closed_stays; drop table refunds; drop trigger papers_stay on invoices;
+      alter table invoices drop column closed;
+      create trigger papers_stay before update or delete on invoices for each row execute function papers_stay('{void}');
+      drop trigger photos_leave on photos; drop function photos_leave; drop table strays; alter table photos drop column key, drop column stored;
+      delete from applied where file >= '011'; commit`)
     const data = await makeCopy(pool, now)
     expect(readCopy(data).applied).toEqual(before)
     expect((await using(empty, (db) => restore(db, data))).ran).toEqual(files.filter((f) => f >= '011'))
     await empty.query('select key from strays')
-    expect((await load(empty, 'main')).orders).toEqual((await load(pool, 'main')).orders)
+    const rows = async (of: pg.Pool) => (await of.query('select * from orders order by company, id')).rows
+    expect(await rows(empty)).toEqual(await rows(pool))
+    expect((await load(empty, 'main')).invoices.every((i) => i.closed === null)).toBe(true)
   })
 })

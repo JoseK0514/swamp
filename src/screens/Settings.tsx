@@ -8,7 +8,7 @@ import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, Face, Mail, Part, Rows, useSay } from '../ui/bits'
 import { bring, Done, Grow, settled, useSettle } from '../ui/flow'
-import { Amount, Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
+import { Amount, Ask, Button, Choices, Fact, Facts, Field, Over, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
 import { asSaved } from '../ui/typed'
 
 export function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
@@ -18,15 +18,15 @@ export function PersonSheet({ person, onClose }: { person?: Person; onClose: () 
   const { roleAbout, problem } = useLabels()
   const { save, busy, trouble } = useSave()
   const say = useSay()
-  const [id] = useState(person?.id ?? newId())
+  const [id] = useState(person?.id ?? newId()), [ends, setEnds] = useState(false)
   const [p, set] = useState<PersonFields>({ name: person?.name ?? '', email: person?.email ?? '', role: person?.role ?? 'crew', active: person?.active ?? true })
   const changed = useChanges<PersonFields>(person && { name: person.name, email: person.email, role: person.role, active: person.active })
+  const first = p.name.trim().split(' ')[0]
   const submit = async () => {
     const send = changed({ ...p, name: p.name.trim(), email: p.email?.trim() || null })
     if (!send) return onClose()
     if (!await save({ do: 'savePerson', id, person: send.set, from: send.from })) return
     onClose()
-    const first = p.name.trim().split(' ')[0]
     say(!person || person.role === p.role ? tx(`${first}: guardado`, `${first}: saved`) : { owner: tx(`${first} ahora ve todo, como dueño`, `${first} is now an owner`), manager: tx(`${first} ahora está a cargo de los trabajos`, `${first} is now a manager`), crew: tx(`${first} ahora ve solo sus trabajos`, `${first} is now crew`) }[p.role])
   }
   return (
@@ -39,8 +39,12 @@ export function PersonSheet({ person, onClose }: { person?: Person; onClose: () 
       <Field label={tx('Correo', 'Email')} type="email" optional value={p.email ?? ''} onChange={(e) => set({ ...p, email: e.target.value })} hint={tx('Con este correo entra al programa. Sin correo, solo aparece en las listas.', 'They sign in with this email. Without one, they only appear in the lists.')} />
       <Choices label={tx('Qué puede ver', 'What they can see')} className="grid-cols-1" value={p.role} onChange={(role) => set({ ...p, role })} items={(['crew', 'manager', 'owner'] as const).map((id) => ({ id, name: roleAbout[id] }))} />
       <Tick checked={p.active} onChange={(active) => set({ ...p, active })}>{tx('Trabaja aquí. Sin esta marca, no puede entrar.', 'Works here. Without this mark, they can’t sign in.')}</Tick>
+      {person?.active && person.email && <Button look="quiet" size="sm" className="-ml-2" onClick={() => setEnds(true)}>{tx('Cerrar la sesión de sus teléfonos', 'Sign out their phones')}</Button>}
       </>}
       {trouble}
+      {ends && <Over><Ask title={tx('Cerrar la sesión de sus teléfonos', 'Sign out their phones')} yes={tx('Cerrar la sesión', 'Sign out')} action={{ do: 'signOutPhones', id }} onClose={() => setEnds(false)} onDone={() => say(tx(`${person!.name.split(' ')[0]}: sesión cerrada en todos sus teléfonos`, `${person!.name.split(' ')[0]}: signed out on all phones`))}>
+        {tx(`${person!.name.split(' ')[0]} va a necesitar un enlace nuevo para entrar en cualquier teléfono o computadora.`, `${person!.name.split(' ')[0]} will need a new link to sign in on any phone or computer.`)}
+      </Ask></Over>}
     </Sheet>
   )
 }
@@ -116,6 +120,34 @@ function useSettings() {
   return { form, now, saved, others, write, submit, busy, trouble, done, waits: live.some((k) => clean[k] !== saved[k]) }
 }
 
+/** Everything of the company in lists, for its accountant or to keep. The browser downloads it from a normal link. */
+function YourData() {
+  const { today, takeData } = useStore()
+  const { lang, tx } = useLang()
+  const { save, busy, trouble } = useSave()
+  const now = today.slice(0, 4), last = String(Number(now) - 1)
+  const [year, setYear] = useState(now), [ready, setReady] = useState<{ url: string; name: string } | null>(null)
+  const prepare = () => save(async () => {
+    const r = await takeData(year === 'all' ? null : year, lang)
+    if (typeof r === 'string') return r
+    setReady(r)
+    // The same as a tap on the link that shows below. The page stays where it is.
+    Object.assign(document.createElement('a'), { href: r.url, download: r.name }).click()
+    return null
+  })
+  return (
+    <Part title={tx('Tus datos', 'Your data')}>
+      <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void prepare() }}>
+        <p className="text-sm text-soft">{tx('Un archivo zip con listas que abren en Excel: clientes, trabajos, estimados, facturas, impuesto, y pagos y devoluciones. Un año trae solo lo que tiene su fecha en él.', 'One zip file with lists that open in Excel: customers, jobs, estimates, invoices, tax, and payments and refunds. A year has only what is dated in it.')}</p>
+        <Choices label={tx('Qué fechas', 'Which dates')} value={year} onChange={(y) => { setYear(y); setReady(null) }} items={[{ id: now, name: tx(`Este año, ${now}`, `This year, ${now}`) }, { id: last, name: tx(`El año pasado, ${last}`, `Last year, ${last}`) }, { id: 'all', name: tx('Todo', 'Everything') }]} />
+        <Button type="submit" busy={busy}>{tx('Descargar', 'Download')}</Button>
+        <Grow show role="status" className="text-sm">{ready && !busy && <p className="flex items-start gap-1.5"><Done className="mt-0.5" /><span className="min-w-0 wrap-anywhere">{tx('Listo. Busca este archivo en tus descargas:', 'Ready. Look for this file in your downloads:')} <a href={ready.url} download={ready.name} className="font-medium text-brand underline underline-offset-2">{ready.name}</a></span></p>}</Grow>
+        {trouble}
+      </form>
+    </Part>
+  )
+}
+
 export function Settings() {
   const { view, room } = useStore()
   const { tx } = useLang()
@@ -163,6 +195,7 @@ export function Settings() {
           <Rows>{owner.people.map((p) => <PersonRow key={p.id} person={p} onOpen={() => setPerson(p)} />)}</Rows>
         </Part></div>
         {!space?.what && kept}
+        <YourData />
       </div>
       {person && <PersonSheet person={person === 'new' ? undefined : person} onClose={() => setPerson(null)} />}
     </>

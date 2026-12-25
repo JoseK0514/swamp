@@ -278,6 +278,14 @@ describe('the money', () => {
     expect(problem(base, elena, { do: 'voidInvoice', id: 'i3' })).toBe('locked')
     expect(problem(base, elena, { do: 'cancelOrder', id: 'o9' })).toBe('locked')
   })
+  it('lets each person sign out their own phones, and an owner those of anybody here', () => {
+    const [dana, noel] = [person('dana'), person('noel')], out = (id: string): Action => ({ do: 'signOutPhones', id })
+    for (const me of [elena, dana, marta]) expect(run(base, me, out(me.id))).toEqual(base)
+    for (const [me, id] of [[dana, 'marta'], [dana, 'elena'], [marta, 'dana'], [marta, 'nobody']] as const) expect(problem(base, me, out(id))).toBe('notAllowed')
+    // Somebody without an email gets the same answer.
+    for (const id of ['dana', noel.id]) expect(run(base, elena, out(id))).toEqual(base)
+    expect(problem(base, elena, out('nobody'))).toBe('gone')
+  })
   it('always keeps one owner who can sign in', () =>
     expect(problem({ ...base, people: base.people.map((p) => (p.id === 'marta' ? { ...p, role: 'owner' as const, email: null } : p)) }, { ...marta, role: 'owner' }, { do: 'savePerson', id: 'elena', person: { ...elena, active: false } })).toBe('lastOwner'))
   it('lets nobody change their own email or access, only their name', () => {

@@ -334,11 +334,12 @@ export const unreported = (v: Pick<View, 'visits' | 'orders'>, today: Day): Visi
 
 export function moneyNow(s: State, today: Day) {
   const live = s.invoices.filter((i) => i.sent && !i.void)
-  const year = today.slice(0, 4)
+  const ofYear = (rows: State['payments']) => sum(rows.filter((p) => p.day.startsWith(today.slice(0, 4))).map((p) => p.amount)), returned = ofYear(s.refunds)
   return {
     owed: sum(live.map((i) => balanceOf(s.payments, i))),
     late: sum(live.filter((i) => invoiceState(s.payments, i, today) === 'late').map((i) => balanceOf(s.payments, i))),
-    collected: sum(s.payments.filter((p) => p.day.startsWith(year)).map((p) => p.amount)),
+    /** Of this year, without what went back this year. */
+    collected: sum([ofYear(s.payments), -returned]), returned,
     toBill: s.orders.filter((o) => toBill(s, o)).length,
   }
 }

@@ -34,9 +34,12 @@ export function PaperDoc({ paper }: { paper: PaperView }) {
           {b.tax && <tr><th scope="row">{b.tax.name} {b.tax.rate}%</th><td>{usd(b.tax.amount)}</td></tr>}
           <tr className="total"><th scope="row">{words.total}</th><td>{usd(b.total)}</td></tr>
           {estimate && b.deposit !== null && <tr><th scope="row">{words.deposit}</th><td>{usd(b.deposit)}</td></tr>}
-          {b.credits.map((c) => <tr key={c.number}><th scope="row">{words.credit(c.number)}</th><td>-{usd(c.amount)}</td></tr>)}
+          {b.credits.map((c) => <tr key={c.number}><th scope="row">{words.credit(c)}</th><td>-{usd(c.amount)}</td></tr>)}
           {b.payments.map((p, i) => <tr key={i}><th scope="row">{words.payment(p.day)}</th><td>-{usd(p.amount)}</td></tr>)}
+          {b.dropped > 0 && <tr><th scope="row">{words.dropped}</th><td>-{usd(b.dropped)}</td></tr>}
           {!estimate && <tr className="total"><th scope="row">{words.toPay}</th><td>{usd(b.left)}</td></tr>}
+          {/* It is not part of the sum. */}
+          {b.returned.map((p, i) => <tr key={i}><th scope="row">{words.returned(p.day)}</th><td>{usd(p.amount)}</td></tr>)}
         </tbody>
       </table>
       {b.before && <p>{words.before(b.before)}</p>}
