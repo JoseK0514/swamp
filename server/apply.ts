@@ -5,9 +5,11 @@ import { load } from './data.ts'
 /**
  * Runs the files of db/ that this database does not have yet, in order, and writes down their names.
  * All of it happens or none of it. `from` is for a database whose first files were run by hand: the ones before it are only written down.
+ * `only` is for server/copy.ts, which puts rows back in the tables of another day.
  */
-export async function applyFiles(db: pg.ClientBase, from?: string) {
-  const files = readdirSync('db').filter((f) => f.endsWith('.sql')).sort()
+export async function applyFiles(db: pg.ClientBase, from?: string, only?: string[]) {
+  const here = readdirSync('db').filter((f) => f.endsWith('.sql')).sort(), files = only ?? here
+  if (only?.some((f) => !here.includes(f))) throw new Error('This needs a newer version of the software: db/ does not have all of its files.')
   await db.query('begin')
   try {
     await db.query('select pg_advisory_xact_lock(1)')
@@ -24,7 +26,7 @@ export async function applyFiles(db: pg.ClientBase, from?: string) {
     for (const file of ran) await db.query(readFileSync(`db/${file}`, 'utf8'))
     for (const file of [...noted, ...ran]) await db.query('insert into applied (file) values ($1)', [file])
     // Reads every column that the software uses, so a wrong --from fails here and changes nothing.
-    await load(db, 'main')
+    if (!only) await load(db, 'main')
     await db.query('commit')
     return { noted, ran }
   } catch (error) {

@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import pg from 'pg'
 import { DEFAULTS, type Company } from '../src/domain/types.ts'
 import type { Action } from '../src/domain/actions.ts'
 import { applyFiles } from './apply.ts'
+import { readCopy, restore } from './copy.ts'
 import { addCompany, change } from './data.ts'
 import { BadInput, companyName, readAction } from './input.ts'
 
-// The commands that prepare a database: npm run db:apply and npm run db:owner. README.md explains both.
+// The commands that prepare a database: npm run db:apply, npm run db:owner and npm run db:restore. README.md explains them.
 
-const HELP = 'npm run db:apply [-- --from 003]\nnpm run db:owner -- "Name" name@example.com ["Company"]'
+const HELP = 'npm run db:apply [-- --from 003]\nnpm run db:owner -- "Name" name@example.com ["Company"]\nnpm run db:restore -- 2026-12-24.jsonl.gz [--look]'
 
 const command = { id: 'command', name: '', email: null, role: 'owner', active: true } as const
 /** The same rules as in the site, but nobody has to be there yet. */
@@ -46,6 +48,21 @@ async function addOwner(pool: pg.Pool, name: string, email: string, company?: st
 
 async function main([command, ...rest]: string[]) {
   const apply = command === 'apply' && (!rest.length || (rest.length === 2 && rest[0] === '--from'))
+  const back = command === 'restore' && rest[0] && (rest.length === 1 || (rest.length === 2 && rest[1] === '--look'))
+  if (back) {
+    const data = readFileSync(rest[0]), { at, tables } = readCopy(data)
+    console.log(`Copy of ${at}. It is whole.\n${tables.map((t) => `  ${t.name}: ${t.rows}`).join('\n')}`)
+    if (rest[1]) return
+    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is missing. Put the address of the empty database before the command.')
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 15_000 })
+    await db.connect()
+    try {
+      const { ran, lost } = await restore(db, data)
+      console.log(`Restored, and every row is the same as in the copy.${ran.length ? ` Then applied: ${ran.join(', ')}` : ''}`)
+      if (lost) console.log(`${lost} photos had their picture only in the old database, and it is not here.`)
+    } finally { await db.end() }
+    return
+  }
   if (!apply && !(command === 'owner' && (rest.length === 2 || rest.length === 3))) throw new Error(HELP)
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is missing. Put it in .env.local or before the command.')
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 15_000 })
