@@ -419,11 +419,12 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const { name = f.name, folder = f.folder } = a.set
       // Into a folder that is private by itself, a file goes in private, unless the owner says otherwise.
       const hidden = a.set.private ?? (f.private || (folder !== f.folder && privateByDefault(folder)))
+      // The type never changes, so the end of the name does not either.
+      const called = typeOf(name) === f.type ? name : name + f.name.slice(f.name.lastIndexOf('.'))
       return yes({
-        // The type never changes, so the end of the name does not either.
-        files: put(s.files, { ...f, name: typeOf(name) === f.type ? name : name + f.name.slice(f.name.lastIndexOf('.')), folder, private: hidden }),
-        // Its line in the history says its name, so the same people see both.
-        notes: hidden === f.private ? s.notes : s.notes.map((n) => (n.data?.code === 'file' && n.data.file === f.id ? { ...n, private: hidden } : n)),
+        files: put(s.files, { ...f, name: called, folder, private: hidden }),
+        // Its line in the history says the same name to the same people. An old name can have what only the owners should read.
+        notes: hidden === f.private && called === f.name ? s.notes : s.notes.map((n) => (n.data?.code === 'file' && n.data.file === f.id ? { ...n, private: hidden, data: { ...n.data, name: called } } : n)),
       })
     }
     case 'removeFile': {

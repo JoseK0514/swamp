@@ -30,7 +30,7 @@ function Line({ note }: { note: Note }) {
     return (
       <li className="relative flex gap-3 pb-4 text-xs/5 text-soft">
         <span className="z-1 grid h-5 w-7 shrink-0 place-items-center bg-white">{note.data.code === 'moved' ? <PhaseMark phase={note.data.to} className="size-3.5" /> : Shape && <Shape aria-hidden="true" className="size-3.5" />}</span>
-        <span className="min-w-0 grow">{name ? <><span className="font-medium text-ink">{note.by ? name.split(' ')[0] : name}</span> {words}</> : words.charAt(0).toUpperCase() + words.slice(1)}</span>{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time className="shrink-0">{when(note.at)}</time>
+        <span className="min-w-0 grow wrap-anywhere">{name ? <><span className="font-medium text-ink">{note.by ? name.split(' ')[0] : name}</span> {words}</> : words.charAt(0).toUpperCase() + words.slice(1)}</span>{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time className="shrink-0">{when(note.at)}</time>
       </li>
     )
   }

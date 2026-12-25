@@ -92,7 +92,7 @@ export function answerByLink(s: State, link: Pick<Link, 'estimate'>, ask: LinkAn
   const e = s.estimates.find((x) => x.id === link.estimate), name = ask.name.trim(), said = ask.said.trim()
   if (!e || estimateState(s.estimates, e, now.today) !== 'pending') return { ok: false, problem: 'closed' }
   if (ask.total !== totalOf(e)) return { ok: false, problem: 'changed' }
-  if (ask.answer === 'approved' ? name.length < 2 || name.length > 120 : ask.answer === 'changes' && !said) return { ok: false, problem: 'missing' }
+  if (ask.answer === 'approved' ? !/[\p{L}\p{N}].*[\p{L}\p{N}]/su.test(name) || name.length > 120 : ask.answer === 'changes' && !said) return { ok: false, problem: 'missing' }
   // Without `due` the job keeps the date that it has.
   const r = act(s, CUSTOMER, { do: 'answerEstimate', id: e.id, answer: ask.answer, day: now.today, who: name, said }, now, { id: ask.id })
   return r.ok ? r : { ok: false, problem: 'closed' }

@@ -710,6 +710,12 @@ describe('files', () => {
     expect(JSON.stringify(viewFor(run(hidden, elena, { do: 'removeFile', id: 'x' }), marta))).not.toMatch(/SECRETO/)
     expect(viewFor(run(hidden, elena, { do: 'editFile', id: 'x', set: { private: false } }), marta).files).toEqual(viewFor(s, marta).files)
   })
+  it('forgets the old name of a file, which can say what only the owners should read', () => {
+    let s = run(add(base, elena, { name: 'SECRETO 900.pdf', private: true }), elena, { do: 'editFile', id: 'x', set: { name: 'Plan' } })
+    s = run(s, elena, { do: 'editFile', id: 'x', set: { private: false } })
+    expect(JSON.stringify(viewFor(s, marta))).toMatch(/Plan\.pdf/)
+    expect(JSON.stringify(viewFor(s, marta))).not.toMatch(/SECRETO/)
+  })
   it('makes a file private when it goes into a private folder, unless the owner says otherwise', () => {
     const edit = (set: Extract<Action, { do: 'editFile' }>['set']) => get(run(base, elena, { do: 'editFile', id: 'f1', set }), 'f1')
     expect(edit({ folder: 'receipts' })).toMatchObject({ folder: 'receipts', private: true })

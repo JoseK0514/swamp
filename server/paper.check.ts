@@ -122,6 +122,7 @@ describe('an answer', () => {
     expect(mails).toHaveLength(1)
   })
   it('sends the owners one email without the amount, the name or the words', async () => {
+    expect((await ask(OPEN, answer({ name: 'Rose \ud83d', total }))).status).toBe(400)
     await ask(OPEN, answer({ answer: 'changes', name: 'Rose Example', said: 'PRIVATE WORDS', total }))
     expect(mails).toHaveLength(1)
     expect([mails[0].to, mails[0].subject]).toEqual([['elena@example.com'], 'NEVORA Field: E2026-002 changes requested / piden un cambio'])

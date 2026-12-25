@@ -263,7 +263,7 @@ describe('an answer by link', () => {
     expect(byLink(back, 'e', answer({ id: 'a2' })).ok).toBe(true)
   })
   it('needs a name to approve, words to ask for a change, and the total of the paper', () => {
-    expect([answer({ name: ' R ' }), answer({ answer: 'changes' }), answer({ total: 1200 })].map((a) => { const r = byLink(waits, 'e', a); return r.ok ? null : r.problem })).toEqual(['missing', 'missing', 'changed'])
+    expect([answer({ name: ' R ' }), answer({ name: '\u200b\u200b' }), answer({ answer: 'changes' }), answer({ total: 1200 })].map((a) => { const r = byLink(waits, 'e', a); return r.ok ? null : r.problem })).toEqual(['missing', 'missing', 'missing', 'changed'])
     expect(byLink(waits, 'e', answer({ answer: 'declined', name: '' })).ok).toBe(true)
   })
 })

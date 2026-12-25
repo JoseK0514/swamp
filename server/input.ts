@@ -11,7 +11,8 @@ const fail = (): never => { throw new BadInput('input') }
 const text = (max: number, min = 0): Check<string> => (v) => {
   if (typeof v !== 'string') return fail()
   const clean = v.trim()
-  return clean.length < min || clean.length > max || clean.includes('\0') ? fail() : clean
+  // Half of an emoji cannot be saved.
+  return clean.length < min || clean.length > max || clean.includes('\0') || /\p{Cs}/u.test(clean) ? fail() : clean
 }
 export const id: Check<string> = (v) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : fail())
 const day: Check<string> = (v) => {
@@ -107,11 +108,13 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),
   removeFile: object(only),
 }
+/** Words of a customer, without the signs that turn the text around them. */
+const plain = (max: number): Check<string> => (v) => text(max)(text(max)(v).replace(/[\u202a-\u202e\u2066-\u2069]/g, ''))
 /** What the customer's page sends. src/domain/paper.ts decides the rest. */
 export const readPaper: Check<PaperRequest> = (v) => {
   const { do: name, ...rest } = (typeof v === 'object' && v ? v : {}) as { do?: unknown }
   if (name === 'open') return { do: 'open', ...object({})(rest) }
-  return name === 'answer' ? { do: 'answer', ...object({ id, answer: oneOf('approved', 'changes', 'declined'), name: text(MAX.who), said: text(MAX.said), total: money })(rest) } : fail()
+  return name === 'answer' ? { do: 'answer', ...object({ id, answer: oneOf('approved', 'changes', 'declined'), name: plain(MAX.who), said: plain(MAX.said), total: money })(rest) } : fail()
 }
 /** What a phone says about a file before sending it. src/domain/files.ts decides the rest. */
 export const readFile = object({ id, job: orNull(id), folder, name: fileName, type: text(200), size: number(0, Number.MAX_SAFE_INTEGER), private: yes })
