@@ -5,15 +5,16 @@ import { MAX } from '../domain/actions'
 import { approvalMove } from '../domain/due'
 import { answerLine, approvedNow, depositDue, estimateState, finishedOf, pendingOf, priceOf, sum, taxOf, totalOf } from '../domain/money'
 import { addDays } from '../domain/time'
-import { DEFAULTS, type Estimate, type Lang } from '../domain/types'
+import { DEFAULTS, type Estimate } from '../domain/types'
 import { waiting } from '../domain/work'
 import { titleOf, useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { useDueLimit } from '../screens/job/DateSheet'
 import { newId, useStore } from '../store'
-import { useAct, useSay } from '../ui/bits'
+import { useSay } from '../ui/bits'
+import { Grow } from '../ui/flow'
 import { Amount, Ask, Button, Choices, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
-import { Finished, Line, LinkButton, Missing, More, PaperMenu, usePaper, useWhoSees } from './Finished'
+import { Finished, Line, LinkButton, Missing, More, Numbered, PaperMenu, PrintsIn, usePaper, useWhoSees } from './Finished'
 import { InvoiceForm } from './InvoiceSheet'
 
 /** A draft can be edited. A finished estimate only takes the client's answer: a new price is a new estimate. `answering` starts at the two answers. The next price and the deposit open in the same place. */
@@ -21,33 +22,24 @@ export function EstimateSheet({ id: first, job, onClose, answering }: { id: stri
   const { view } = useStore()
   const owner = view.owner!
   const [id, setId] = useState(first), [deposit, setDeposit] = useState<{ id: string; estimate: string } | null>(null)
+  /** The one that was finished here, so its paper arrives with the big mark. */
+  const [mine, setMine] = useState('')
   const estimate = owner.estimates.find((e) => e.id === id)
   return (
     <Frame>
       {deposit ? <InvoiceForm id={deposit.id} job={job} deposit={deposit.estimate} onClose={onClose} />
-        : estimate?.sent ? <Sent key={id} e={estimate} onClose={onClose} answering={answering && id === first} onReprice={() => setId(owner.estimates.find((e) => e.job === job && !e.sent)?.id ?? newId())} onDeposit={() => setDeposit({ id: owner.invoices.find((i) => i.job === job && !i.sent && i.kind === 'deposit')?.id ?? newId(), estimate: id })} />
-        : <Draft key={id} id={id} job={job} onClose={onClose} />}
+        : estimate?.sent ? <Sent key={id} e={estimate} fresh={mine === id} onClose={onClose} answering={answering && id === first} onReprice={() => setId(owner.estimates.find((e) => e.job === job && !e.sent)?.id ?? newId())} onDeposit={() => setDeposit({ id: owner.invoices.find((i) => i.job === job && !i.sent && i.kind === 'deposit')?.id ?? newId(), estimate: id })} />
+        : <Draft key={id} id={id} job={job} onFinish={() => setMine(id)} onClose={onClose} />}
     </Frame>
   )
 }
 
-/** The language of the customer's papers, and the button that changes it. */
-function PrintsIn({ place: id }: { place: string }) {
-  const { view } = useStore()
-  const { tx } = useLang()
-  const act = useAct()
-  const { id: _, ...place } = view.owner!.places.find((p) => p.id === id)!, other: Lang = place.lang === 'es' ? 'en' : 'es'
-  return (
-    <div className="text-sm text-soft"><p>{place.lang === 'es' ? tx('El papel sale en español.', 'The paper prints in Spanish.') : tx('El papel sale en inglés.', 'The paper prints in English.')} {tx('Lo que escribes sale tal cual.', 'What you type stays as you wrote it.')}</p>
-      <Button look="quiet" size="sm" className="-ml-3 text-brand pointer-coarse:min-h-11" onClick={() => act({ do: 'savePlace', id, place: { ...place, lang: other } })}>{other === 'es' ? tx('Cambiar a español', 'Change to Spanish') : tx('Cambiar a inglés', 'Change to English')}</Button></div>
-  )
-}
-
-function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => void }) {
+function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFinish: () => void; onClose: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { short } = useLabels()
-  const { save, busy, trouble } = useSave()
+  const { save, trouble } = useSave()
+  const say = useSay()
   const owner = view.owner!
   const taxName = owner.settings[0]?.taxName ?? DEFAULTS.taxName
   const order = owner.orders.find((o) => o.id === job)!
@@ -70,7 +62,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
   if (!from) setFrom(now)
   const estimate = { job, what: what.trim(), amount: Number(amount) || 0, taxRate: tax === '' ? null : Number(tax), until: chosen, deposit: Number(deposit) || null, replaces: is === 'replaces' ? approved.map((e) => e.id) : is === 'extra' ? [] : null }
   const total = totalOf(estimate), price = priceOf(owner, job)
-  const finish = async () => { if (!await save({ do: 'sendEstimate', id, estimate: { ...estimate, until }, day: sent, total, from: (from ?? now).total })) setFrom(null) }
+  const finish = async () => { onFinish(); if (!await save({ do: 'sendEstimate', id, estimate: { ...estimate, until }, day: sent, total, from: (from ?? now).total })) setFrom(null) }
   const draft = { do: 'saveEstimate' as const, id, estimate }
   return (
     <Sheet
@@ -78,9 +70,9 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
       note={tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}
       footer={<>
-        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (await save({ do: 'dropEstimate', id })) onClose() }}>{tx('Borrar', 'Delete')}</Button>}
-        <Button onClick={async (e) => { flushSync(() => setFinishing(false)); if (complete(e) && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
-        <Button look="main" busy={busy} onClick={async (e) => { flushSync(() => setFinishing(true)); if (complete(e)) await finish() }}>{tx('Terminar estimado', 'Finish estimate')}</Button>
+        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropEstimate', id })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
+        <Button onClick={async (e) => { flushSync(() => setFinishing(false)); if (!complete(e) || !await save(draft)) return; onClose(); say(tx('Borrador guardado', 'Draft saved')) }}>{tx('Guardar borrador', 'Save draft')}</Button>
+        <Button look="main" onClick={async (e) => { flushSync(() => setFinishing(true)); if (complete(e)) await finish() }}>{tx('Terminar estimado', 'Finish estimate')}</Button>
       </>}
     >
       <p className="text-soft">{titleOf(order)}</p>
@@ -91,7 +83,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
         <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
         <Amount label={tx('Depósito para empezar, $', 'Deposit to start, $')} optional min={0.01} max={total || MAX.money} value={deposit} onValue={setDeposit} />
       </div>
-      <Facts><Fact label={taxName}>{usd(taxOf(estimate))}</Fact><Fact label="Total">{usd(total)}</Fact>{!!estimate.deposit && estimate.deposit <= total && <Fact label={tx('Después del depósito', 'After the deposit')}>{usd(sum([total, -estimate.deposit]))}</Fact>}</Facts>
+      <Grow><Facts><Fact label={taxName}>{usd(taxOf(estimate))}</Fact><Fact label="Total">{usd(total)}</Fact>{!!estimate.deposit && estimate.deposit <= total && <Fact label={tx('Después del depósito', 'After the deposit')}>{usd(sum([total, -estimate.deposit]))}</Fact>}</Facts></Grow>
       {price !== null && <Choices label={tx('¿Qué es este precio?', 'What is this price?')} optional={!finishing} missing={tx('Escoge si reemplaza o se suma.', 'Choose if it replaces or adds up.')} className="sm:grid-cols-2" value={is} onChange={setIs} items={[
         { id: 'replaces', name: tx('Reemplaza el aprobado', 'Replaces the approved one'), about: tx(`El trabajo costará ${usd(total)}`, `The job will cost ${usd(total)}`) },
         { id: 'extra', name: tx('Es trabajo extra', 'It is extra work'), about: tx('Se suma: ', 'It adds up: ') + `${usd(price)} + ${usd(total)} = ${usd(sum([price, total]))}` },
@@ -107,7 +99,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
   )
 }
 
-function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Estimate; onClose: () => void; answering?: boolean; onReprice: () => void; onDeposit: () => void }) {
+function Sent({ e, fresh, onClose, answering = false, onReprice, onDeposit }: { e: Estimate; fresh: boolean; onClose: () => void; answering?: boolean; onReprice: () => void; onDeposit: () => void }) {
   const { view, today, send } = useStore()
   const { tx } = useLang()
   const { short } = useLabels()
@@ -136,7 +128,7 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
     onClose()
     // Taking back the customer's own answer is another question.
     if (e.linkAt) return say(sent.answer === 'approved' ? tx(`${e.who} ya lo aprobó por el enlace.`, `${e.who} already approved it by link.`) : tx('El cliente ya había contestado lo mismo por el enlace.', 'The customer had already given that answer by link.'))
-    say({ approved: tx('Aprobado', 'Approved'), declined: tx('No aprobado', 'Declined'), changes: tx('Cambio anotado', 'Change noted'), withdrawn: tx('Estimado retirado', 'Estimate withdrawn') }[sent.answer], [{ do: 'undoAnswer', id: e.id, line: answerLine(owner, e) }, ...(sent.settled ? [{ do: 'settleOrder', id: order.id, settled: true } as const] : [])])
+    say({ approved: tx('Aprobado', 'Approved'), declined: tx('No aprobado', 'Declined'), changes: tx('Cambio anotado', 'Change noted'), withdrawn: tx('Estimado retirado', 'Estimate withdrawn') }[sent.answer], [{ do: 'undoAnswer', id: e.id, line: answerLine(owner, e) }, ...(sent.settled ? [{ do: 'settleOrder', id: order.id, settled: true } as const] : [])], sent.answer === 'approved' ? <><Numbered name={tx('Estimado', 'Estimate')} number={e.number} />, {usd(totalOf(e))}</> : undefined)
   }, [sent])
   // Whoever has this open has seen what the customer said.
   useEffect(() => { if (e.unseen) void send({ do: 'seeAnswer', id: e.id }) }, [e.unseen])
@@ -151,7 +143,7 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
   const submit = () => { if (form.answer) void reply(form.answer, { day: form.day, who: form.who.trim(), said: form.answer === 'approved' ? '' : form.said.trim(), ...(form.answer === 'approved' && (form.due || null) !== old && { due: form.due || null }) }) }
   return (
     <><Sheet
-      title={`${tx('Estimado', 'Estimate')} ${e.number}`} onClose={onClose} onSubmit={open && waits ? submit : undefined} note={shares && link ? who : undefined}
+      title={<Numbered name={tx('Estimado', 'Estimate')} number={e.number} />} onClose={onClose} onSubmit={open && waits ? submit : undefined} note={shares && link ? who : undefined}
       footer={<>
         <PaperMenu row={e}>
           {undoes && !(state === 'changes' || state === 'declined') && <DropdownMenuItem onSelect={() => setUndo({ line: answerLine(owner, e) })}>{tx('Deshacer respuesta', 'Undo answer')}</DropdownMenuItem>}
@@ -159,22 +151,24 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
         </PaperMenu>
         {open && waits ? <><Button onClick={() => setOpen(false)}>{tx('Volver', 'Go back')}</Button><Button key="save" look="main" type="submit" busy={busy}>{tx('Guardar respuesta', 'Save answer')}</Button></> : <>
           {undoes && (state === 'changes' || state === 'declined') && <Button onClick={() => setUndo({ line: answerLine(owner, e) })}>{tx('Deshacer respuesta', 'Undo answer')}</Button>}
+          {/* On this side, so the button that was pressed stays under the finger. */}
+          {shares && link?.shared && <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
           {shares && <LinkButton key="link" row={e} look={link?.shared ? 'plain' : 'main'} />}
-          {reprices ? <Button look="main" onClick={onReprice}>{tx('Hacer precio nuevo', 'Make a new price')}</Button> : deposit ? <Button look="main" onClick={onDeposit}>{tx('Pedir el depósito', 'Ask for the deposit')}</Button> : (!shares || link?.shared) && <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
+          {reprices ? <Button look="main" onClick={onReprice}>{tx('Hacer precio nuevo', 'Make a new price')}</Button> : deposit ? <Button look="main" onClick={onDeposit}>{tx('Pedir el depósito', 'Ask for the deposit')}</Button> : !shares && <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
         </>}
       </>}
     >
-      {other && <p role="alert" className="font-medium">{tx('Ya había una respuesta. Mírala aquí.', 'There was already an answer. See it here.')}</p>}
-      <Finished row={e} amount={totalOf(e)} lines={<>
+      <Grow show>{other && <p role="alert" className="font-medium">{tx('Ya había una respuesta. Mírala aquí.', 'There was already an answer. See it here.')}</p>}</Grow>
+      <Finished row={e} fresh={fresh} amount={totalOf(e)} lines={<>
         {!!e.taxRate && <Line name={tx(`Incluye ${taxName}`, `Includes ${taxName}`)}>{usd(taxOf(e))}</Line>}
         {!!e.deposit && <Line name={tx('Depósito para empezar', 'Deposit to start')}>{usd(e.deposit)}</Line>}
       </>}>
-        {waits && !open && <section ref={answers} tabIndex={-1} aria-labelledby="answers" className="outline-none">
+        <Grow>{waits && !open && <section ref={answers} tabIndex={-1} aria-labelledby="answers" className="outline-none">
           <h3 id="answers" className="mb-2 font-semibold">{tx('¿Qué dijo el cliente?', 'What did the customer say?')}</h3>
-          <div className="grid grid-cols-2 gap-2 max-[19rem]:grid-cols-1 *:h-auto *:min-h-9 *:whitespace-normal pointer-coarse:*:min-h-11"><Button busy={busy && !open} onClick={() => reply('approved')}>{tx('Aprobado', 'Approved')}</Button><Button busy={busy && !open} onClick={() => reply('declined')}>{tx('No aprobado', 'Declined')}</Button></div>
+          <div className="grid grid-cols-2 gap-2 max-[19rem]:grid-cols-1 *:h-auto *:min-h-9 *:whitespace-normal pointer-coarse:*:min-h-11"><Button onClick={() => reply('approved')}>{tx('Aprobado', 'Approved')}</Button><Button onClick={() => reply('declined')}>{tx('No aprobado', 'Declined')}</Button></div>
           <Button look="quiet" size="sm" className="mt-1 -ml-3 h-auto text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={() => setOpen(true)}>{tx('Otro día u otra persona', 'Another day or person')}</Button>
-        </section>}
-        {waits && open && <AnswerFields e={e} form={form} set={setForm} was={old} />}
+        </section>}</Grow>
+        <Grow show>{waits && open && <AnswerFields e={e} form={form} set={setForm} was={old} />}</Grow>
       </Finished>
       {trouble}
     </Sheet>
@@ -201,10 +195,10 @@ function AnswerFields({ e, form, set, was }: { e: Estimate; form: AnswerForm; se
         </Select>
         <Field label={tx('Día', 'Day')} type="date" required min={e.sent!} max={today} value={day} onChange={(x) => set({ ...form, day: x.target.value })} />
       </div>
-      {(answer === 'changes' || answer === 'declined') && <Field label={answer === 'changes' ? tx('Qué quiere cambiar', 'What they want to change') : tx('Por qué', 'Why')} required={answer === 'changes'} optional={answer === 'declined'} missing={tx('Escribe qué quiere cambiar.', 'Write what they want to change.')} lines={3} maxLength={MAX.said} value={said} onChange={(x) => set({ ...form, said: x.target.value })} />}
+      <Grow>{(answer === 'changes' || answer === 'declined') && <Field label={answer === 'changes' ? tx('Qué quiere cambiar', 'What they want to change') : tx('Por qué', 'Why')} required={answer === 'changes'} optional={answer === 'declined'} missing={tx('Escribe qué quiere cambiar.', 'Write what they want to change.')} lines={3} maxLength={MAX.said} value={said} onChange={(x) => set({ ...form, said: x.target.value })} />}</Grow>
       <Field label={tx('Quién contestó', 'Who answered')} optional maxLength={MAX.who} value={who} onChange={(x) => set({ ...form, who: x.target.value })} />
       {/* The promise is made now. A date that nobody touches does not travel, so the job keeps the one it has. */}
-      {answer === 'approved' && waiting(order) && <Field label={tx('Fecha límite', 'Due date')} type="date" optional wrong={limit(due)} hint={due && due === was && due < today ? tx('Ese día ya pasó. Pon el nuevo.', 'That day has passed. Set the new one.') : undefined} value={due} onChange={(x) => set({ ...form, due: x.target.value })} />}
+      <Grow>{answer === 'approved' && waiting(order) && <Field label={tx('Fecha límite', 'Due date')} type="date" optional wrong={limit(due)} hint={due && due === was && due < today ? tx('Ese día ya pasó. Pon el nuevo.', 'That day has passed. Set the new one.') : undefined} value={due} onChange={(x) => set({ ...form, due: x.target.value })} />}</Grow>
     </Opened>
   )
 }

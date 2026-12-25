@@ -54,7 +54,7 @@ export function Tabs<T extends string>({ label, items, value, onChange }: { labe
 let saving = 0
 
 /** The sheet that a shell shows now. `written`: somebody put something in it that is not saved. */
-interface Inside { frame: boolean; close: () => void; leave: () => void; written: boolean; /** How tall its content was. */ height?: number }
+interface Inside { frame: boolean; close: () => void; leave: () => void; written: boolean; /** How tall it was. */ height?: number }
 const InShell = createContext<Inside | null>(null)
 
 /** The X, Escape and Back leave the same way. With something written, they ask first. While it saves, they wait. */
@@ -81,7 +81,7 @@ export const Frame = ({ children }: { children: ReactNode }) => <Shell frame>{ch
 /** A sheet over the one of a frame, such as a question. The one below keeps what was written. */
 export const Over = ({ children }: { children: ReactNode }) => <InShell value={null}>{children}</InShell>
 
-type SheetProps = { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; note?: ReactNode; /** Something changed without typing in it. */ written?: boolean; onSubmit?: () => void }
+type SheetProps = { title: ReactNode; onClose: () => void; children: ReactNode; footer: ReactNode; note?: ReactNode; /** Something changed without typing in it. */ written?: boolean; onSubmit?: () => void }
 /** A form over the page. On a phone it rises from the bottom, near the thumb. `note` is what to know before the main button. */
 export const Sheet = (props: SheetProps) => (useContext(InShell)?.frame ? <Form {...props} /> : <Shell><Form {...props} /></Shell>)
 function Form({ title, onClose, children, footer, note, written, onSubmit }: SheetProps) {
@@ -90,28 +90,36 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
   useEffect(() => { inside.close = onClose })
   // The next one in the same frame starts with nothing written.
   useEffect(() => { inside.written = false }, [inside])
-  const buttons = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null)
+  const whole = useRef<HTMLFormElement>(null), buttons = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null)
   useFloor(buttons)
   // It takes the place of the one before in the same frame, which can be shorter or longer.
   const [second] = useState(() => inside.height !== undefined)
   useLayoutEffect(() => {
-    const el = body.current!
-    if (inside.height !== undefined) from(el, inside.height)
+    const el = whole.current!, part = body.current!
+    // The buttons can take another height too, and the edge of the sheet still starts where it was.
+    if (inside.height !== undefined) from(part, inside.height - el.offsetHeight + part.offsetHeight)
     const seen = new ResizeObserver(() => { inside.height = el.offsetHeight })
     seen.observe(el)
     return () => seen.disconnect()
   }, [inside])
   useEffect(() => { if (written) inside.written = true }, [inside, written])
   return (
-    <form className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto rounded-[inherit]" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
+    <form ref={whole} className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto rounded-[inherit]" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2.5 pr-3 pl-5">
         <DialogTitle className="text-base leading-6">{title}</DialogTitle>
         <Button look="quiet" icon="close" aria-label={tx('Cerrar', 'Close')} onClick={() => inside.leave()} />
       </header>
       {/* With large text the buttons take several rows. The fields keep some room, and then the whole form scrolls. */}
-      <div ref={body} className={cn('min-h-24 grow space-y-5 overflow-y-auto overscroll-contain px-5 py-5', second && 'arrive')}>{children}{note && <p className="text-sm min-[19rem]:hidden">{note}</p>}</div>
+      <div ref={body} className={cn('min-h-24 grow overflow-y-auto overscroll-contain px-5 py-5', second && 'arrive')}>
+        {/* Not in the box that scrolls: it would count the gap over a closed part as more to scroll. */}
+        <div className="space-y-5">{children}</div>
+        {note && <p className="pt-5 text-sm min-[19rem]:hidden">{note}</p>}
+      </div>
       <ToastRoom />
-      <footer ref={buttons} className="sticky bottom-0 flex bg-white shrink-0 *:max-w-full *:[button]:h-auto *:[button]:min-h-9 *:[button]:whitespace-normal pointer-coarse:*:[button]:min-h-11 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{note && <p className="w-full pb-1 text-sm max-[19rem]:hidden">{note}</p>}{footer}</footer>
+      <footer ref={buttons} className="sticky bottom-0 shrink-0 border-t border-line bg-white px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="max-[19rem]:hidden"><Grow className="pb-3">{note && <p className="text-sm">{note}</p>}</Grow></div>
+        <div className="flex flex-wrap items-center justify-end gap-2 *:max-w-full *:[button]:h-auto *:[button]:min-h-9 *:[button]:whitespace-normal pointer-coarse:*:[button]:min-h-11">{footer}</div>
+      </footer>
     </form>
   )
 }

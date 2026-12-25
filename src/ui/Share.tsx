@@ -7,6 +7,7 @@ import { useLang } from '../lang'
 import { paperWords } from '../paperWords'
 import { DEMO, useStore } from '../store'
 import { useSay } from './bits'
+import { Done } from './flow'
 import { Button, Field, Over, Sheet } from './kit'
 
 /** A computer often has no menu to share, and then the link is copied. */
@@ -42,7 +43,7 @@ export function useShare(link: Link | undefined, paper: PaperView | null, again?
     else if (failure) toast.error(tx('No se anotó que lo compartiste.', 'We couldn’t note that you shared it.'), { duration: 20_000, action: { label: tx('Anotar otra vez', 'Try again'), onClick: () => void mark() } })
     return !failure
   }
-  const example = async () => { if (await mark()) say(tx('Compartido. Míralo como el cliente.', 'Shared. See it as the customer.'), { label: tx('Ver', 'See it'), go: () => become!('customer') }) }
+  const example = async () => { if (await mark()) say(paper?.kind === 'invoice' ? tx('Compartida', 'Shared') : tx('Compartido', 'Shared'), { label: tx('Ver como el cliente', 'See it as the customer'), go: () => become!('customer') }) }
   /** True when the link is in the clipboard. */
   const copy = async (): Promise<boolean> => {
     if (DEMO) { await example(); return false }
@@ -65,16 +66,18 @@ export function useShare(link: Link | undefined, paper: PaperView | null, again?
 }
 
 /** Opens the phone's menu with the link of a paper, or copies it. `full` names the paper, where nothing else on the screen does. An owner's page only. */
-export function ShareButton({ link, paper, again, look, full }: { link: Link; paper: PaperView; again?: boolean; look?: 'main' | 'plain'; full?: boolean }) {
+export function ShareButton({ link, paper, again, look, full, autoFocus }: { link: Link; paper: PaperView; again?: boolean; look?: 'main' | 'plain'; full?: boolean; autoFocus?: boolean }) {
   const { tx } = useLang()
   const say = useSay()
   const { share, field } = useShare(link, paper, again)
   const [copied, setCopied] = useState(false), [shown] = useState(Date.now)
   useEffect(() => { if (!copied) return; const end = setTimeout(() => setCopied(false), 4000); return () => clearTimeout(end) }, [copied])
-  const label = !hasMenu() ? (copied ? tx('Enlace copiado', 'Link copied') : tx('Copiar enlace', 'Copy link'))
-    : full ? (paper.kind === 'estimate' ? tx('Compartir estimado', 'Share estimate') : tx('Compartir factura', 'Share invoice'))
-    : again ? tx('Compartir otra vez', 'Share again') : tx('Compartir enlace', 'Share link')
+  /** Everything that it can say here, so it has the room of the longest one from the start and nothing beside it moves. */
+  const all = !hasMenu() ? [tx('Copiar enlace', 'Copy link'), ...(full ? [] : [<span className="inline-flex items-center gap-1.5"><Done className="size-4" />{tx('Enlace copiado', 'Link copied')}</span>])]
+    : full ? [paper.kind === 'estimate' ? tx('Compartir estimado', 'Share estimate') : tx('Compartir factura', 'Share invoice')]
+    : [tx('Compartir enlace', 'Share link'), tx('Compartir otra vez', 'Share again')]
+  const label = all[(hasMenu() ? again : copied) && !full ? 1 : 0]
   // It often takes the place of the button that finished the paper, and the second press of a double tap must not share it.
   // On a job the button changes to the next step at once, so a message says it.
-  return <><Button look={look} onClick={async () => { if (Date.now() - shown < 500) return; if (await share()) { if (full) say(tx('Enlace copiado', 'Link copied')); else setCopied(true) } }}><span aria-live="polite">{label}</span></Button>{field}</>
+  return <><Button look={look} autoFocus={autoFocus} onClick={async () => { if (Date.now() - shown < 500) return; if (await share()) { if (full) say(tx('Enlace copiado', 'Link copied')); else setCopied(true) } }}><span className="grid items-center justify-items-center *:[grid-area:1/1]">{all.map((words, i) => <span key={i} aria-hidden="true" className="invisible max-[19rem]:hidden">{words}</span>)}<span aria-live="polite">{label}</span></span></Button>{field}</>
 }

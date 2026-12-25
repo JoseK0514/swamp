@@ -10,7 +10,7 @@ import { addressOf, useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { useStore } from '../store'
-import { Flow } from './flow'
+import { Done, Flow } from './flow'
 
 // Small pieces that every screen shares. Buttons, menus, fields and dialogs come from src/components/ui.
 
@@ -69,7 +69,7 @@ export const Hint = ({ text, children }: { text: string; children: ReactNode }) 
 type Undo = Action | Action[] | (() => unknown)
 /** Another button in a message, in place of Undo. */
 type Go = { label: string; go: () => unknown }
-/** Says that something was done. With an undo it stays long enough to read it and press it. */
+/** Says that something was done. With an undo it stays long enough to read it and press it. `big` is for a payment or an approval: a second line that says where it leaves things, with the big mark. */
 export function useSay() {
   const { send } = useStore()
   const { tx } = useLang()
@@ -79,7 +79,7 @@ export function useSay() {
     if (typeof undo === 'function') return void undo()
     for (const action of [undo].flat()) { const failure = await send(action); if (failure) return fail(failure) }
   }
-  return Object.assign((said: string, undo?: Undo | Go) => void toast.success(said, undo && { duration: 10_000, action: 'go' in undo ? { label: undo.label, onClick: () => void undo.go() } : { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }), { fail })
+  return Object.assign((said: string, undo?: Undo | Go, big?: ReactNode) => void toast.success(said, { ...(big && { description: big, icon: <Done big className="size-9" />, classNames: { icon: 'size-9!' } }), ...(undo && { duration: 10_000, action: 'go' in undo ? { label: undo.label, onClick: () => void undo.go() } : { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }) }), { fail })
 }
 /** Saves one change. A problem appears as a message, and the answer says if it was saved. */
 export function useAct() {

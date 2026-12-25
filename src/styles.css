@@ -118,7 +118,10 @@
   /* ui/flow.tsx. Without `flow-root` the gaps above and below a closed box would become one. */
   .grow-box { display: flow-root; }
   [data-moving] { overflow: clip; transition: height var(--move) var(--arriving), margin-top var(--move) var(--arriving), opacity var(--move) var(--arriving); }
-  [data-moving='out'] { transition-duration: var(--leave); transition-timing-function: var(--leaving); }
+  /* The room closes at the pace of one that opens, so one part takes the place of another in one movement. Only the words leave faster. */
+  [data-moving='out'] { transition: height var(--move) var(--arriving), margin-top var(--move) var(--arriving), opacity var(--leave) var(--leaving); }
+  /* What leaves is the same picture, put back for a moment. Nothing in it arrives or draws itself again. */
+  :is([data-moving='out'], [data-slot='dialog-content'][data-state='closed']) :not(.wait) { animation: none; }
   [data-sliding] { background: var(--background); transition: translate var(--move) var(--arriving); }
   /* The line between two rows takes no room, so a row that leaves takes nothing else with it. */
   .rows > .grow-box:not(:first-child) > * { border-top: 1px solid var(--border); margin-top: -1px; }
@@ -190,6 +193,7 @@
 /* Large text on a phone: an amount goes under its words before it leaves the sheet. */
 @media screen and (max-width: 19rem) {
   .paper dl { grid-template-columns: 1fr; }
+  [data-sheet] .paper { padding: 0.75rem; }
   .paper :is(table, thead, tbody) { display: block; }
   .paper tr { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1em; padding: 0.5em 0; border-bottom: 1px solid var(--rule); }
   .paper .total { border-bottom-color: var(--ink); }
