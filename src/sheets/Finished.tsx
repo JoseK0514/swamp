@@ -12,7 +12,7 @@ import { cn } from '../lib/utils'
 import { newId, useStore } from '../store'
 import { useAct, useSay } from '../ui/bits'
 import { goTo } from '../ui/back'
-import { Ask, Button, Facts, Over } from '../ui/kit'
+import { Ask, Button, Over } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 import { PaperDoc } from '../ui/PaperDoc'
 import { hasMenu, ShareButton, useShare } from '../ui/Share'
@@ -48,8 +48,6 @@ export function Missing({ invoice, keep }: { invoice?: boolean; keep?: () => Pro
   return <div className="text-sm"><p>{says.join(' ')}</p><Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={async () => { if (!keep || await keep()) goTo('settings') }}>{keep ? tx('Guardar borrador y abrir Ajustes', 'Save draft and open Settings') : tx('Abrir Ajustes', 'Open Settings')}</Button></div>
 }
 
-/** The sums of a draft. With large text on a phone an amount needs the whole line. */
-export const Sums = ({ children }: { children: ReactNode }) => <div className="max-[19rem]:[&_dl]:grid-cols-1"><Facts>{children}</Facts></div>
 
 /** A name and its answer on one line. The last one can be the strongest. */
 export const Line = ({ name, strong, children }: { name: ReactNode; strong?: boolean; children: ReactNode }) => <div className={cn('flex items-center justify-between gap-4 py-2', strong && 'text-base font-semibold')}><dt className={cn('min-w-0', !strong && 'text-soft')}>{name}</dt><dd className="shrink-0 text-right tabular-nums">{children}</dd></div>

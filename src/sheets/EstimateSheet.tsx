@@ -12,8 +12,8 @@ import { useLang } from '../lang'
 import { useDueLimit } from '../screens/job/DateSheet'
 import { newId, useStore } from '../store'
 import { useAct, useSay } from '../ui/bits'
-import { Amount, Ask, Button, Choices, complete, Fact, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
-import { Finished, Line, LinkButton, Missing, More, PaperMenu, Sums, usePaper, useWhoSees } from './Finished'
+import { Amount, Ask, Button, Choices, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
+import { Finished, Line, LinkButton, Missing, More, PaperMenu, usePaper, useWhoSees } from './Finished'
 import { InvoiceForm } from './InvoiceSheet'
 
 /** A draft can be edited. A finished estimate only takes the client's answer: a new price is a new estimate. `answering` starts at the two answers. The next price and the deposit open in the same place. */
@@ -91,7 +91,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
         <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
         <Amount label={tx('Depósito para empezar, $', 'Deposit to start, $')} optional min={0.01} max={total || MAX.money} value={deposit} onValue={setDeposit} />
       </div>
-      <Sums><Fact label={taxName}>{usd(taxOf(estimate))}</Fact><Fact label="Total">{usd(total)}</Fact>{!!estimate.deposit && estimate.deposit <= total && <Fact label={tx('Después del depósito', 'After the deposit')}>{usd(sum([total, -estimate.deposit]))}</Fact>}</Sums>
+      <Facts><Fact label={taxName}>{usd(taxOf(estimate))}</Fact><Fact label="Total">{usd(total)}</Fact>{!!estimate.deposit && estimate.deposit <= total && <Fact label={tx('Después del depósito', 'After the deposit')}>{usd(sum([total, -estimate.deposit]))}</Fact>}</Facts>
       {price !== null && <Choices label={tx('¿Qué es este precio?', 'What is this price?')} optional={!finishing} missing={tx('Escoge si reemplaza o se suma.', 'Choose if it replaces or adds up.')} className="sm:grid-cols-2" value={is} onChange={setIs} items={[
         { id: 'replaces', name: tx('Reemplaza el aprobado', 'Replaces the approved one'), about: tx(`El trabajo costará ${usd(total)}`, `The job will cost ${usd(total)}`) },
         { id: 'extra', name: tx('Es trabajo extra', 'It is extra work'), about: tx('Se suma: ', 'It adds up: ') + `${usd(price)} + ${usd(total)} = ${usd(sum([price, total]))}` },

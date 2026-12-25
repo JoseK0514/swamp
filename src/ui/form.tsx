@@ -134,5 +134,5 @@ export function Opened({ title, children }: { title: string; children: ReactNode
 }
 
 /** Facts in pairs, the name small over its answer. */
-export const Facts = ({ children }: { children: ReactNode }) => <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg bg-muted px-4 py-3.5">{children}</dl>
+export const Facts = ({ children }: { children: ReactNode }) => <dl className="grid grid-cols-2 max-[19rem]:grid-cols-1 gap-x-6 gap-y-4 rounded-lg bg-muted px-4 py-3.5">{children}</dl>
 export const Fact = ({ label, children }: { label: string; children: ReactNode }) => <div className="min-w-0"><dt className="text-xs text-soft">{label}</dt><dd className="mt-0.5 font-medium tabular-nums">{children}</dd></div>

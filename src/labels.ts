@@ -1,7 +1,7 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
 import { estimateState, finishedOf, invoiceState, type Billing, type EstimateState, type InvoiceState } from './domain/money'
 import type { LinkState } from './domain/paper'
-import type { CrewOrder, Day, Estimate, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
+import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
 import { dayOf } from './domain/time'
 import { alone, lateBy, unknownBy, waiting, type Phase } from './domain/work'
 import type { FileFailure } from './files'
@@ -140,12 +140,6 @@ export function useLabels() {
   }
   const taskDay = (t: Pick<Task, 'done' | 'due'>): Said | null => t.done ? { text: tx(`hecha ${short(t.done)}`, `done ${short(t.done)}`), bad: false }
     : t.due ? { text: t.due === today ? tx('para hoy', 'due today') : t.due < today ? tx(`era para el ${short(t.due)}`, `was due ${short(t.due)}`) : tx(`para el ${short(t.due)}`, `due ${short(t.due)}`), bad: t.due < today } : null
-  const estimateLine = (e: Estimate): string => {
-    const state = estimateState(view.owner?.estimates ?? [e], e, today)
-    if (state === 'expired') return `${estimate.expired}${tx(' el', '')} ${short(e.until!)}`
-    if (state === 'pending') return tx(`Sin respuesta desde el ${short(e.sent!)}`, `No answer since ${short(e.sent!)}`)
-    return state === 'draft' || state === 'replaced' || !e.answered ? estimate[state] : `${estimate[state]}${tx(' el', '')} ${short(e.answered)}`
-  }
   const invoiceLine = (i: Invoice): Said => {
     const state = invoiceState(view.owner?.payments ?? [], i, today)
     if (state === 'late') return { text: tx(`Venció el ${short(i.due!)}`, `Was due ${short(i.due!)}`), bad: true }
@@ -162,7 +156,7 @@ export function useLabels() {
     return tx(`${names(n.people)} ya ${many ? 'tienen' : 'tiene'} otra visita a esa hora: ${other}.`, `${names(n.people)} already ${many ? 'have' : 'has'} another visit at that time: ${other}.`)
   }
   return {
-    words, only, alreadyAt, waitsFor, due, taskDay, estimateLine, invoiceLine, role, roleAbout,
+    words, only, alreadyAt, waitsFor, due, taskDay, invoiceLine, role, roleAbout,
     /** The day to look again at a job on hold. */
     checkOn: (day: Day) => tx(`Se revisa el ${short(day)}`, `Check on ${short(day)}`),
     /** Before a job goes to be checked or closed: the visits that are still to come. Closed, it leaves the schedule. */

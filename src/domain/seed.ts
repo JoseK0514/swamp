@@ -30,7 +30,7 @@ export function seed(today: Day): State {
   /** A made-up key that everybody can read here. A real one is 32 random letters. */
   const link = (n: number, paper: Pick<Link, 'estimate'> | Pick<Link, 'invoice'>, shared: number): Link => ({ id: `l${n}`, key: String(n).padStart(32, '0'), estimate: null, invoice: null, ...paper, shared: at(shared, '10:45'), opened: null, off: false })
   const s: State = {
-    settings: [{ id: 'main', company: 'Example Repair Co.', contact: '1 Example St, Kansas City, MO 64105\n816-555-0100', zone: HERE, state: 'MO', taxName: 'Sales tax', taxRate: 7, payDays: 30, phone: '816-555-0100', legal: '', howToPay: 'Zelle to 816-555-0100, or a check to Example Repair Co.' }],
+    settings: [{ id: 'main', company: 'Example Repair Co.', contact: '1 Example St, Kansas City, MO 64105', zone: HERE, state: 'MO', taxName: 'Sales tax', taxRate: 7, payDays: 30, phone: '816-555-0100', legal: '', howToPay: 'Zelle to 816-555-0100, or a check to Example Repair Co.' }],
     people: [
       { id: 'elena', name: 'Elena Rosado', email: 'elena@example.com', role: 'owner', active: true },
       { id: 'marta', name: 'Marta Kowalski', email: 'marta@example.com', role: 'crew', active: true },

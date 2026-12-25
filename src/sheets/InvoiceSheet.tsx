@@ -9,8 +9,8 @@ import { useLang } from '../lang'
 import { paperWords } from '../paperWords'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Amount, Ask, Button, complete, Fact, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
-import { Finished, Line, LinkButton, Missing, More, PaperMenu, Sums, usePaper, useWhoSees } from './Finished'
+import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
+import { Finished, Line, LinkButton, Missing, More, PaperMenu, usePaper, useWhoSees } from './Finished'
 import { equalPayment } from './standing'
 
 /** `paying` opens the fields of a payment at once. `deposit`: a new one asks for the deposit of that estimate. */
@@ -73,7 +73,7 @@ function Draft({ id, job, deposit, onClose }: Omit<Props, 'paying'>) {
         {!first && <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />}
       </div>
       {first ? <p className="text-sm text-soft">{tx('Sale sin impuesto. Se resta de la factura del trabajo.', 'It has no tax. It is subtracted from the invoice for the work.')}</p>
-        : <Sums><Fact label={taxName}>{usd(taxOf(invoice))}</Fact><Fact label="Total">{usd(totalOf(invoice))}</Fact>{credits.map((c) => <Fact key={c.invoice} label={tx(`Depósito, factura ${c.number}`, `Deposit, invoice ${c.number}`)}>-{usd(c.amount)}</Fact>)}{credits.length > 0 && <Fact label={tx('Por pagar', 'To pay')}><span className="text-base font-semibold">{usd(toPay)}</span></Fact>}</Sums>}
+        : <Facts><Fact label={taxName}>{usd(taxOf(invoice))}</Fact><Fact label="Total">{usd(totalOf(invoice))}</Fact>{credits.map((c) => <Fact key={c.invoice} label={tx(`Depósito, factura ${c.number}`, `Deposit, invoice ${c.number}`)}>-{usd(c.amount)}</Fact>)}{credits.length > 0 && <Fact label={tx('Por pagar', 'To pay')}><span className="text-base font-semibold">{usd(toPay)}</span></Fact>}</Facts>}
       {unpaid.map((c) => <p key={c.invoice} className="text-sm">{tx(`El depósito ${c.number} sigue sin pagar y se cobra aparte.`, `Deposit ${c.number} is still unpaid and is owed separately.`)}</p>)}
       <More summary={`${sent === today ? tx('Fecha de hoy', 'Dated today') : sent ? tx(`Fecha del ${short(sent)}`, `Dated ${short(sent)}`) : ''}, ${tx('vence el', 'due')} ${short(due)}`}>
         <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />
