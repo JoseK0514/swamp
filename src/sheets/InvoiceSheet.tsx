@@ -99,7 +99,8 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
       <PrintsIn place={order.place} />
       <Theirs other={theirs} onUse={use} />
       <Grow show>{other && <p role="alert" className="text-sm font-medium">{other.kind === 'deposit' ? tx(`Mientras tenías esto abierto se terminó la factura de depósito ${other.number}, de ${usd(totalOf(other))}.`, `Deposit invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`) : tx(`Mientras tenías esto abierto se terminó la factura ${other.number}, de ${usd(totalOf(other))}.`, `Invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`)}</p>}</Grow>
-      {trouble}
+      {/* The notice above says it already. */}
+      {theirs === undefined && trouble}
     </Sheet>
   )
 }
@@ -129,8 +130,8 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
   // Other buttons take the place of the one that opens the fields, and the second press of a double tap must not reach them.
   const start = (what: 'pay' | 'refund' = 'pay') => { since.current = Date.now(); setOpen(what) }, early = () => Date.now() - since.current < 500
   const [fresh] = useState(newId), other = owner.payments.filter((p) => p.id !== fresh)
-  /** What was left before this payment. After a lost answer it can be saved already, and the form still says the same. */
-  const before = opened === 'refund' ? sum([received, -paidOf(owner.refunds.filter((r) => r.id !== fresh), i.id)]) : sum([toPayOf(i), -paidOf(other, i.id)])
+  /** What was left before this payment, or what is missing of a closed one. After a lost answer it can be saved already, and the form still says the same. */
+  const before = opened === 'refund' ? sum([received, -paidOf(owner.refunds.filter((r) => r.id !== fresh), i.id)]) : gapsOf({ ...owner, payments: other }, i.job).find((g) => g.invoice === i.id)?.amount ?? sum([toPayOf(i), -paidOf(other, i.id)])
   /** All of it, until somebody types another amount. */
   const [typed, setAmount] = useState<string | null>(null), amount = typed ?? before.toFixed(2)
   const [day, setDay] = useState(today)

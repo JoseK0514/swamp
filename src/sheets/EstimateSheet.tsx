@@ -95,7 +95,8 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
       </More>
       <PrintsIn place={order.place} />
       <Theirs other={other} onUse={use} />
-      {trouble}
+      {/* The notice above says it already. */}
+      {other === undefined && trouble}
     </Sheet>
   )
 }

@@ -1,7 +1,7 @@
 import { CaretDownIcon } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 import { moneyNow } from '../domain/attention'
-import { balanceOf, draftToPay, invoiceState, moneyOf, toBill } from '../domain/money'
+import { balanceOf, draftToPay, gapsOf, invoiceState, moneyOf, toBill } from '../domain/money'
 import type { Day, State } from '../domain/types'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
@@ -81,7 +81,8 @@ export function Money() {
       setComing(null)
       if (failure) return say.fail(failure)
     }
-    setOpen({ id: l.invoice ? l.id : newId(), job: l.job })
+    // Money that is missing from a closed invoice is written there again. A new invoice would bill the same work twice.
+    setOpen({ id: l.invoice ? l.id : gapsOf(owner, l.job)[0]?.invoice ?? newId(), job: l.job })
   }
   const shown = [...lines[tab]].sort((a, b) => (sort.key === 'amount' ? (a.amount ?? 0) - (b.amount ?? 0) : (a[sort.key] ?? '').localeCompare(b[sort.key] ?? '')) * (sort.up ? 1 : -1))
   const heads: [Key | null, string][] = [['customer', tx('Cliente', 'Customer')], [null, tx('Factura', 'Invoice')], [null, tx('Estado', 'Status')], ['day', tab === 'owed' ? tx('Vence', 'Due') : tx('Fecha', 'Date')], ['amount', tab === 'owed' ? tx('Falta', 'Balance') : tab === 'toBill' ? tx('Monto', 'Amount') : tx('Cobrado', 'Collected')]]
