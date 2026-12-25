@@ -3,7 +3,7 @@ import { finishFile, startFile } from '../src/domain/files.ts'
 import { nowFor } from '../src/domain/time.ts'
 import type { Now, Person, Problem, Result, State } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
-import { bodyOf, enter, guard, Refused, reply, sameSite, signedOut, type Session } from './api.ts'
+import { bodyOf, enter, guard, left, Refused, reply, sameSite, type Session } from './api.ts'
 import { load, locked, save } from './data.ts'
 import { BadInput, id, readFile } from './input.ts'
 import type { Storage, Upload } from './storage.ts'
@@ -36,7 +36,7 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
     const change = (rule: (s: State, me: Person, now: Now) => Result) =>
       locked(pool, company, async (db) => {
         const before = await load(db, company)
-        const me = caller.me(before) ?? signedOut()
+        const me = caller.me(before) ?? left()
         const result = rule(before, me, nowFor(before, at))
         if (result.ok) await save(db, company, before, result.state)
         return { me, state: result.ok ? result.state : before, problem: result.ok ? undefined : result.problem }
@@ -50,7 +50,7 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
       if (asked === null) return { on: storage !== null }
       const file = read(id, asked)
       const state = await load(pool, company)
-      const seen = viewFor(state, caller.me(state) ?? signedOut(), caller).files.find((f) => f.id === file)
+      const seen = viewFor(state, caller.me(state) ?? left(), caller).files.find((f) => f.id === file)
       if (!seen) throw new Refused(404, 'file')
       if (!storage) throw new Refused(503, 'storage')
       return new Response(null, { status: 302, headers: { location: await storage.downloadUrl(key(file), seen.name, seen.type), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } })
@@ -71,7 +71,7 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
 
     const file = read(id, asked)
     const state = await load(pool, company)
-    const me = caller.me(state) ?? signedOut()
+    const me = caller.me(state) ?? left()
     const row = state.files.find((f) => f.id === file && f.by === me.id)
     // An old one may be on its way out.
     if (!row || (!row.ready && row.at < yesterday)) return reply(at, state, me, caller, 'gone')

@@ -21,14 +21,15 @@ import { Schedule } from './screens/Schedule'
 import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
 import { editsTodo, TodoSheet } from './sheets/TodoSheet'
-import { SignIn } from './SignIn'
+import { SignIn, SignInOver } from './SignIn'
 import { DEMO, DemoStore, LiveStore, useStore } from './store'
-import { Face } from './ui/bits'
+import { Face, useSay } from './ui/bits'
 import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
-import { Button } from './ui/kit'
+import { Button, Sheet } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
 import { leftBy, useScreen } from './ui/place'
+import { dropKept, goOn, type Word } from './ui/typed'
 import { FRAME, inside, since, WaitDoor, WaitFrame, WaitJob, WaitPage } from './ui/Waiting'
 
 // The frame follows Dashboard Shell, 21st.dev/@isaiahbjork/components/app-dashboard-shell: a side bar on a wide screen, a bar near the thumb on a phone.
@@ -148,7 +149,39 @@ function NoPage({ retry }: { retry: () => Promise<unknown> }) {
   return <div className="arrive grid justify-items-center gap-4 px-4 pt-[24dvh]"><p role="alert" className="text-soft">{tx('Sin conexión.', 'No connection.')}</p><Button look="main" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button></div>
 }
 
-function Frame() {
+/** What somebody was writing when the page went away goes back where it was. What no longer has a place is here to copy. */
+function Written() {
+  const { ended } = useStore()
+  const { tx } = useLang()
+  const say = useSay()
+  const [left, setLeft] = useState<Word[]>([])
+  useEffect(() => {
+    void goOn(location.hash.slice(1) || 'today').then(({ back, photos, left }) => {
+      setLeft(left)
+      const said = [back && tx('Lo que escribiste está otra vez en su lugar.', 'What you wrote is back in its place.'), photos > 0 && tx('Añade las fotos otra vez.', 'Add the photos again.')].filter(Boolean).join(' ')
+      if (said && !left.length) say(said)
+    })
+  }, [])
+  // They signed in over the page, perhaps in another tab.
+  const was = useRef(ended)
+  useEffect(() => { if (was.current && !ended) say(tx('Entraste otra vez. Ya puedes seguir.', 'You’re signed in again. You can go on.')); was.current = ended }, [ended])
+  const close = () => { dropKept(); setLeft([]) }
+  if (!left.length) return null
+  return (
+    <Sheet title={tx('Lo que escribiste', 'What you wrote')} onClose={close} footer={<Button look="main" onClick={close}>{tx('Cerrar', 'Close')}</Button>}>
+      <p>{tx('No se pudo abrir otra vez el formulario donde lo escribiste. Copia lo que necesites antes de cerrar.', 'We couldn’t open the form where you wrote it. Copy what you need before you close this.')}</p>
+      {left.map((w) => <div key={`${w.form} ${w.label} ${w.nth}`}><p className="text-sm font-medium">{w.title ? `${w.title}. ${w.label}` : w.label}</p><p className="whitespace-pre-line break-words select-text">{w.now}</p></div>)}
+    </Sheet>
+  )
+}
+
+/** Somebody else in this tab starts with a new page. */
+const Frame = () => {
+  const { tx } = useLang()
+  const { round, ended } = useStore()
+  return <><Pages key={round} />{ended?.asks && <SignInOver onClose={ended.later} />}<Toaster label={tx('Avisos', 'Notifications')} /></>
+}
+function Pages() {
   const { view, opening } = useStore()
   const { tx } = useLang()
   const now = useScreen(), { screen } = now
@@ -213,7 +246,7 @@ function Frame() {
       <Finder open={finding && !opening} onClose={() => setFinding(false)} onCustomer={setCustomer} onTodo={setTodo} />
       {todo && <TodoSheet key={todo.id} todo={todo} onClose={() => setTodo(null)} />}
       {customer && <CustomerSheet key={customer} id={customer} onClose={() => setCustomer(null)} />}
-      <Toaster label={tx('Avisos', 'Notifications')} />
+      <Written />
     </>
   )
 }
@@ -235,6 +268,6 @@ function Example() {
 
 export const App = () => (
   <TooltipProvider delayDuration={300}>{DEMO ? <DemoStore><Example /></DemoStore> : (
-    <LiveStore door={(enter) => <SignIn onDone={enter} />} waiting={(failed, retry) => <Waiting failed={failed} retry={retry} />}><div className={FRAME.page}><Frame /></div></LiveStore>
+    <LiveStore door={(enter, ended) => <SignIn onDone={enter} ended={ended} />} waiting={(failed, retry) => <Waiting failed={failed} retry={retry} />}><div className={FRAME.page}><Frame /></div></LiveStore>
   )}</TooltipProvider>
 )

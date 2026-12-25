@@ -54,6 +54,7 @@ function DialogOverlay({
 const inside = (el: Element | null | undefined, role: string) => el?.closest<HTMLElement>(`[role=${role}]`)
 /** What opened each dialog, so closing a second one still finds the way to the first button. */
 const openers = new WeakMap<Element, HTMLElement | null>()
+export const openerOf = (dialog: Element) => openers.get(dialog) ?? null
 /** What had the focus. An item of a menu goes away with its menu, so the button of the menu takes its place. */
 function opener() {
   let el = document.activeElement as HTMLElement | null

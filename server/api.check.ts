@@ -90,6 +90,8 @@ describe('who gets in', () => {
   it('refuses nobody, a stranger and somebody taken out', async () => {
     expect((await get()).status).toBe(401)
     expect((await get('x@example.com')).status).toBe(401)
+    // The page keeps the words of somebody whose session ended. For somebody who left, it erases everything.
+    expect([await (await get()).json(), await (await get('x@example.com')).json()]).toEqual([{ error: 'signed-out' }, { error: 'left' }])
     await send(elena, { do: 'savePerson', id: 'marta', person: { name: 'Marta', email: marta, role: 'crew', active: false } })
     expect((await get(marta)).status).toBe(401)
     expect((await post(marta, { do: 'setTask', id: 'o1-t3', done: true })).status).toBe(401)
