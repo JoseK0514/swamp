@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import { nowFor } from '../src/domain/time.ts'
-import type { Day, Person, Problem, State, View } from '../src/domain/types.ts'
+import { runs, type Day, type Person, type Problem, type State, type View } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
 import type { Auth } from './auth.ts'
 import { change, findCaller, load, locked, type Caller } from './data.ts'
@@ -116,7 +116,7 @@ export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =
       const seen = viewFor(before, me, caller)
       const v = seen.visits.find((x) => x.id === visit)
       if (!v) throw new Refused(404, 'visit')
-      if (me.role !== 'owner' && seen.orders.find((o) => o.id === v.job)!.stage === 'done') throw new Refused(409, 'locked')
+      if (!runs(me) && seen.orders.find((o) => o.id === v.job)!.stage === 'done') throw new Refused(409, 'locked')
       if (!before.photos.some((p) => p.id === photo)) {
         const { rows } = await db.query('select coalesce(sum(size), 0)::float8 as total from photos where company = $1', [company])
         if (rows[0].total + data.length > MAX_PHOTOS_SIZE || before.photos.filter((p) => p.visit === visit).length >= MAX_PER_VISIT) throw new Refused(507, 'full')

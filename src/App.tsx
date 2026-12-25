@@ -1,13 +1,15 @@
-import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { runs, type Task } from './domain/types'
 import { phaseOf } from './domain/work'
-import { addressOf } from './labels'
+import { addressOf, useLabels } from './labels'
 import { useLang } from './lang'
 import { Customers, CustomerSheet } from './screens/Customers'
 import { JobPage } from './screens/job/JobPage'
@@ -16,6 +18,7 @@ import { Money } from './screens/Money'
 import { Schedule } from './screens/Schedule'
 import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
+import { editsTodo, TodoSheet } from './sheets/TodoSheet'
 import { SignIn } from './SignIn'
 import { DEMO, DemoStore, LiveStore, useStore } from './store'
 import { Face } from './ui/bits'
@@ -45,7 +48,7 @@ function DemoBar() {
       <span className="truncate max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
       <label className="flex items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
         <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={view.me.id} onChange={(e) => { become!(e.target.value); location.hash = 'today' }}>
-          <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option>
+          <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="dana">{tx('Dana, encargada', 'Dana, manager')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option>
         </select>
       </label>
     </div>
@@ -57,10 +60,11 @@ const finds = (words: string, texts: string[]) => {
   const all = search(texts.join(' ')), digits = all.replace(/\D/g, '')
   return search(words).split(/\s+/).every((w) => all.includes(w) || (/^[\d().+-]{4,}$/.test(w) && digits.includes(w.replace(/\D/g, ''))))
 }
-/** Finds a customer, a job or a file from any screen, with ⌘K or Ctrl K. */
-function Finder({ open, onClose, onCustomer }: { open: boolean; onClose: () => void; onCustomer: (id: string) => void }) {
+/** Finds a customer, a job, an open to-do or a file from any screen, with ⌘K or Ctrl K. */
+function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose: () => void; onCustomer: (id: string) => void; onTodo: (t: Task) => void }) {
   const { view } = useStore()
   const { tx } = useLang()
+  const { words: said } = useLabels()
   const place = (id?: string) => view.places.find((p) => p.id === id)
   const job = (id: string | null) => view.orders.find((o) => o.id === id)
   const go = (id: string) => { onClose(); location.hash = `job-${id}` }
@@ -71,11 +75,13 @@ function Finder({ open, onClose, onCustomer }: { open: boolean; onClose: () => v
       <DialogContent aria-describedby={undefined} showCloseButton={false} className="top-[12%] translate-y-0 overflow-hidden rounded-xl border-transparent p-0 shadow-lift sm:max-w-xl">
         <DialogTitle className="sr-only">{tx('Buscar', 'Search')}</DialogTitle>
         <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
-          <CommandInput placeholder={tx('Cliente, trabajo, teléfono o archivo', 'Customer, job, phone or file')} className="h-12 text-base md:text-sm" />
+          <CommandInput placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base md:text-sm" />
           <CommandList label={tx('Resultados', 'Results')} className="max-h-[60dvh]">
             <CommandEmpty>{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
             <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact)}<span className="shrink-0 tabular-nums">{p.phone}</span></CommandItem>)}</CommandGroup>
             <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
+            {/* Only the ones that this person may see are in their copy. Whoever cannot change it finds it on Today. */}
+            <CommandGroup heading={tx('Pendientes', 'To-dos')}>{view.tasks.filter((t) => !t.job && !t.done).map((t) => <CommandItem key={t.id} value={`todo ${t.id}`} keywords={[t.what, said.name(t.who)]} onSelect={() => { onClose(); if (editsTodo(view.me, t)) onTodo(t); else location.hash = 'today' }} className={row}><CheckSquareIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(t.what, [said.name(t.who), said.dayOf(t)?.text].filter(Boolean).join('. '))}</CommandItem>)}</CommandGroup>
             <CommandGroup heading={tx('Archivos', 'Files')}>{view.files.flatMap((f) => { const o = job(f.job); return o ? [<CommandItem key={f.id} value={`file ${f.id}`} keywords={[f.name]} onSelect={() => go(o.id)} className={row}><FileIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(f.name, o.title)}</CommandItem>] : [] })}</CommandGroup>
           </CommandList>
         </Command>
@@ -93,6 +99,7 @@ function Account({ small }: { small?: boolean }) {
         : <button type="button" className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-ink/5"><Face id={view.me.id} className="size-7" /><span className="min-w-0 grow truncate font-medium">{view.me.name}</span><CaretUpDownIcon aria-hidden="true" className="size-4 text-soft" /></button>}</DropdownMenuTrigger>
       <DropdownMenuContent align={small ? 'end' : 'start'} side={small ? 'bottom' : 'top'} className="min-w-56">
         <DropdownMenuItem lang={lang === 'es' ? 'en' : 'es'} onSelect={() => setLang(lang === 'es' ? 'en' : 'es')}><TranslateIcon />{lang === 'es' ? 'English' : 'Español'}</DropdownMenuItem>
+        {small && view.owner && <DropdownMenuItem onSelect={() => { location.hash = 'settings' }}><Icon name="settings" />{tx('Ajustes', 'Settings')}</DropdownMenuItem>}
         {signOut && <DropdownMenuItem onSelect={() => void signOut()}><SignOutIcon />{tx('Cerrar sesión', 'Sign out')}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -126,9 +133,12 @@ function Frame() {
   const first = useRef(true)
   const [finding, setFinding] = useState(false)
   const [customer, setCustomer] = useState<string | null>(null)
+  const [todo, setTodo] = useState<Task | null>(null)
   // The keyboard and the screen reader go with the page.
   useEffect(() => {
     if (first.current) { first.current = false; return }
+    // What it says was about the page before.
+    toast.dismiss()
     const title = main.current?.querySelector('h1')
     title?.setAttribute('tabindex', '-1')
     title?.focus({ preventScroll: true })
@@ -142,9 +152,12 @@ function Frame() {
   const job = screen.match(/^job-([\w-]+)$/)?.[1]
   const places: [string, string, Picture][] = [
     ['today', tx('Hoy', 'Today'), SunHorizonIcon], ['jobs', tx('Trabajos', 'Jobs'), KanbanIcon], ['schedule', tx('Agenda', 'Schedule'), CalendarBlankIcon],
-    ...(owner ? [['customers', tx('Clientes', 'Customers'), AddressBookIcon], ['money', tx('Dinero', 'Money'), CurrencyDollarIcon], ['settings', tx('Ajustes', 'Settings'), GearSixIcon]] as [string, string, Picture][] : []),
+    ...(runs(view.me) ? [['customers', tx('Clientes', 'Customers'), AddressBookIcon]] as [string, string, Picture][] : []),
+    ...(owner ? [['money', tx('Dinero', 'Money'), CurrencyDollarIcon], ['settings', tx('Ajustes', 'Settings'), GearSixIcon]] as [string, string, Picture][] : []),
   ]
-  const here = job ? 'jobs' : places.some(([p]) => p === screen) ? screen : 'today'
+  // jobs-review and the like are the jobs behind one line of Today.
+  const only = screen.match(/^jobs-(\w+)$/)?.[1]
+  const here = job || only ? 'jobs' : places.some(([p]) => p === screen) ? screen : 'today'
   // Two jobs in two tabs have two names, and so do the pages in the history.
   const title = [job ? view.orders.find((o) => o.id === job)?.title : places.find(([p]) => p === here)![1], view.company].filter(Boolean).join(', ')
   useEffect(() => { document.title = title; return () => { document.title = 'Swamp' } }, [title])
@@ -163,13 +176,14 @@ function Frame() {
           <div className="mt-auto"><Account /></div>
         </div>
         <main id="main" ref={main} className="relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card">
-          {job ? <JobPage key={job} id={job} /> : here === 'jobs' ? <Jobs /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
+          {job ? <JobPage key={job} id={job} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
         </main>
       </div>
       <nav aria-label={tx('Secciones', 'Sections')} className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 min-w-0 place-content-center justify-items-center gap-0.5 text-xs font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="max-w-full truncate px-0.5 max-[19rem]:sr-only">{name}</span></a>)}
+        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 min-w-0 place-content-center justify-items-center gap-0.5 text-xs font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="max-w-full truncate px-0.5 max-[22rem]:px-0 max-[22rem]:tracking-tight max-[19rem]:sr-only">{name}</span></a>)}
       </nav>
-      <Finder open={finding} onClose={() => setFinding(false)} onCustomer={setCustomer} />
+      <Finder open={finding} onClose={() => setFinding(false)} onCustomer={setCustomer} onTodo={setTodo} />
+      {todo && <TodoSheet key={todo.id} todo={todo} onClose={() => setTodo(null)} />}
       {customer && <CustomerSheet key={customer} id={customer} onClose={() => setCustomer(null)} />}
       <Toaster label={tx('Avisos', 'Notifications')} />
     </div>

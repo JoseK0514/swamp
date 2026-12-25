@@ -72,6 +72,35 @@ describe('npm run db:apply', () => {
     expect(Object.fromEntries(s.orders.map((o) => [o.id, o.begun]))).toEqual({ todo: null, task: '2026-05-09', visit: '2026-05-12', look: null, quote: null })
     expect(s.orders.find((o) => o.id === 'visit')).toMatchObject({ note: 'nota', closed: '2026-05-20', hold: '', urgent: false })
   })
+  it('turns days into a due date and old holds into ones with a reason, and loses nothing', async () => {
+    await byHand(...files.slice(0, 6))
+    await query(`
+      insert into companies (id, name) values ('main', 'Uno'), ('dos', 'Dos');
+      insert into people (company, id, name, email, role, active) values ('main', 'm', 'Marta', null, 'crew', true), ('dos', 'm', 'Pablo', null, 'crew', true);
+      insert into places (company, id, name, town, address, contact, phone, active) values ('main', 'p', 'Faro', '', '', '', '', true), ('main', 'q', 'Norte', '', '', '', '', true), ('dos', 'p', 'Faro', '', '', '', '', true);
+      insert into orders (company, id, number, place, title, about, issued, days, crew, stage, closed, note, quote, started, hold) values
+        ('main', 'plain', 'A-1', 'p', '', '', '2026-02-20', 10, '{m}', 'open', null, '', false, null, ''), ('main', 'none', 'A-2', 'p', '', '', '2026-05-01', null, '{}', 'open', null, '', false, null, 'Falta la pieza'),
+        ('main', 'yes', 'A-3', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, '2026-05-10', ''), ('main', 'waits', 'A-4', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, null, ''),
+        ('main', 'done', 'A-5', 'p', '', '', '2026-05-01', 3, '{}', 'done', '2026-05-20', 'nota', false, null, ''), ('dos', 'plain', 'A-1', 'p', '', '', '2026-12-31', 1, '{m}', 'open', null, '', false, null, 'x');
+      insert into tasks (company, id, job, position, what, who, due) values ('main', 't', 'plain', 0, 'Una', 'm', '2026-03-01');
+      insert into visits (company, id, job, day, people, plan) values ('main', 'v', 'plain', '2026-03-01', '{m}', '');
+      insert into estimates (company, id, job, number, what, amount, sent, who) values ('main', 'e', 'waits', 'E2026-001', 'x', 1, '2026-05-02', '');
+      insert into notes (company, id, job, by, at, kind, text, data, private) values ('main', 'n', 'none', 'm', now(), 'event', '', '{"code":"hold","hold":"Falta la pieza"}', false)`)
+    expect(await run('apply', '--from', '007')).toContain('Applied: 007')
+    const db = new pg.Pool({ connectionString: url })
+    const [s, other] = [await load(db, 'main'), await load(db, 'dos')]
+    await db.end()
+    expect(Object.fromEntries(s.orders.map((o) => [o.id, o.due]))).toEqual({ plain: '2026-03-02', none: null, yes: '2026-05-30', waits: null, done: '2026-05-04' })
+    for (const o of [...s.orders, ...other.orders]) expect(o.first).toBe(o.due)
+    expect(s.orders.find((o) => o.id === 'none')).toMatchObject({ hold: 'Falta la pieza', holdWhy: 'other', holdCheck: null })
+    expect(s.orders.find((o) => o.id === 'done')).toMatchObject({ number: 'A-5', closed: '2026-05-20', note: 'nota', hold: '', holdWhy: null })
+    expect(other.orders).toMatchObject([{ due: '2027-01-01', holdWhy: 'other' }])
+    expect([s.tasks, s.visits, s.estimates, s.notes].map((rows) => rows.length)).toEqual([1, 1, 1, 1])
+    expect([s.tasks[0], s.visits[0]]).toMatchObject([{ job: 'plain', who: 'm', due: '2026-03-01', by: null }, { was: {} }])
+    // What the new rules allow, and what they still refuse.
+    await query(`update people set role = 'manager' where company = 'main'; insert into tasks (company, id, position, what, who, by) values ('main', 'todo', 0, 'x', 'm', 'm'); insert into orders (company, id, number, place, title, about, issued, crew, stage, note) values ('main', 'a', 'A-1', 'q', '', '', '2026-05-01', '{}', 'open', ''), ('main', 'b', '', 'p', '', '', '2026-05-01', '{}', 'open', ''), ('main', 'c', '', 'p', '', '', '2026-05-01', '{}', 'open', '')`)
+    for (const sql of [`update people set role = 'boss'`, `insert into tasks (company, id, position, what) values ('main', 'x', 0, 'x')`, `update orders set number = ' a-1' where id = 'done'`, `update orders set hold = 'x' where id = 'done'`, `update orders set hold_why = 'lazy' where id = 'done'`]) await expect(query(sql)).rejects.toThrow()
+  })
   it('refuses --from on an empty database', async () => expect(await run('apply', '--from', '003')).toMatch(/failed: .*empty/))
 })
 

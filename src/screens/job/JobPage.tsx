@@ -1,27 +1,28 @@
-import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CheckIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon } from '@phosphor-icons/react'
-import { useId, useState, type ReactNode } from 'react'
+import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CheckIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { MAX } from '../../domain/actions'
-import { unplanned } from '../../domain/attention'
-import { approvedOf, balanceOf, billedOf, billingOf, estimateState, invoiceState, totalOf } from '../../domain/money'
-import type { CrewOrder, Task, Visit } from '../../domain/types'
-import { isOpen, phaseOf, tasksOf, visitsOf, waiting } from '../../domain/work'
+import { MAX, may } from '../../domain/actions'
+import { clashesOf, nextStep, type Step } from '../../domain/attention'
+import { approvedOf, balanceOf, billedOf, estimateState, totalOf } from '../../domain/money'
+import { runs, type CrewOrder, type Task, type Visit } from '../../domain/types'
+import { alone, held as isHeld, isOpen, lateBy, phaseOf, tasksOf, visitsOf, waiting } from '../../domain/work'
 import { useLabels, usd } from '../../labels'
 import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
 import { EstimateSheet } from '../../sheets/EstimateSheet'
 import { InvoiceSheet } from '../../sheets/InvoiceSheet'
-import { JobSheet } from '../../sheets/JobSheet'
+import { CrewSheet, JobSheet } from '../../sheets/JobSheet'
 import { PlanSheet, ReportSheet } from '../../sheets/VisitSheets'
 import { newId, useStore } from '../../store'
-import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct } from '../../ui/bits'
+import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct, useSay } from '../../ui/bits'
 import { Icon } from '../../ui/Icon'
 import { Ask, Button, Field, Sheet, useSave } from '../../ui/kit'
 import { PhaseMark, TaskCount } from '../../ui/Mark'
-import { Due, HoldSheet, MoveMenu, useMove, useResume } from '../Jobs'
+import { cameFrom, HoldSheet, MoveMenu, Urgent, useMove, useResume } from '../Jobs'
 import { Activity } from './Activity'
+import { DateSheet } from './DateSheet'
 import { Files } from './Files'
 
 function DueSheet({ task, onClose }: { task: Task; onClose: () => void }) {
@@ -44,16 +45,16 @@ function TaskRow({ task, fixed, lookOnly }: { task: Task; fixed: boolean; lookOn
   const act = useAct()
   const words = useId()
   const [open, setOpen] = useState<'due' | 'remove' | null>(null)
-  const people = view.people.filter((p) => view.orders.find((o) => o.id === task.job)?.crew.includes(p.id) || p.id === task.who)
+  const people = alone(view) ? [] : view.people.filter((p) => view.orders.find((o) => o.id === task.job)?.crew.includes(p.id) || p.id === task.who)
   const who = task.done ? task.doneBy : task.who, day = taskDay(task)
   return (
     <div className="flex items-start pr-2 pl-1.5">
       <label className="grid size-10 shrink-0 place-items-center pointer-coarse:size-12"><Checkbox aria-labelledby={words} checked={!!task.done} disabled={fixed || lookOnly} onCheckedChange={(on) => void act({ do: 'setTask', id: task.id, done: on === true })} /></label>
       <div className="min-w-0 grow py-2.5 pointer-coarse:py-3.5">
         <p id={words} className={cn('text-sm/5', task.done && 'text-soft line-through')}>{task.what}</p>
-        {(who || day) && <p className="text-xs text-soft">{who && <Names ids={[who]} />}{who && day && ', '}{day && <span className={cn(day.bad && 'font-medium text-bad')}>{day.text}</span>}</p>}
+        {(who || day) && <p className="text-xs text-soft first-letter:uppercase">{who && <Names ids={[who]} />}{who && day && ', '}{day && <span className={cn(day.bad && 'font-medium text-bad')}>{day.text}</span>}</p>}
       </div>
-      {view.owner && !fixed && <DropdownMenu>
+      {may(view.me, 'editTask') && !fixed && <DropdownMenu>
         <DropdownMenuTrigger asChild><Base variant="ghost" size="icon-sm" className="mt-1 text-soft" aria-label={tx(`Opciones de ${task.what}`, `Options for ${task.what}`)}><DotsThreeIcon weight="bold" /></Base></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-52">
           {!task.done && <>
@@ -77,28 +78,74 @@ function Tasks({ job, fixed }: { job: CrewOrder; fixed: boolean }) {
   const act = useAct()
   const [what, setWhat] = useState('')
   const [id, setId] = useState(newId)
-  const tasks = tasksOf(view, job.id)
+  const tasks = tasksOf(view, job.id), mayAdd = may(view.me, 'addTask')
   const add = async () => { if (what.trim() && await act({ do: 'addTask', id, job: job.id, what: what.trim() })) { setWhat(''); setId(newId()) } }
-  if (!tasks.length && !view.owner) return null
+  if (!tasks.length && !mayAdd) return null
   return (
     <Part title={tx('Tareas', 'Tasks')} action={tasks.length > 0 && <span className="text-xs text-soft"><TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}>
       <Rows>
         {tasks.map((t) => <TaskRow key={t.id} task={t} fixed={fixed} lookOnly={waiting(job)} />)}
-        {view.owner && !fixed && <form className="flex items-center gap-3 pr-2 pl-4 -outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void add() }}><PlusIcon aria-hidden="true" className="size-[1.125rem] shrink-0 text-soft" /><input aria-label={tx('Tarea nueva', 'New task')} placeholder={tx('Añadir una tarea', 'Add a task')} maxLength={MAX.task} value={what} onChange={(e) => setWhat(e.target.value)} className="h-11 min-w-0 grow bg-transparent text-base outline-none placeholder:text-soft md:text-sm" />{what.trim() && <Button size="sm" type="submit">{tx('Añadir', 'Add')}</Button>}</form>}
+        {mayAdd && !fixed && <form className="flex items-center gap-3 pr-2 pl-4 -outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void add() }}><PlusIcon aria-hidden="true" className="size-[1.125rem] shrink-0 text-soft" /><input aria-label={tx('Tarea nueva', 'New task')} placeholder={tx('Añadir una tarea', 'Add a task')} maxLength={MAX.task} value={what} onChange={(e) => setWhat(e.target.value)} className="h-11 min-w-0 grow bg-transparent text-base outline-none placeholder:text-soft md:text-sm" />{what.trim() && <Button size="sm" type="submit">{tx('Añadir', 'Add')}</Button>}</form>}
       </Rows>
     </Part>
   )
 }
 
-function VisitEntry({ visit, fixed }: { visit: Visit; fixed: boolean }) {
+/** The work is not right yet: what is missing becomes a task, and the job goes back to be worked on. */
+function BackSheet({ job, onClose }: { job: CrewOrder; onClose: () => void }) {
+  const { today } = useStore()
+  const { tx } = useLang()
+  const { words } = useLabels()
+  const { save, busy, trouble } = useSave()
+  const say = useSay()
+  const [id] = useState(newId)
+  const [what, setWhat] = useState('')
+  const submit = async () => {
+    if (!await save({ do: 'addTask', id, job: job.id, what: what.trim() }, { do: 'moveOrder', id: job.id, to: 'working', day: today })) return
+    onClose()
+    say(tx('Tarea añadida. El trabajo está otra vez en proceso.', 'Task added. The job is in progress again.'), [{ do: 'removeTask', id }, { do: 'moveOrder', id: job.id, to: 'review', day: today }])
+  }
+  return (
+    <Sheet title={words.step({ do: 'back' })} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Añadir tarea y seguir', 'Add task and continue')}</Button>}>
+      <Field label={tx('¿Qué falta?', 'What is missing?')} required missing={tx('Escribe qué falta.', 'Write what is missing.')} maxLength={MAX.task} value={what} onChange={(e) => setWhat(e.target.value)} hint={tx('Se añade a las tareas, y el trabajo vuelve a estar en proceso.', 'It is added to the tasks, and the job goes back to in progress.')} />
+      {trouble}
+    </Sheet>
+  )
+}
+
+/** What this person still believed about a visit that changed. Opening the job is learning of it, and its line stays until they leave. */
+function useChanges(job: string) {
+  const { view, send } = useStore()
+  const { words } = useLabels()
+  const me = view.me.id
+  const [knew, setKnew] = useState<Record<string, Visit['was']>>({})
+  const told = useRef(new Set<string>())
+  useEffect(() => {
+    for (const v of view.visits) {
+      const key = `${v.id} ${JSON.stringify(v.was[me])}`
+      if (v.job !== job || !v.was[me] || told.current.has(key)) continue
+      told.current.add(key)
+      setKnew((all) => ({ ...all, [v.id]: v.was }))
+      void send({ do: 'seeVisit', id: v.id })
+    }
+  })
+  return (v: Visit) => {
+    const was = v.was[me] ?? knew[v.id]?.[me]
+    return was && v.report === null && (was.off || was.day !== v.day || was.time !== v.time || was.place) ? words.changed({ ...v, was: { [me]: was } }) : null
+  }
+}
+
+function VisitEntry({ visit, fixed, changed }: { visit: Visit; fixed: boolean; changed: string | null }) {
   const { view, today, photo } = useStore()
   const { tx } = useLang()
-  const { full, hour } = useLabels()
+  const { full, hour, words } = useLabels()
+  const clash = visit.report === null ? clashesOf(view, visit.job, today).find((c) => c.visits.includes(visit.id)) : undefined
   const [open, setOpen] = useState<'report' | 'plan' | 'remove' | null>(null)
   const [shown, setShown] = useState<string | null>(null)
   const photos = view.photos.filter((p) => p.visit === visit.id)
   const mayWrite = !fixed && visit.day <= today && (view.owner || !visit.by || visit.by === view.me.id)
   const planned = visit.report === null
+  const mayPlan = planned && may(view.me, 'planVisit'), mayRemove = !!view.owner || mayPlan
   const close = () => setOpen(null)
   return (
     <div className="px-4 py-3">
@@ -107,23 +154,29 @@ function VisitEntry({ visit, fixed }: { visit: Visit; fixed: boolean }) {
         <div className="min-w-0 grow">
           <p className="text-sm"><span className={cn('inline-block first-letter:uppercase', planned ? 'font-medium' : 'text-soft')}>{visit.day === today ? tx('Hoy', 'Today') : full(visit.day)}{visit.time && `, ${hour(visit.time)}`}</span>{planned && (fixed ? <span className="ml-2 text-xs text-soft">{tx('Sin informe', 'No report')}</span> : visit.day < today && <span className="ml-2 text-xs font-medium text-bad">{tx('Falta el informe', 'Report missing')}</span>)}</p>
           {visit.people.length > 0 && <p className="text-xs text-soft"><Names ids={visit.people} /></p>}
+          {changed && <p className="mt-1 text-sm">{changed}</p>}
+          {clash && <p className="mt-1 flex items-start gap-1.5 text-sm"><WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{words.clashAt(clash, visit.id)}</span></p>}
         </div>
-        {(view.owner || (mayWrite && !planned)) && !fixed && <DropdownMenu>
+        {(mayRemove || (mayWrite && !planned)) && !fixed && <DropdownMenu>
           <DropdownMenuTrigger asChild><Base variant="ghost" size="icon-sm" className="-mt-1 -mr-2 text-soft" aria-label={tx('Opciones de la visita', 'Visit options')}><DotsThreeIcon weight="bold" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {mayWrite && <DropdownMenuItem onSelect={() => setOpen('report')}><PencilSimpleIcon />{planned ? tx('Escribir informe', 'Write report') : tx('Corregir informe o añadir fotos', 'Edit report or add photos')}</DropdownMenuItem>}
-            {view.owner && planned && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Cambiar día o equipo', 'Change day or crew')}</DropdownMenuItem>}
-            {view.owner && <DropdownMenuItem variant="destructive" onSelect={() => setOpen('remove')}><TrashIcon />{tx('Borrar visita', 'Delete visit')}</DropdownMenuItem>}
+            {mayPlan && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Cambiar visita', 'Change visit')}</DropdownMenuItem>}
+            {mayRemove && <DropdownMenuItem variant="destructive" onSelect={() => setOpen('remove')}><TrashIcon />{tx('Borrar visita', 'Delete visit')}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>}
       </div>
       {visit.report !== null && <p className="mt-2 text-xs font-medium text-soft">{tx('Informe', 'Report')}</p>}
       {(visit.report ?? visit.plan) && <p className={cn('text-sm whitespace-pre-line', planned && 'mt-1')}>{visit.report ?? visit.plan}</p>}
+      {!planned && !photos.length && <p className="mt-1 text-xs text-soft">{tx('Sin fotos', 'No photos')}</p>}
       {photos.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2">{photos.map((p, i) => <button key={p.id} type="button" onClick={() => setShown(p.id)}><img src={photo(p.id)} loading="lazy" alt={tx(`Foto ${i + 1} de la visita`, `Visit photo ${i + 1}`)} className="aspect-square w-full rounded-md object-cover outline outline-1 -outline-offset-1 outline-black/10" /></button>)}</div>}
-      {planned && mayWrite && <Button size="sm" className="mt-2.5" onClick={() => setOpen('report')}>{tx('Escribir informe', 'Write report')}</Button>}
+      {(clash || (planned && mayWrite)) && <div className="mt-2.5 flex flex-wrap gap-2">
+        {planned && mayWrite && <Button size="sm" onClick={() => setOpen('report')}>{tx('Escribir informe', 'Write report')}</Button>}
+        {clash && !fixed && <Button size="sm" onClick={() => setOpen('plan')}>{tx('Cambiar visita', 'Change visit')}</Button>}
+      </div>}
       {open === 'report' && <ReportSheet job={visit.job} visit={visit} onClose={close} />}
       {open === 'plan' && <PlanSheet job={visit.job} visit={visit} onClose={close} />}
-      {open === 'remove' && <Ask title={tx('Borrar la visita', 'Delete the visit')} yes={tx('Borrar visita', 'Delete visit')} action={{ do: 'removeVisit', id: visit.id }} onClose={close}>{tx('También se borran su informe y sus fotos. No se puede deshacer.', 'This also deletes its report and photos. You can’t undo it.')}</Ask>}
+      {open === 'remove' && <Ask title={tx('Borrar la visita', 'Delete the visit')} yes={tx('Borrar visita', 'Delete visit')} action={{ do: 'removeVisit', id: visit.id }} onClose={close}>{planned ? tx('El equipo deja de verla. No se puede deshacer.', 'The crew stops seeing it. You can’t undo it.') : tx('También se borran su informe y sus fotos. No se puede deshacer.', 'This also deletes its report and photos. You can’t undo it.')}</Ask>}
       {shown && <Sheet title={tx('Foto', 'Photo')} onClose={() => setShown(null)} footer={<Button onClick={() => setShown(null)}>{tx('Cerrar', 'Close')}</Button>}><img src={photo(shown)} alt={tx('Foto de la visita', 'Visit photo')} className="mx-auto max-h-[70dvh] max-w-full rounded-md" /></Sheet>}
     </div>
   )
@@ -158,63 +211,96 @@ function Money({ id, onEstimate, onInvoice }: { id: string; onEstimate: (id: str
 
 const Row = ({ name, children }: { name: string; children: ReactNode }) => <div className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2 text-sm"><dt className="w-23 text-soft">{name}</dt><dd className="min-w-[min(11rem,100%)] flex-1">{children}</dd></div>
 
+/** The date and the one thing that keeps the job from being on its way, the same sentence as on Today. */
+function DateOf({ job, onChange }: { job: CrewOrder; onChange: () => void }) {
+  const { view, today } = useStore()
+  const { tx } = useLang()
+  const { words } = useLabels()
+  const date = words.dueOf(job), days = lateBy(view, job, today), late = days > 0 && job.stage === 'open' ? words.late(days) : ''
+  const said = words.underDue(job) ?? (late && !runs(view.me) ? { text: late, bad: true } : null)
+  // Red is only for how late it is, as on Today.
+  const red = !said?.bad ? '' : late && said.text.startsWith(late) ? late : said.text
+  const why = runs(view.me) ? date?.first : words.movedLine(job)
+  const text = date?.text ?? tx('Sin fecha límite', 'No due date')
+  const pause = runs(view.me) ? words.wasHeld(job) : null
+  const past = (why || pause) && <>{why && <p className="mt-2 text-soft">{why}</p>}{pause && <p className="mt-2 text-soft">{pause}</p>}</>
+  return (
+    <>
+      {may(view.me, 'setDue') && isOpen(job) ? <Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0" onClick={onChange}>{text}<PencilSimpleIcon aria-hidden="true" className="size-3 text-soft" /><span className="sr-only">. {date ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')}</span></Base> : <span className={cn(!date && 'text-soft')}>{text}</span>}
+      {runs(view.me) && past}
+      {said && <p className="mt-2">{red && <span className="font-medium text-bad">{red}</span>}{said.text.slice(red.length)}</p>}
+      {!runs(view.me) && past}
+    </>
+  )
+}
+
 export function JobPage({ id }: { id: string }) {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const { phase, short, waitsFor } = useLabels()
+  const { phase, short, waitsFor, words, only, checkOn } = useLabels()
   const act = useAct()
   const { move, ask } = useMove()
   const resume = useResume()
-  const [open, setOpen] = useState<'edit' | 'plan' | 'report' | 'cancel' | 'hold' | null>(null)
+  const changed = useChanges(id)
+  const [open, setOpen] = useState<'edit' | 'crew' | 'date' | 'plan' | 'report' | 'cancel' | 'hold' | 'back' | null>(null)
+  /** The visit that the main button is about. Without one, `open` starts a new one. */
+  const [chosen, setChosen] = useState<Visit | undefined>()
   /** `fields`: with the answer or the payment ready to write. */
   const [estimate, setEstimate] = useState<{ id: string; fields?: boolean } | null>(null)
   const [invoice, setInvoice] = useState<{ id: string; fields?: boolean } | null>(null)
+  const [some] = useState(() => (runs(view.me) ? cameFrom() : null))
   const job = view.orders.find((o) => o.id === id)
-  const back = <Base asChild variant="ghost" className="-ml-3 text-soft"><a href="#jobs"><Icon name="back" />{view.owner ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</a></Base>
+  const all = runs(view.me), one = alone(view)
+  const back = <Base asChild variant="ghost" className="-ml-3 text-soft"><a href={some ? `#jobs-${some}` : '#jobs'}><Icon name="back" />{some ? only[some] : all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</a></Base>
   if (!job) return <><Bar title={back} /><div className="mx-auto max-w-md px-6 py-20 text-center"><h1>{tx('Este trabajo no está aquí', 'This job isn’t here')}</h1><p className="mt-2 text-soft">{tx('Lo cancelaron, o ya no estás en el equipo.', 'Someone cancelled it, or you’re no longer on its crew.')}</p></div></>
   const place = view.places.find((p) => p.id === job.place)!
   const visits = visitsOf(view, id).reverse()
   const now = phaseOf(job)
-  const fixed = !isOpen(job), waits = waiting(job), held = !!job.hold && !fixed && !waits
+  const fixed = !isOpen(job), waits = waiting(job), held = isHeld(job) && !fixed && !waits
   const owner = view.owner
   const full = owner?.orders.find((o) => o.id === id)
-  const estimates = owner?.estimates.filter((e) => e.job === id) ?? [], invoices = owner?.invoices.filter((i) => i.job === id) ?? []
-  const pending = estimates.find((e) => estimateState(e) === 'pending'), draft = estimates.find((e) => !e.sent), unsent = invoices.find((i) => !i.sent)
-  const billing = owner && full ? billingOf(owner, full, today) : 'none'
-  const owed = owner && invoices.find((i) => ['late', 'sent', 'partial'].includes(invoiceState(owner.payments, i, today)))
-  const live = invoices.find((i) => i.sent && !i.void)
+  const pending = owner?.estimates.find((e) => e.job === id && estimateState(e) === 'pending'), live = owner?.invoices.find((i) => i.job === id && i.sent && !i.void)
   // While today's visit has no report, a report is the one of that visit.
-  const here = visits.find((v) => v.report === null && v.day === today && (owner || v.people.includes(view.me.id)))
-  const plan = !!owner && !held && unplanned(view, job)
-  const close = () => setOpen(null)
-  const main = (words: string, go: () => unknown) => <Button look="main" onClick={go as () => void}>{words}</Button>
-  // One main button: the next thing this person does with this job.
-  const next = owner && waits ? main(pending ? tx('Anotar la respuesta', 'Record the answer') : draft ? tx('Terminar estimado', 'Finish estimate') : tx('Hacer estimado', 'Create estimate'), () => setEstimate({ id: (pending ?? draft)?.id ?? newId(), fields: !!pending }))
-    : waits || now === 'cancelled' ? null
-    : held ? main(tx('Seguir', 'Resume'), () => resume(job))
-    : plan ? <><Button className="max-sm:hidden" onClick={() => move(id, 'working')}>{tx('Empezar', 'Start work')}</Button>{main(tx('Planear visita', 'Plan a visit'), () => setOpen('plan'))}</>
-    : now === 'todo' ? main(tx('Empezar', 'Start work'), () => move(id, 'working'))
-    : now === 'working' ? main(owner ? tx('Marcar por revisar', 'Mark ready to check') : tx('Mandar a revisar', 'Send to be checked'), () => move(id, 'review'))
-    : now === 'review' ? owner && main(tx('Dar por terminado', 'Mark as done'), () => move(id, 'done'))
-    : billing === 'toBill' ? main(unsent ? tx('Terminar factura', 'Finish invoice') : tx('Hacer factura', 'Create invoice'), () => setInvoice({ id: unsent?.id ?? newId() }))
-    : owed ? main(tx('Anotar un pago', 'Record a payment'), () => setInvoice({ id: owed.id, fields: true })) : null
+  const here = visits.find((v) => v.report === null && v.day === today && (all || v.people.includes(view.me.id)))
+  const close = () => { setOpen(null); setChosen(undefined) }
+  const about = (what: 'plan' | 'report', visit: string | null) => { setChosen(view.visits.find((v) => v.id === visit)); setOpen(what) }
+  const start = () => move(id, 'working')
+  // One main button: the next thing this person does with this job, and what fixes the sentence under its date.
+  const next = nextStep(view, job, today), step = next?.step
+  const go = (s: Step): unknown => {
+    switch (s.do) {
+      case 'report': return about('report', s.visit)
+      case 'plan': return about('plan', s.visit)
+      case 'assign': return setOpen('crew')
+      case 'resume': return resume(job)
+      case 'start': return start()
+      case 'review': case 'done': return move(id, s.do)
+      case 'estimate': case 'answer': return setEstimate({ id: s.paper ?? newId(), fields: s.do === 'answer' })
+      case 'invoice': case 'payment': return setInvoice({ id: s.paper ?? newId(), fields: s.do === 'payment' })
+    }
+  }
+  const twice = fixed ? undefined : clashesOf(view, id, today)[0]
+  const also = () => (next?.also === 'back' ? setOpen('back') : start())
+  const reporting = step?.do === 'report', planning = step?.do === 'plan'
   const state = held ? <><PauseIcon aria-hidden="true" weight="fill" className="text-working" />{tx('En pausa', 'On hold')}</> : <><PhaseMark phase={now} />{phase[now]}</>
-  const status = !waits && now !== 'cancelled' && !(now === 'done' && !owner) ? <MoveMenu job={job} align="start"><Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0">{state}<CaretDownIcon className="size-3 text-soft" /></Base></MoveMenu> : <span className="flex items-center gap-1.5">{state}</span>
+  const status = !waits && now !== 'cancelled' && !(now === 'done' && !all) ? <MoveMenu job={job} align="start"><Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0">{state}<CaretDownIcon className="size-3 text-soft" /></Base></MoveMenu> : <span className="flex items-center gap-1.5">{state}</span>
+  const reopens = owner ? fixed : all && now === 'done'
   return (
     <>
       <Bar title={back}>
-        {!fixed && !plan && <Button icon="camera" onClick={() => setOpen('report')} className="max-sm:hidden">{tx('Informe', 'Report')}</Button>}
-        {next}
-        {(owner || (!fixed && !waits)) && <DropdownMenu>
+        {!fixed && !planning && !reporting && <Button icon="camera" onClick={() => setOpen('report')} className="max-sm:hidden">{tx('Informe', 'Report')}</Button>}
+        {next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
+        {step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}
+        {(owner || reopens || (!fixed && (all || !waits))) && <DropdownMenu>
           <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
-            {plan && <DropdownMenuItem className="sm:hidden" onSelect={() => void move(id, 'working')}><PlayIcon />{tx('Empezar', 'Start work')}</DropdownMenuItem>}
-            {owner && !fixed && <DropdownMenuItem onSelect={() => setOpen('edit')}><PencilSimpleIcon />{tx('Editar', 'Edit')}</DropdownMenuItem>}
-            {owner && !fixed && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Planear visita', 'Plan a visit')}</DropdownMenuItem>}
-            {!fixed && !waits && (held ? <DropdownMenuItem onSelect={() => void resume(job)}><PlayIcon />{tx('Seguir', 'Resume')}</DropdownMenuItem> : <DropdownMenuItem onSelect={() => setOpen('hold')}><PauseIcon />{tx('Poner en pausa', 'Put on hold')}</DropdownMenuItem>)}
+            {next?.also && <DropdownMenuItem className="sm:hidden" onSelect={() => void also()}>{next.also === 'back' ? <PlusIcon /> : <PlayIcon />}{words.step({ do: next.also })}</DropdownMenuItem>}
+            {all && !fixed && <DropdownMenuItem onSelect={() => setOpen('edit')}><PencilSimpleIcon />{tx('Editar', 'Edit')}</DropdownMenuItem>}
+            {all && !fixed && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Planear visita', 'Plan a visit')}</DropdownMenuItem>}
+            {!fixed && !waits && <DropdownMenuItem onSelect={() => setOpen('hold')}><PauseIcon />{held ? tx('Cambiar la pausa', 'Change the hold') : tx('Poner en pausa', 'Put on hold')}</DropdownMenuItem>}
             {owner && waits && <DropdownMenuItem onSelect={() => void act({ do: 'startOrder', id, day: today }, { said: tx(`Estado: ${phase.todo}`, `Status: ${phase.todo}`), undo: { do: 'holdOrder', id } })}><PlayIcon />{tx('Empezar sin aprobación', 'Start without approval')}</DropdownMenuItem>}
             {owner && now === 'todo' && approvedOf(owner, id) === null && <DropdownMenuItem onSelect={() => void act({ do: 'holdOrder', id }, tx(`Estado: ${phase.quote}`, `Status: ${phase.quote}`))}><FileTextIcon />{tx('Hacer un estimado primero', 'Make an estimate first')}</DropdownMenuItem>}
-            {owner && fixed && <DropdownMenuItem onSelect={() => void move(id, now === 'cancelled' ? 'todo' : 'working')}><PlayIcon />{tx('Abrir otra vez', 'Reopen')}</DropdownMenuItem>}
+            {reopens && <DropdownMenuItem onSelect={() => void move(id, now === 'cancelled' ? 'todo' : 'working')}><PlayIcon />{tx('Abrir otra vez', 'Reopen')}</DropdownMenuItem>}
             {owner && !fixed && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onSelect={() => setOpen('cancel')}><ProhibitIcon />{tx('Cancelar trabajo', 'Cancel job')}</DropdownMenuItem></>}
           </DropdownMenuContent>
         </DropdownMenu>}
@@ -222,13 +308,14 @@ export function JobPage({ id }: { id: string }) {
       <div className="grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 px-4 py-6 md:px-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:[reading-flow:grid-order]">
         <header className="lg:col-span-2 lg:-order-1">
           <h1>{job.title}</h1>
-          {waits && !owner && <p className="mt-2 text-sm">{tx('Por ahora, solo para ver y medir.', 'For now, only look and measure.')}</p>}
+          {waits && !all && <p className="mt-2 text-sm">{tx('Por ahora, solo para ver y medir.', 'For now, only look and measure.')}</p>}
+          {twice && <p className="mt-2 text-sm">{words.needLine(twice).fact}</p>}
         </header>
         <aside className="lg:order-last lg:space-y-8">
           <dl className="divide-y divide-line border-y border-line">
-            <Row name={tx('Estado', 'Status')}>{status}{(held || waits) && <p className="mt-2">{held ? job.hold : waitsFor(job)}</p>}</Row>
-            <Row name={job.closed ? tx('Cierre', 'Closed') : tx('Fecha límite', 'Due')}>{job.closed ? short(job.closed) : <><Due job={job} icon={false} bare />{!job.days && <span className="text-soft">{tx('Sin fecha', 'No date')}</span>}</>}</Row>
-            <Row name={tx('Equipo', 'Crew')}>{job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" />{view.people.find((p) => p.id === c)?.name}</li>)}</ul> : owner && !fixed ? <button type="button" className="font-medium text-brand hover:underline" onClick={() => setOpen('edit')}>{tx('Asignar a alguien', 'Assign someone')}</button> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}</Row>
+            <Row name={tx('Estado', 'Status')}><span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{status}<Urgent job={job} /></span>{held && words.holdOf(job) && <p className="mt-2 first-letter:uppercase">{words.holdOf(job)}</p>}{held && job.holdCheck && (job.holdCheck > today || !all) && <p className="mt-1 text-soft">{checkOn(job.holdCheck)}</p>}{waits && !words.underDue(job) && <p className="mt-2">{waitsFor(job)}</p>}</Row>
+            <Row name={job.closed ? tx('Cierre', 'Closed') : tx('Fecha', 'Date')}>{job.closed ? short(job.closed) : <DateOf job={job} onChange={() => setOpen('date')} />}</Row>
+            {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')}>{job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" />{view.people.find((p) => p.id === c)?.name}</li>)}</ul> : all && !fixed && step?.do !== 'assign' ? <button type="button" className="font-medium text-brand hover:underline" onClick={() => setOpen('crew')}>{tx('Asignar a alguien', 'Assign someone')}</button> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}</Row>}
             <Row name={tx('Cliente', 'Customer')}><span className="block font-medium">{place.name}</span>{place.contact && <span className="block text-soft">{place.contact}</span>}<span className="mt-1 flex flex-col items-start"><PhoneLink place={place} /><MapLink place={place} /></span></Row>
             {job.number && <Row name={tx('Número', 'Number')}>{job.number}</Row>}
           </dl>
@@ -239,8 +326,8 @@ export function JobPage({ id }: { id: string }) {
           {job.about && <p className="max-w-prose whitespace-pre-line">{job.about}</p>}
           {full?.note && <div className="rounded-lg bg-muted px-4 py-3 text-sm"><p className="flex items-center gap-1.5 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{tx('Solo los dueños lo ven', 'Only owners see this')}</p><p className="mt-1 whitespace-pre-line">{full.note}</p></div>}
           <Tasks job={job} fixed={fixed} />
-          <Part title={tx('Visitas', 'Visits')} count={visits.length || undefined} action={!fixed && <span className="flex flex-wrap justify-end">{!here && <Button look="quiet" size="sm" icon="camera" className="sm:hidden" onClick={() => setOpen('report')}>{tx('Informe', 'Report')}</Button>}{owner && <Button look="quiet" size="sm" icon="plus" onClick={() => setOpen('plan')}>{tx('Planear', 'Plan')}</Button>}</span>}>
-            {visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} visit={v} fixed={fixed} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : owner ? tx('Planea la primera visita para que el equipo la vea en su agenda.', 'Plan the first visit so the crew sees it on their schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}
+          <Part title={tx('Visitas', 'Visits')} count={visits.length || undefined} action={!fixed && <span className="flex flex-wrap justify-end">{!here && !reporting && <Button look="quiet" size="sm" icon="camera" className="sm:hidden" onClick={() => setOpen('report')}>{tx('Informe', 'Report')}</Button>}{all && <Button look="quiet" size="sm" icon="plus" onClick={() => setOpen('plan')}>{tx('Planear', 'Plan')}</Button>}</span>}>
+            {visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} visit={v} fixed={fixed} changed={changed(v)} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : all ? tx('Planea la primera visita y saldrá en la agenda.', 'Plan the first visit and it will be on the schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}
           </Part>
           {owner && <div className="lg:hidden"><Money id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
           <div className="lg:hidden"><Files job={id} fixed={fixed} /></div>
@@ -250,10 +337,13 @@ export function JobPage({ id }: { id: string }) {
       {ask}
       {estimate && <EstimateSheet key={estimate.id} id={estimate.id} job={id} answering={estimate.fields} onClose={() => setEstimate(null)} />}
       {invoice && <InvoiceSheet key={invoice.id} id={invoice.id} job={id} paying={invoice.fields} onClose={() => setInvoice(null)} />}
-      {open === 'edit' && <JobSheet order={full} onClose={close} />}
-      {open === 'plan' && <PlanSheet job={id} onClose={close} />}
-      {open === 'report' && <ReportSheet job={id} visit={here} onClose={close} />}
+      {open === 'edit' && <JobSheet order={full ?? job} onClose={close} />}
+      {open === 'crew' && <CrewSheet job={job} onClose={close} />}
+      {open === 'date' && <DateSheet job={job} onClose={close} />}
+      {open === 'plan' && <PlanSheet job={id} visit={chosen} onClose={close} />}
+      {open === 'report' && <ReportSheet job={id} visit={chosen ?? here} onClose={close} />}
       {open === 'hold' && <HoldSheet job={job} onClose={close} />}
+      {open === 'back' && <BackSheet job={job} onClose={close} />}
       {open === 'cancel' && (live ? <Sheet title={tx('Cancelar el trabajo', 'Cancel the job')} onClose={close} footer={<Button onClick={close}>{tx('Cerrar', 'Close')}</Button>}><p>{owner!.payments.some((p) => p.invoice === live.id) ? tx(`Primero quita los pagos de la factura ${live.number} y anúlala.`, `First remove the payments of invoice ${live.number} and void it.`) : tx(`Primero anula la factura ${live.number}.`, `First void invoice ${live.number}.`)}</p></Sheet>
         : <Ask title={tx('Cancelar el trabajo', 'Cancel the job')} yes={tx('Cancelar trabajo', 'Cancel job')} action={{ do: 'cancelOrder', id }} onClose={close}>{tx('El equipo deja de verlo. Puedes abrirlo otra vez.', 'The crew stops seeing it. You can reopen it later.')}{pending && tx(' El estimado sin respuesta se retira.', ' This also withdraws the unanswered estimate.')}</Ask>)}
     </>

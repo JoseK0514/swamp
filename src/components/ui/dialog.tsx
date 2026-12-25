@@ -91,7 +91,7 @@ function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, o
         while (el && !el.isConnected) el = openers.get(inside(el, "dialog") ?? el) ?? null
         if (!el || el === document.body) { el = document.querySelector<HTMLElement>("#main h1"); el?.setAttribute("tabindex", "-1") }
         const open = [...document.querySelectorAll("[role=dialog]")].at(-1)
-        if (!open || open.contains(el)) el?.focus({ preventScroll: el.tagName === "H1" })
+        if (!open || open.contains(el)) el?.focus({ preventScroll: true })
       }}
       {...props}
     >

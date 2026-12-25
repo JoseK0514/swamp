@@ -10,10 +10,11 @@ export const examples = (at: number): Record<'main' | 'other', State> => ({ main
 export function seed(today: Day): State {
   const d = (n: number) => addDays(today, n)
   const year = d(-60).slice(0, 4)
-  const order = (id: string, number: string, place: string, title: string, issued: number, crew: string[], more: Partial<Order> = {}): Order =>
-    ({ id, number, place, title, about: '', issued: d(issued), days: 30, crew, quote: false, started: null, begun: null, stage: 'open', closed: null, hold: '', urgent: false, limit: null, note: '', ...more })
-  const task = (job: string, position: number, what: string, done?: number, doneBy = 'marta'): Task => ({ id: `${job}-t${position}`, job, position, what, done: done === undefined ? null : d(done), doneBy: done === undefined ? null : doneBy, who: null, due: null })
+  const order = (id: string, number: string, place: string, title: string, issued: number, due: number | null, crew: string[], more: Partial<Order> = {}): Order =>
+    ({ id, number, place, title, about: '', issued: d(issued), due: due === null ? null : d(due), first: due === null ? null : d(due), crew, quote: false, started: null, begun: null, stage: 'open', closed: null, hold: '', holdWhy: null, holdCheck: null, urgent: false, limit: null, note: '', ...more })
+  const task = (job: string, position: number, what: string, done?: number, doneBy = 'marta'): Task => ({ id: `${job}-t${position}`, job, position, what, done: done === undefined ? null : d(done), doneBy: done === undefined ? null : doneBy, who: null, due: null, by: null })
   const next = (job: string, position: number, what: string, who: string | null, due: number): Task => ({ ...task(job, position, what), who, due: d(due) })
+  const todo = (id: string, by: string, who: string, what: string, due: number | null): Task => ({ id, job: null, position: 0, what, done: null, doneBy: null, who, due: due === null ? null : d(due), by })
   /** Central time in winter. In summer it reads one hour later, still on the same day. */
   const at = (day: number, time: string) => new Date(`${d(day)}T${time}:00-06:00`).toISOString()
   let n = 0
@@ -31,6 +32,7 @@ export function seed(today: Day): State {
       { id: 'marta', name: 'Marta Kowalski', email: 'marta@example.com', role: 'crew', active: true },
       { id: 'ivan', name: 'Iván Soto', email: 'ivan@example.com', role: 'crew', active: true },
       { id: 'noel', name: 'Noel Bennett', email: null, role: 'crew', active: true },
+      { id: 'dana', name: 'Dana Whitfield', email: 'dana@example.com', role: 'manager', active: true },
     ],
     places: [
       { id: 'faro', name: 'Sample Bakery', town: 'Kansas City', state: 'MO', zip: '64108', address: '14 Example St', contact: 'Rose, manager', phone: '816-555-0114', active: true },
@@ -39,39 +41,41 @@ export function seed(today: Day): State {
       { id: 'colmena', name: 'Model Office Park', town: 'Olathe', state: 'KS', zip: '66061', address: '300 Model Pkwy, Floor 3', contact: 'Front desk', phone: '913-555-0141', active: true },
     ],
     orders: [
-      order('o1', 'A-1042', 'faro', 'Replace broken kitchen tiles', -37, ['marta', 'ivan'], { about: 'Six tiles next to the oven, and the grout at the entrance. Work after 6 p.m.', begun: d(-20), urgent: true, limit: 1800 }),
-      order('o2', 'A-1047', 'norte', 'Repair front glass door', -16, ['ivan'], { about: 'The door drags on the floor and doesn’t close by itself.', begun: d(-3), hold: 'Waiting for the door closer. The supplier delivers it on Thursday.', limit: 650 }),
-      order('o3', 'A-1051', 'brisa', 'Paint front wall and sign', -9, ['marta', 'noel'], { about: 'The customer approved the outside color. Bring the 12 ft ladder.', quote: true, started: d(-5), limit: 3200, note: 'The customer asked about a second sign.' }),
-      order('o4', 'A-1053', 'colmena', 'Install hallway lights', -4, ['ivan'], { days: 15, about: 'Eight lights. The material is already at the office.' }),
-      order('o5', 'A-1054', 'faro', 'Clear kitchen sink drain', -1, [], { days: 7, urgent: true }),
-      order('o11', 'A-1055', 'colmena', 'Divide the meeting room', -8, ['marta'], { days: 20, quote: true, about: 'Drywall partition with a door. The customer wants to approve it first.' }),
-      order('o12', 'A-1056', 'brisa', 'Repair patio roof', -2, [], { quote: true }),
-      order('o6', 'A-1038', 'norte', 'Replace water-stained ceiling tiles', -28, ['marta'], { begun: d(-8), stage: 'review', limit: 900 }),
-      order('o7', 'A-1031', 'colmena', 'New locks for two offices', -41, ['ivan'], { stage: 'done', begun: d(-12), closed: d(-12), limit: 480 }),
-      order('o8', 'A-1026', 'brisa', 'Seal dining room windows', -58, ['marta'], { stage: 'done', begun: d(-40), closed: d(-40), limit: 1100 }),
-      order('o9', 'A-1029', 'faro', 'Fix entrance ramp', -52, ['noel', 'ivan'], { stage: 'done', begun: d(-27), closed: d(-25), limit: 2400 }),
-      order('o10', 'A-1019', 'norte', 'Replace bathroom faucet', -75, ['ivan'], { stage: 'done', begun: d(-59), closed: d(-59), limit: 300 }),
+      order('o1', 'A-1042', 'faro', 'Replace broken kitchen tiles', -37, -7, ['marta', 'ivan'], { about: 'Six tiles next to the oven, and the grout at the entrance. Work after 6 p.m.', begun: d(-20), urgent: true, limit: 1800 }),
+      order('o2', 'A-1047', 'norte', 'Repair front glass door', -16, 14, ['ivan'], { about: 'The door drags on the floor and doesn’t close by itself.', begun: d(-3), hold: 'Door closer', holdWhy: 'material', holdCheck: d(0), limit: 650 }),
+      order('o3', 'A-1051', 'brisa', 'Paint front wall and sign', -9, 25, ['marta', 'noel'], { about: 'The customer approved the outside color. Bring the 12 ft ladder.', quote: true, started: d(-5), first: d(20), limit: 3200, note: 'The customer asked about a second sign.' }),
+      order('o4', 'A-1053', 'colmena', 'Install hallway lights', -4, 11, ['ivan', 'noel'], { about: 'Eight lights. The material is already at the office.' }),
+      order('o5', 'A-1054', 'faro', 'Clear kitchen sink drain', -1, 6, [], { urgent: true }),
+      order('o11', 'A-1055', 'colmena', 'Divide the meeting room', -8, 16, ['marta'], { quote: true, about: 'Drywall partition with a door. The customer wants to approve it first.' }),
+      order('o12', '', 'brisa', 'Repair patio roof', -2, null, [], { quote: true }),
+      order('o6', 'A-1038', 'norte', 'Replace water-stained ceiling tiles', -28, 2, ['marta'], { begun: d(-8), stage: 'review', limit: 900 }),
+      order('o7', 'A-1031', 'colmena', 'New locks for two offices', -41, -11, ['ivan'], { stage: 'done', begun: d(-12), closed: d(-12), limit: 480 }),
+      order('o8', 'A-1026', 'brisa', 'Seal dining room windows', -58, -28, ['marta'], { stage: 'done', begun: d(-40), closed: d(-40), limit: 1100 }),
+      order('o9', 'A-1029', 'faro', 'Fix entrance ramp', -52, -22, ['noel', 'ivan'], { stage: 'done', begun: d(-27), closed: d(-25), limit: 2400 }),
+      order('o10', 'A-1019', 'norte', 'Replace bathroom faucet', -75, -45, ['ivan'], { stage: 'done', begun: d(-59), closed: d(-59), limit: 300 }),
     ],
     tasks: [
       task('o1', 0, 'Remove the six broken tiles', -20), task('o1', 1, 'Level the floor', -20, 'ivan'), task('o1', 2, 'Install new tiles', -6), next('o1', 3, 'Grout at the entrance', 'marta', 0),
       task('o2', 0, 'Adjust hinges', -3, 'ivan'), next('o2', 1, 'Replace the door closer', 'ivan', 4),
       next('o3', 0, 'Wash and scrape the front wall', 'marta', 2), next('o3', 1, 'Two coats of paint', 'noel', 5), task('o3', 2, 'Paint the sign frame'),
-      next('o4', 0, 'Take down old lights', 'ivan', 0), task('o4', 1, 'Install eight lights'), task('o4', 2, 'Test the switches'),
+      next('o4', 0, 'Take down old lights', 'ivan', 0), task('o4', 1, 'Install eight lights'), next('o4', 2, 'Test the switches', null, 6),
       task('o11', 0, 'Build the wall'), task('o11', 1, 'Hang the door'), task('o11', 2, 'Paint'),
       task('o6', 0, 'Remove damaged ceiling tiles', -8), task('o6', 1, 'Install new ceiling tiles', -2),
       task('o7', 0, 'Replace two locks', -12, 'ivan'), task('o7', 1, 'Hand over the keys', -12, 'ivan'),
       task('o8', 0, 'Seal four windows', -40), task('o9', 0, 'Break up and pour concrete', -27, 'noel'), task('o9', 1, 'Paint the lines', -25, 'ivan'), task('o10', 0, 'Replace the faucet', -59, 'ivan'),
+      todo('d1', 'elena', 'elena', 'Renew the liability insurance', 5), todo('d2', 'dana', 'ivan', 'Take the van for service', 9),
     ],
     visits: [
-      { id: 'v1', job: 'o1', day: d(-20), time: '18:30', people: ['marta', 'ivan'], plan: '', report: 'Took out the broken tiles and leveled the floor. We still need to buy the tile.', by: 'marta' },
-      { id: 'v2', job: 'o1', day: d(-6), time: '18:30', people: ['marta'], plan: '', report: 'Tiles are in. They need to dry before the grout.', by: 'marta' },
-      { id: 'v3', job: 'o1', day: d(0), time: '18:30', people: ['marta', 'ivan'], plan: 'Finish the grout at the entrance', report: null, by: null },
-      { id: 'v4', job: 'o2', day: d(-3), time: '09:00', people: ['ivan'], plan: '', report: 'Hinges adjusted. The door closer is broken and has to be ordered.', by: 'ivan' },
-      { id: 'v5', job: 'o3', day: d(2), time: '07:00', people: ['marta', 'noel'], plan: 'Wash and scrape. Paint if it doesn’t rain.', report: null, by: null },
-      { id: 'v9', job: 'o11', day: d(-7), time: '15:00', people: ['marta'], plan: '', report: 'Measured the room: 14 ft of wall. The door goes on the left.', by: 'marta' },
-      { id: 'v6', job: 'o4', day: d(0), time: '10:00', people: ['ivan'], plan: 'Take down the old ones and install the first four', report: null, by: null },
-      { id: 'v7', job: 'o6', day: d(-2), time: '08:00', people: ['marta'], plan: '', report: 'New ceiling tiles are up. The area is clean.', by: 'marta' },
-      { id: 'v8', job: 'o7', day: d(-12), time: '13:00', people: ['ivan'], plan: '', report: 'Two locks replaced. Keys left at the front desk.', by: 'ivan' },
+      { id: 'v1', job: 'o1', day: d(-20), time: '18:30', people: ['marta', 'ivan'], plan: '', report: 'Took out the broken tiles and leveled the floor. We still need to buy the tile.', by: 'marta', was: {} },
+      { id: 'v2', job: 'o1', day: d(-6), time: '18:30', people: ['marta'], plan: '', report: 'Tiles are in. They need to dry before the grout.', by: 'marta', was: {} },
+      { id: 'v3', job: 'o1', day: d(0), time: '18:30', people: ['marta', 'ivan'], plan: 'Finish the grout at the entrance', report: null, by: null, was: {} },
+      { id: 'v4', job: 'o2', day: d(-3), time: '09:00', people: ['ivan'], plan: '', report: 'Hinges adjusted. The door closer is broken and has to be ordered.', by: 'ivan', was: {} },
+      { id: 'v5', job: 'o3', day: d(2), time: '07:00', people: ['marta', 'noel'], plan: 'Wash and scrape. Paint if it doesn’t rain.', report: null, by: null, was: { marta: { day: d(1), time: '09:00', place: null } } },
+      { id: 'v9', job: 'o11', day: d(-7), time: '15:00', people: ['marta'], plan: '', report: 'Measured the room: 14 ft of wall. The door goes on the left.', by: 'marta', was: {} },
+      { id: 'v6', job: 'o4', day: d(0), time: '10:00', people: ['ivan'], plan: 'Take down the old ones and install the first four', report: null, by: null, was: {} },
+      { id: 'v10', job: 'o4', day: d(2), time: '07:00', people: ['ivan', 'noel'], plan: 'Install the last four', report: null, by: null, was: {} },
+      { id: 'v7', job: 'o6', day: d(-2), time: '08:00', people: ['marta'], plan: '', report: 'New ceiling tiles are up. The area is clean.', by: 'marta', was: {} },
+      { id: 'v8', job: 'o7', day: d(-12), time: '13:00', people: ['ivan'], plan: '', report: 'Two locks replaced. Keys left at the front desk.', by: 'ivan', was: {} },
     ],
     photos: [],
     estimates: [
@@ -102,12 +106,13 @@ export function seed(today: Day): State {
       comment('o1', 'ivan', -1, '16:10', 'I’ll bring the gray grout tomorrow at 6.'),
       event('o2', 'ivan', -3, '11:30', { code: 'visit', visit: 'v4', day: d(-3), tasks: ['Adjust hinges'] }),
       event('o2', 'ivan', -3, '11:30', { code: 'moved', from: 'todo', to: 'working' }),
-      event('o2', 'ivan', -3, '11:35', { code: 'hold', hold: 'Waiting for the door closer. The supplier delivers it on Thursday.' }),
+      event('o2', 'ivan', -3, '11:35', { code: 'hold', hold: 'Door closer', why: 'material', check: d(0) }),
       comment('o2', 'ivan', -3, '11:36', 'I left the door locked with the bottom latch.'),
       event('o3', 'elena', -8, '10:00', { code: 'estimate', number: `E${year}-001`, total: 3370.5 }, true),
       event('o3', 'elena', -5, '14:12', { code: 'answer', number: `E${year}-001`, answer: 'approved' }, true),
       event('o3', 'elena', -5, '14:12', { code: 'moved', from: 'quote', to: 'todo' }),
       event('o11', 'elena', -6, '10:40', { code: 'estimate', number: `E${year}-002`, total: 2653.6 }, true),
+      event('o3', 'dana', -1, '15:30', { code: 'due', from: d(20), to: d(25), why: 'weather' }),
       event('o6', 'marta', -2, '12:05', { code: 'moved', from: 'working', to: 'review' }),
       comment('o6', 'marta', -2, '12:06', 'I left two spare ceiling tiles in the pharmacy’s storage room.'),
     ],
@@ -138,9 +143,9 @@ export function seedOther(today: Day): State {
     places: [{ id: 'faro', name: 'Example School', town: 'Mesa', state: 'AZ', zip: '85201', address: '30 Sample Ave', contact: 'Office', phone: '480-555-0177', active: true }],
     orders: [
       { ...o1, place: 'faro', title: 'Paint the library', about: 'Two walls and the ceiling.', crew: ['marta'], begun: null, urgent: false },
-      { ...o2, place: 'faro', title: 'Paint the gates', about: '', crew: [], begun: null, hold: '' },
+      { ...o2, place: 'faro', title: 'Paint the gates', about: '', crew: [], begun: null, hold: '', holdWhy: null, holdCheck: null },
     ],
-    tasks: [{ id: 'o1-t0', job: 'o1', position: 0, what: 'Cover the bookcases', done: null, doneBy: null, who: 'marta', due: today }],
+    tasks: [{ id: 'o1-t0', job: 'o1', position: 0, what: 'Cover the bookcases', done: null, doneBy: null, who: 'marta', due: today, by: null }],
     visits: [], estimates: [], invoices: [], payments: [], files: [],
     notes: [{ ...s.notes[0], id: 'n1' }],
   }

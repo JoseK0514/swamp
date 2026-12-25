@@ -21,7 +21,7 @@ async function open(mode: string) {
   const pool = new pg.Pool({ connectionString: temporary.url })
   pool.on('error', () => {}) // The database stops before the pool when the server closes.
   await fillExample(pool, Date.now())
-  console.log('\n  Temporary database with example data. Sign in as elena@example.com (owner) or marta@example.com (crew). The link appears here.\n')
+  console.log('\n  Temporary database with example data. Sign in as elena@example.com (owner), dana@example.com (manager) or marta@example.com (crew). The link appears here.\n')
   return pool
 }
 

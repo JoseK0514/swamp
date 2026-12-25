@@ -1,5 +1,5 @@
 import { note } from './notes.ts'
-import type { File, Folder, Now, Person, Result, State } from './types.ts'
+import { runs, type File, type Folder, type Now, type Person, type Result, type State } from './types.ts'
 
 // What may be stored as a file, and who may add and see it. The picture or paper itself is kept by server/storage.ts.
 
@@ -48,14 +48,14 @@ export function guessFolder(name: string): Folder {
 export const startsPrivate = (name: string, folder: Folder) => folder === 'other' || privateByDefault(folder) || privateByDefault(guessFolder(name))
 
 type Where = Pick<File, 'job' | 'folder' | 'private'>
-const jobOf = (s: Pick<State, 'orders'>, person: Person, job: string | null) => s.orders.find((o) => o.id === job && o.stage !== 'cancelled' && o.crew.includes(person.id))
+const jobOf = (s: Pick<State, 'orders'>, person: Person, job: string | null) => s.orders.find((o) => o.id === job && (runs(person) || (o.stage !== 'cancelled' && o.crew.includes(person.id))))
 
 export function mayAdd(s: State, person: Person, { job, folder, private: hidden }: Where): boolean {
   if (person.role === 'owner') return job === null || s.orders.some((o) => o.id === job)
   const o = jobOf(s, person, job)
-  return !!o && o.stage !== 'done' && !hidden && !privateByDefault(folder)
+  return !!o && (runs(person) || o.stage !== 'done') && !hidden && !privateByDefault(folder)
 }
-/** A file that is still arriving shows to nobody. */
+/** A file that is still arriving shows to nobody. A private one, or one of the business, shows only to owners. */
 export function maySee(s: Pick<State, 'orders'>, person: Person, file: File): boolean {
   return file.ready && (person.role === 'owner' || (!file.private && !!jobOf(s, person, file.job)))
 }
