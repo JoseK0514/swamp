@@ -15,6 +15,7 @@ import { Places } from '../../ui/flow'
 import { Ask, Button, Tabs } from '../../ui/kit'
 import { PhaseMark } from '../../ui/Mark'
 import { useKept } from '../../ui/place'
+import { asSaved } from '../../ui/typed'
 
 // Comments and history in one line of time. The structure is Activity Feed, 21st.dev/@felipemenezes098/components/comment-thread-3.
 
@@ -74,6 +75,8 @@ export function Activity({ job }: { job: string }) {
   const [only, setOnly] = useKept<'all' | 'comments'>('activity', 'all')
   const notes = notesOf(view, job).filter((n) => only === 'all' || n.kind === 'comment').reverse()
   const list = useRef<HTMLOListElement>(null), box = useRef<HTMLFormElement>(null)
+  // An empty box is a new comment, and what the switch says is how it starts.
+  useEffect(() => { if (!text) asSaved(box.current!) }, [id])
   /** The lines that were here when this list opened. */
   const old = useRef<{ only: string; ids: Set<string> } | null>(null)
   if (old.current?.only !== only) old.current = { only, ids: new Set(notes.map((n) => n.id)) }

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest'
-import { belongTo, dropKept, hasKept, readKept, writeKept } from './typed'
+import { asSaved, belongTo, dropKept, hasKept, keep, readKept, writeKept } from './typed'
 
 const box = new Map<string, string>()
 globalThis.sessionStorage = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) } as unknown as Storage
@@ -21,4 +21,14 @@ it('nobody else gets it, and it is erased as soon as somebody else comes', () =>
 it('signing out leaves nothing', () => {
   dropKept()
   expect(box.size).toBe(0)
+})
+it('a form that stays after it was saved has nothing that waits', () => {
+  const field = { tagName: 'INPUT', value: '555-0100', closest: () => null, getAttribute: (name: string) => (name === 'aria-label' ? 'Phone' : null) }
+  const form = { closest: () => null, querySelector: () => null, querySelectorAll: (what: string) => (what.startsWith('img') ? [] : [field]) } as unknown as HTMLFormElement
+  globalThis.document = { querySelectorAll: () => [form] } as unknown as Document
+  asSaved(form)
+  field.value = '555-0177'
+  expect([keep('settings'), readKept()?.words[0].now]).toEqual([true, '555-0177'])
+  asSaved(form)
+  expect([keep('settings'), hasKept()]).toEqual([false, false])
 })

@@ -8,6 +8,7 @@ import { newId, useStore } from '../store'
 import { Bar, Face, Mail, Part, Rows, useSay } from '../ui/bits'
 import { bring, Done, Grow, settled, useSettle } from '../ui/flow'
 import { Amount, Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
+import { asSaved } from '../ui/typed'
 
 export function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
   const { view } = useStore()
@@ -91,6 +92,7 @@ function useSettings() {
     setDone(false)
   }
   const form = useRef<HTMLFormElement>(null), [refused, setRefused] = useState(0)
+  useEffect(() => { if (done) asSaved(form.current!) }, [done])
   useEffect(() => {
     if (!refused) return
     const line = form.current!.querySelector('[data-other]'), field = line?.closest<HTMLElement>('[data-with]')

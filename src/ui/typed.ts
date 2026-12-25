@@ -47,11 +47,18 @@ const labelOf = (el: Control) => (el.getAttribute('aria-label') ?? (el as HTMLIn
 /** What each control had before this person touched it. */
 const before = new WeakMap<Element, string>()
 const note = (el: Control) => { if (!before.has(el)) before.set(el, valueOf(el)) }
+/** A form that stays on the page after it was saved. What it says now is how it starts, so nothing in it waits any more. */
+export const asSaved = (form: HTMLElement) => controls(form).forEach((el) => before.set(el, valueOf(el)))
 /** The last item that somebody chose in a menu. */
 let item = ''
 if (typeof document !== 'undefined') {
   document.addEventListener('focusin', (e) => { const el = e.target as Control; if (el.matches('input, textarea, select') && el.closest('form')) note(el) }, true)
-  document.addEventListener('click', (e) => { const el = (e.target as Element).closest('[role=menuitem]'); if (el) item = said(el) }, true)
+  document.addEventListener('click', (e) => {
+    const el = (e.target as Element).closest('[role=menuitem], [role=checkbox], [role=switch]')
+    if (!el) return
+    // A box still has here what it had before the tap.
+    if (isBox(el)) { if (el.closest('form')) note(el as Control) } else item = said(el)
+  }, true)
 }
 
 const sheets = new WeakMap<Element, { form: string; title: string }>()
@@ -74,7 +81,7 @@ const forms = () => [...document.querySelectorAll('form')].filter((f) => !f.clos
 function wordsIn(form: HTMLElement): Word[] {
   const seen = new Map<string, number>(), sheet = sheets.get(form) ?? { form: '', title: '' }
   return controls(form).flatMap((el) => {
-    const label = labelOf(el), nth = seen.get(label) ?? 0, now = valueOf(el), was = before.get(el) ?? (isBox(el) || isRadio(el) ? 'false' : now)
+    const label = labelOf(el), nth = seen.get(label) ?? 0, now = valueOf(el), was = before.get(el) ?? (isRadio(el) ? 'false' : now)
     seen.set(label, nth + 1)
     return now === was ? [] : [{ ...sheet, label, nth, was, now, text: !isBox(el) && !isRadio(el) && el.tagName !== 'SELECT' }]
   })

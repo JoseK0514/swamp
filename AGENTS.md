@@ -70,7 +70,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - A new field needs a column in a new numbered file in `db/`, and its name in `server/data.ts`. Never edit a file that was already applied. The version that is live keeps answering while a new file runs, so the file must let it go on reading and saving (see the function in `db/008_due_dates.sql`, and its test in `server/setup.check.ts`). `applyFiles` runs them for tests and for real databases.
 - A change ends when the screen has it. Its answer shows only when it was asked after everything that is already there, and if not, the change waits for a reading (`inOrder`).
 - 401 says `signed-out` when there is no session and `left` when that person is not in the company any more. A session that ends keeps the page only while it has something typed (`keep`), and the sign-in opens over it. After signing out in any tab, after `left`, and when somebody else comes, nothing of the company stays on the screen or in the browser's storage. A new thing kept in the browser goes away in `leave` in `src/store.tsx` too.
-- `typed.ts` reads the forms themselves. A sheet that uses `Sheet`, and a form of a page, get it without doing anything. A field needs its label.
+- `typed.ts` reads the forms themselves. A sheet that uses `Sheet`, and a form of a page, get it without doing anything. A field needs its label. A form that stays on the page after it is saved calls `asSaved`.
 - Each tab has its own company (`sessionStorage`). The phone remembers the last one that somebody chose, for a new tab.
 - Answers and logs never carry a database error's details, or say who may sign in.
 - Run all four test and build commands after a change. GitHub runs them too.
