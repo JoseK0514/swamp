@@ -44,11 +44,17 @@ function useScreen() {
 function DemoBar() {
   const { view, become } = useStore()
   const { tx } = useLang()
+  // The page goes first. A job opened by one person would count as seen by the next.
+  const see = (id: string) => {
+    if (/^#?(today)?$/.test(location.hash)) return become!(id)
+    addEventListener('hashchange', () => become!(id), { once: true })
+    location.hash = 'today'
+  }
   return (
     <div className="flex h-9 shrink-0 items-center justify-center gap-x-3 bg-ink px-4 text-xs text-white">
       <span className="truncate max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
       <label className="flex items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
-        <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={view.me.id} onChange={(e) => { become!(e.target.value); location.hash = 'today' }}>
+        <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={view.me.id} onChange={(e) => see(e.target.value)}>
           <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="dana">{tx('Dana, encargada', 'Dana, manager')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option>
         </select>
       </label>

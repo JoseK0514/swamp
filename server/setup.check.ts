@@ -80,7 +80,7 @@ describe('npm run db:apply', () => {
       insert into places (company, id, name, town, address, contact, phone, active) values ('main', 'p', 'Faro', '', '', '', '', true), ('main', 'q', 'Norte', '', '', '', '', true), ('dos', 'p', 'Faro', '', '', '', '', true);
       insert into orders (company, id, number, place, title, about, issued, days, crew, stage, closed, note, quote, started, hold, settled) values
         ('main', 'plain', 'A-1', 'p', '', '', '2026-02-20', 10, '{m}', 'open', null, '', false, null, '', null), ('main', 'none', 'A-2', 'p', '', '', '2026-05-01', null, '{}', 'open', null, '', false, null, 'Falta la pieza', null),
-        ('main', 'yes', 'A-3', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, '2026-05-10', '', null), ('main', 'waits', 'A-4', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, null, '', null),
+        ('main', 'yes', 'A-3', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, '2026-05-10', '', null), ('main', 'waits', 'A-4', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, null, '', null), ('main', 'told', 'A-6', 'p', '', '', '2026-05-01', 1, '{}', 'cancelled', '2026-05-03', 'Call first', true, null, '', null), ('main', 'asks', 'A-7', 'p', '', '', '2026-05-01', null, '{}', 'open', null, '', true, null, '', null),
         ('main', 'done', 'A-5', 'p', '', '', '2026-05-01', 3, '{}', 'done', '2026-05-20', 'nota', false, null, '', '2026-05-21'), ('dos', 'plain', 'A-1', 'p', '', '', '2026-12-31', 1, '{m}', 'open', null, '', false, null, 'x', null);
       insert into tasks (company, id, job, position, what, who, due) values ('main', 't', 'plain', 0, 'Una', 'm', '2026-03-01');
       insert into visits (company, id, job, day, people, plan) values ('main', 'v', 'plain', '2026-03-01', '{m}', '');
@@ -90,7 +90,9 @@ describe('npm run db:apply', () => {
     const db = new pg.Pool({ connectionString: url })
     const [s, other] = [await load(db, 'main'), await load(db, 'dos')]
     await db.end()
-    expect(Object.fromEntries(s.orders.map((o) => [o.id, o.due]))).toEqual({ plain: '2026-03-02', none: null, yes: '2026-05-30', waits: null, done: '2026-05-04' })
+    expect(Object.fromEntries(s.orders.map((o) => [o.id, o.due]))).toEqual({ plain: '2026-03-02', none: null, yes: '2026-05-30', waits: null, told: null, asks: null, done: '2026-05-04' })
+    // The days agreed for a job that still waits are not lost.
+    expect(Object.fromEntries(s.orders.map((o) => [o.id, o.note]))).toEqual({ plain: '', none: '', yes: '', waits: 'Agreed: 20 days after approval', told: 'Call first\nAgreed: 1 day after approval', asks: '', done: 'nota' })
     for (const o of [...s.orders, ...other.orders]) expect(o.first).toBe(o.due)
     expect(s.orders.find((o) => o.id === 'none')).toMatchObject({ hold: 'Falta la pieza', holdWhy: 'other', holdCheck: null })
     expect(s.orders.find((o) => o.id === 'done')).toMatchObject({ number: 'A-5', closed: '2026-05-20', note: 'nota', hold: '', holdWhy: null, settled: '2026-05-21' })

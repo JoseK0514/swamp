@@ -550,7 +550,7 @@ describe('the conversation and the history', () => {
       { do: 'sendInvoice', id: 'i4', day: today }, { do: 'sendInvoice', id: 'i4', day: today }, { do: 'voidInvoice', id: 'i4' }, { do: 'voidInvoice', id: 'i4' },
       { do: 'addPayment', id: 'p', payment: { invoice: 'i2', day: today, amount: 50, how: '' } }, { do: 'removePayment', id: 'p' }, { do: 'removePayment', id: 'p' })
     expect(wrote(base, s)).toEqual([
-      { code: 'answer', number: 'E2026-002', answer: 'approved' }, { code: 'due', from: '2026-07-01', to: '2026-07-02', why: null }, { code: 'moved', from: 'quote', to: 'todo' },
+      { code: 'answer', number: 'E2026-002', answer: 'approved' }, { code: 'moved', from: 'quote', to: 'todo' },
       { code: 'answer', number: 'E2026-002', answer: null }, { code: 'moved', from: 'todo', to: 'quote' },
       { code: 'answer', number: 'E2026-002', answer: 'declined' }, { code: 'estimate', number: 'E2026-003', total: 100 },
       { code: 'invoice', number: '2026-014', total: 898.8, void: false }, { code: 'invoice', number: '2026-014', total: 898.8, void: true },

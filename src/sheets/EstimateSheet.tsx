@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { MAX } from '../domain/actions'
+import { approvalMove } from '../domain/due'
 import { estimateState, taxOf, totalOf } from '../domain/money'
 import { DEFAULTS, type Estimate } from '../domain/types'
 import { waiting } from '../domain/work'
@@ -64,7 +65,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
 function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => void; answering?: boolean }) {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const { estimate: words, withYear } = useLabels()
+  const { estimate: words, withYear, short } = useLabels()
   const { save, busy, trouble } = useSave()
   const taxName = view.owner!.settings[0]?.taxName ?? DEFAULTS.taxName
   const order = view.owner!.orders.find((o) => o.id === e.job)!
@@ -76,6 +77,7 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
   const [due, setDue] = useState(order.due ?? '')
   const [old] = useState(order.due), limit = useDueLimit(order)
   const [undo, setUndo] = useState(false)
+  const moved = approvalMove(view, order, e)
   const submit = async () => {
     const { settled } = order
     if (!answer || !await save({ do: 'answerEstimate', id: e.id, answer, day, who: answer === 'withdrawn' ? '' : who.trim(), ...((due || null) !== old && { due: due || null }) })) return
@@ -110,11 +112,11 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
         </div>
         {answer !== 'withdrawn' && <Field label={tx('Quién contestó', 'Who answered')} optional maxLength={MAX.who} value={who} onChange={(x) => setWho(x.target.value)} />}
         {/* The promise is made now. A date that nobody touches does not travel, so the job keeps the one it has. */}
-        {answer === 'approved' && waiting(order) && <Field label={tx('Fecha límite', 'Due date')} type="date" optional wrong={limit(due)} value={due} onChange={(x) => setDue(x.target.value)} />}
+        {answer === 'approved' && waiting(order) && <Field label={tx('Fecha límite', 'Due date')} type="date" optional wrong={limit(due)} hint={due && due === old && due < today ? tx('Ese día ya pasó. Pon el nuevo.', 'That day has passed. Set the new one.') : undefined} value={due} onChange={(x) => setDue(x.target.value)} />}
       </Opened>}
       {trouble}
     </Sheet>
-    {undo && <Over><Ask title={tx('Deshacer la respuesta', 'Undo the answer')} yes={tx('Deshacer respuesta', 'Undo answer')} action={{ do: 'undoAnswer', id: e.id }} onClose={() => setUndo(false)}>{tx(`El estimado ${e.number} queda otra vez sin respuesta.`, `Estimate ${e.number} goes back to having no answer.`)}{e.answer === 'approved' && order.quote && order.started === e.answered && tx(' El trabajo también vuelve a esperar. Si alguien ya trabajó, no se puede deshacer.', ' The job waits again too. If somebody already worked, it can’t be undone.')}</Ask></Over>}
+    {undo && <Over><Ask title={tx('Deshacer la respuesta', 'Undo the answer')} yes={tx('Deshacer respuesta', 'Undo answer')} action={{ do: 'undoAnswer', id: e.id }} onClose={() => setUndo(false)}>{tx(`El estimado ${e.number} queda otra vez sin respuesta.`, `Estimate ${e.number} goes back to having no answer.`)}{moved && (moved.from ? tx(` La fecha del trabajo vuelve a ser el ${short(moved.from)}.`, ` The date of the job goes back to ${short(moved.from)}.`) : tx(' El trabajo queda otra vez sin fecha.', ' The job has no date again.'))}{e.answer === 'approved' && order.quote && order.started === e.answered && tx(' El trabajo también vuelve a esperar. Si alguien ya trabajó, no se puede deshacer.', ' The job waits again too. If somebody already worked, it can’t be undone.')}</Ask></Over>}
     </>
   )
 }

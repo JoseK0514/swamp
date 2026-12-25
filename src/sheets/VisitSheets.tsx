@@ -8,7 +8,7 @@ import { cn } from '../lib/utils'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
 import { Icon } from '../ui/Icon'
-import { Button, Field, People, Sheet, Tick, useSave } from '../ui/kit'
+import { Button, Field, People, Sheet, Tick, useSave, useSeen } from '../ui/kit'
 import { shrink } from '../ui/photos'
 import { clashesWith } from './clash'
 
@@ -33,22 +33,24 @@ export function PlanSheet({ job, visit, onClose }: { job: string; visit?: Visit;
   // Untouched names follow the visit, which somebody else may change meanwhile.
   const [chosen, setPeople] = useState<string[] | null>(null)
   const people = orAlone(view, chosen ?? view.visits.find((v) => v.id === id)?.people ?? crew)
-  const { words, dayFor } = useLabels()
+  const { words, dayFor, problem } = useLabels()
+  const seen = useSeen(visit && { day: visit.day, time: visit.time, plan: visit.plan })
   const joins = joining(view, { crew }, people)
   const submit = async () => {
-    if (!await save({ do: 'planVisit', id, visit: { job, day, time: time || null, people: visit ? chosen : people, plan: plan.trim() } })) return
+    const next = { day, time: time || null, plan: plan.trim() }
+    if (!await save({ do: 'planVisit', id, visit: { ...next, job, people: visit ? chosen : people }, from: seen(next) })) return
     onClose()
     // Off the visit is not off the job, and their tasks are still theirs.
     const kept = (visit?.people ?? []).filter((p) => !people.includes(p)).flatMap((p) => { const n = tasksOf(view, job).filter((t) => t.who === p && !t.done).length; return n ? [tx(`${words.name(p)} todavía tiene ${n} ${n === 1 ? 'tarea' : 'tareas'} aquí.`, `${words.name(p)} still has ${n} ${n === 1 ? 'task' : 'tasks'} here.`)] : [] })
-    say([tx('Visita guardada.', 'Visit saved.'), words.joined(joins), ...kept].filter(Boolean).join(' '), joins.length ? undefined : visit ? { do: 'planVisit', id, visit: { job, day: visit.day, time: visit.time, people: chosen && visit.people, plan: visit.plan } } : { do: 'removeVisit', id })
+    say([tx('Visita guardada.', 'Visit saved.'), words.joined(joins), ...kept].filter(Boolean).join(' '), joins.length ? undefined : visit ? { do: 'planVisit', id, visit: { job, day: visit.day, time: visit.time, people: chosen && visit.people, plan: visit.plan }, from: [next] } : { do: 'removeVisit', id })
   }
   return (
     <Sheet title={visit ? tx('Cambiar visita', 'Change visit') : tx('Planear visita', 'Plan a visit')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar visita', 'Save visit')}</Button>}>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={tx('Día', 'Day')} type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
+        <Field label={tx('Día', 'Day')} type="date" required wrong={!!day && day < today && day !== visit?.day && problem.past} value={day} onChange={(e) => setDay(e.target.value)} />
         <Field label={tx('Hora', 'Time')} type="time" optional value={time} onChange={(e) => setTime(e.target.value)} />
       </div>
-      {!alone(view) && <People label={tx('Quién va', 'Who goes')} from={view.people.filter((p) => p.active || people.includes(p.id))} value={people} onChange={setPeople} about={(p) => { const has = dayFor(p, { id, day, time: time || null }); return <span className={cn('block text-xs', has?.clash ? 'font-medium' : 'text-soft')}>{has?.text ?? '\u00a0'}</span> }} />}
+      {!alone(view) && <People label={tx('Quién va', 'Who goes')} from={view.people.filter((p) => p.active || people.includes(p.id))} value={people} onChange={setPeople} about={(p) => { const has = dayFor(p, { id, job, day, time }); return <span className={cn('block text-xs', has?.clash ? 'font-medium' : 'text-soft')}>{has?.text ?? '\u00a0'}</span> }} />}
       {joins.length > 0 && <p role="status" className="text-sm">{words.willJoin(joins)}</p>}
       {alone(view) && <Clash visit={{ id, job, day, time, people }} />}
       <Field label={tx('Qué se hará', 'What will be done')} optional lines={3} maxLength={MAX.plan} value={plan} onChange={(e) => setPlan(e.target.value)} />

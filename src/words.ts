@@ -74,7 +74,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       case 'lateTasks': return lateWords(s.tasks)
     }
   }
-  const checkNow = (since: Day | null) => (since ? tx(`Revisar desde el ${short(since)}`, `Check since ${short(since)}`) : tx('Revisa hoy', 'Check today'))
+  const checkNow = (since: Day | null) => (since ? tx(`En pausa, tocaba revisar el ${short(since)}`, `On hold, check was due ${short(since)}`) : tx('En pausa, revisa hoy', 'On hold, check today'))
   const wasDue = (day: Day) => tx(`Era para el ${short(day)}`, `Was due ${short(day)}`)
   const until = (day: Day) => (day === today ? tx('Para hoy', 'Due today') : day === addDays(today, 1) ? tx('Para mañana', 'Due tomorrow') : tx(`Para el ${short(day)}`, `Due ${short(day)}`))
 
@@ -160,7 +160,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     /** "Due dates" and, in red, "1 late". */
     dueTitle: (l: DueList) => ({ title: tx('Fechas límite', 'Due dates'), until: tx(`Hasta el ${dated(l.until)}`, `Through ${dated(l.until)}`), late: l.late ? tx(`${l.late} ${l.late === 1 ? 'atrasado' : 'atrasados'}`, `${l.late} late`) : null }),
     /** Without lines. `noDate` is a link to those jobs, or null. */
-    dueEmpty: (l: DueList) => ({ text: tx(`Nada vence hasta el ${dated(l.until)}.`, `Nothing is due by ${dated(l.until)}.`), noDate: l.noDate.length ? tx(`${jobs(l.noDate.length)} no ${l.noDate.length === 1 ? 'tiene' : 'tienen'} fecha límite`, `${jobs(l.noDate.length)} ${l.noDate.length === 1 ? 'has' : 'have'} no due date`) : null }),
+    dueEmpty: (l: DueList) => ({ text: tx(`Ningún trabajo vence hasta el ${dated(l.until)}.`, `No job is due by ${dated(l.until)}.`), noDate: l.noDate.length ? tx(`${jobs(l.noDate.length)} no ${l.noDate.length === 1 ? 'tiene' : 'tienen'} fecha límite`, `${jobs(l.noDate.length)} ${l.noDate.length === 1 ? 'has' : 'have'} no due date`) : null }),
     /** The sentence under the date on the page of a job, the same that Today has. Null when nothing is wrong and no visit comes, and for the crew. */
     underDue: (o: CrewOrder): { text: string; bad: boolean } | null => {
       const l = lineOf(view, o, today)
@@ -190,7 +190,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       const was = v.was[view.me.id]
       if (!was) return null
       if (was.off) return tx('Ya no vas.', 'You no longer go.') + (v.people.length ? tx(` ${v.people.length === 1 ? 'Va' : 'Van'} ${names(v.people)}.`, ` ${names(v.people)} ${v.people.length === 1 ? 'goes' : 'go'}.`) : '')
-      return was.day === v.day && was.time === v.time ? tx(`Cambió. Era en ${was.place}`, `Changed. It was at ${was.place}`) : tx(`Cambió. Era el ${hourly(was.day, was.time)}`, `Changed. It was ${hourly(was.day, was.time)}`)
+      const where = was.place && tx(`en ${was.place}`, `at ${was.place}`), when = (was.day !== v.day || was.time !== v.time) && tx(`el ${hourly(was.day, was.time, v.day)}`, hourly(was.day, was.time, v.day))
+      return tx('Cambió. Era ', 'Changed. It was ') + [when, where].filter(Boolean).join(', ')
     },
     nextVisitLine: (v: Visit) => tx(`Próxima visita: ${moment(v.day, v.time)}`, `Next visit: ${moment(v.day, v.time)}`),
     /** Before planning: the same, still to happen. */
@@ -231,7 +232,11 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     const said = why?.code === 'due' && why.why ? cause(why.why) : ''
     return said && tx(`. Se movió: ${said}`, `. Moved: ${said}`)
   }
-  function hourly(day: Day, time: string | null) { return `${format(day, { weekday: 'short' })}${time ? `, ${hour(time)}` : `, ${short(day)}`}${time && Math.abs(Date.parse(day) - Date.parse(today)) > 6 * 86400_000 ? `, ${short(day)}` : ''}` }
+  /** The date too when the weekday is not enough: without an hour, more than six days away, or the same weekday of another week. */
+  function hourly(day: Day, time: string | null, next: Day) {
+    const apart = (other: Day) => Math.abs(Date.parse(day) - Date.parse(other)) / 86400_000
+    return [format(day, { weekday: 'short' }), time && hour(time), (!time || apart(today) > 6 || (day !== next && apart(next) % 7 === 0)) && short(day)].filter(Boolean).join(', ')
+  }
   function dueEvent({ from, to, why }: { from: Day | null; to: Day | null; why: Cause | null }) {
     const said = !from ? tx(`puso la fecha límite: ${short(to!)}`, `set the due date: ${short(to!)}`) : !to ? tx(`quitó la fecha límite, que era el ${short(from)}`, `removed the due date, which was ${short(from)}`) : tx(`movió la fecha del ${short(from)} al ${short(to)}`, `moved the date from ${short(from)} to ${short(to)}`)
     return why ? `${said}: ${why === 'other' ? tx('otra razón', 'other reason') : cause(why)}` : said

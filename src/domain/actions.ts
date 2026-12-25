@@ -1,4 +1,4 @@
-import { asksWhy, firstAfter, mayCheck, undoes } from './due.ts'
+import { approvalMove, asksWhy, firstAfter, mayCheck, undoes } from './due.ts'
 import { privateByDefault, typeOf } from './files.ts'
 import { balanceOf, nextNumber, totalOf } from './money.ts'
 import { forOwner, note } from './notes.ts'
@@ -16,11 +16,12 @@ export const MAX = { number: 40, title: 120, about: 4000, money: 9_999_999, hold
 
 export type OrderFields = Pick<Order, 'number' | 'place' | 'title' | 'about' | 'issued' | 'crew' | 'urgent' | 'limit' | 'note'>
 export interface Todo { what: string; who: string; due: Day | null }
+export type Planned = Pick<Visit, 'day' | 'time' | 'plan'>
 export type Action =
   | { do: 'addOrder'; id: string; order: OrderFields & { quote: boolean; due: Day | null }; tasks: { id: string; what: string }[] }
   | { do: 'editOrder'; id: string; set: Partial<OrderFields> }
-  /** The only way to change the date of a job. `why` is needed when `asksWhy` says so. Going back at once takes the change out of the history. `from` is the date that this person saw: with another one there now, nothing is saved. */
-  | { do: 'setDue'; id: string; due: Day | null; why: Cause | null; from?: Day | null }
+  /** The only way to change the date of a job. `why` is needed when `asksWhy` says so. Going back at once takes the change out of the history. `from` has every date that this form showed or sent, because an answer can get lost: with another one there now, nothing is saved. */
+  | { do: 'setDue'; id: string; due: Day | null; why: Cause | null; from?: (Day | null)[] }
   | { do: 'startOrder'; id: string; day: Day }
   /** Puts a job back to wait for an estimate. `setHold` is the one that says why the work is stopped. */
   | { do: 'holdOrder'; id: string }
@@ -31,9 +32,10 @@ export type Action =
   | { do: 'editTask'; id: string; set: Partial<Pick<Task, 'what' | 'who' | 'due'>> }
   /** A task of a job, or a to-do. */
   | { do: 'removeTask'; id: string }
-  /** Something to do that belongs to no job. `from` is what this person saw, as in `setDue`. */
-  | { do: 'saveTodo'; id: string; todo: Todo; from?: Todo }
-  | { do: 'planVisit'; id: string; visit: Pick<Visit, 'job' | 'day' | 'time' | 'plan'> & { /** Null leaves whoever goes now. */ people: string[] | null } }
+  /** Something to do that belongs to no job. `from` as in `setDue`. */
+  | { do: 'saveTodo'; id: string; todo: Todo; from?: Todo[] }
+  /** `from` as in `setDue`. */
+  | { do: 'planVisit'; id: string; visit: Planned & { job: string; /** Null leaves whoever goes now. */ people: string[] | null }; from?: Planned[] }
   | { do: 'removeVisit'; id: string }
   | { do: 'saveEstimate'; id: string; estimate: Pick<Estimate, 'job' | 'what' | 'amount' | 'taxRate'> }
   | { do: 'dropEstimate'; id: string }
@@ -181,7 +183,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!o) return no('gone')
       if (a.due === o.due) return yes({})
       if (!isOpen(o)) return no('locked')
-      if (a.from !== undefined && a.from !== o.due) return no('changed')
+      if (a.from && !a.from.includes(o.due)) return no('changed')
       const back = undoes(s, zone, o, a.due, me.id, today)
       if (!back && a.due && a.due < today) return no('past')
       if (!back && a.due && a.due < o.issued) return no('beforeOrder')
@@ -277,7 +279,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (old && !ownsTodo(old)) return no('notAllowed')
       const now = old && { what: old.what, who: old.who, due: old.due }, equal = (t: Todo) => now?.what === t.what && now.who === t.who && now.due === t.due
       if (now && equal(a.todo)) return yes({})
-      if (now && a.from && !equal(a.from)) return no('changed')
+      if (now && a.from && !a.from.some(equal)) return no('changed')
       // Somebody who left keeps what was theirs until another person takes it.
       if (a.todo.who !== old?.who && !find(s.people, a.todo.who)?.active) return no('missing')
       return yes({ tasks: put(s.tasks, { id: a.id, job: null, position: 0, done: null, doneBy: null, by: me.id, ...old, ...a.todo }) })
@@ -288,6 +290,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       const people = orAlone(s, a.visit.people ?? old?.people ?? o.crew)
       if (!known(people)) return no('missing')
       if (old && old.report !== null) return no('locked')
+      if (old && a.from && ![a.visit, ...a.from].some((v) => v.day === old.day && v.time === old.time && v.plan === old.plan)) return no('changed')
       const added = joining(s, o, people)
       const visit: Visit = { ...a.visit, people, id: a.id, report: null, by: null, was: {} }
       if (old) visit.was = changed(old, visit, placeOf(find(s.orders, old.job)!), placeOf(o))
@@ -435,13 +438,17 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       const others = s.estimates.filter((x) => x.job === e.job && x.id !== e.id)
       if (o.stage === 'cancelled') return no('locked')
       if (others.some((x) => x.sent && !x.answer)) return no('pending')
+      // The date that came with this approval goes back too.
+      const move = approvalMove(s, o, e), notes = note(s, me, now, e.job, { code: 'answer', number: e.number!, answer: null }).notes
+      const was = move ? { ...o, due: move.from, first: move.from && o.first } : o
       const back = {
         estimates: put(s.estimates, { ...e, answer: null, answered: null, who: '' }),
-        notes: note(s, me, now, e.job, { code: 'answer', number: e.number!, answer: null }).notes,
+        orders: put(s.orders, was),
+        notes: move ? drop(notes, move.line) : notes,
       }
       // This approval is what started the job, so without it the job waits again. Too late once somebody worked.
       if (e.answer !== 'approved' || !o.quote || o.started !== e.answered || others.some((x) => x.answer === 'approved')) return yes(back)
-      return phaseOf(o) === 'todo' ? moved(o, { ...back, orders: put(s.orders, { ...o, started: null, ...FREE }) }) : no('locked')
+      return phaseOf(o) === 'todo' ? moved(o, { ...back, orders: put(s.orders, { ...was, ...(move && { first: move.from }), started: null, ...FREE }) }) : no('locked')
     }
 
     case 'saveDraft': {

@@ -126,7 +126,7 @@ describe('tasks and to-dos with a date', () => {
   it('leaves a missing report and a hold to look at today for the other list', () => {
     const s = world({ orders: [job('a'), job('b', { holdWhy: 'material', holdCheck: FRI })], visits: [visit('v', 'a', '2027-01-07')], tasks: [task('t', 'a', { due: SAT }), task('u', 'b', { due: SAT })] })
     expect(dates(s, FRI)).toEqual([])
-    expect(needs(s, FRI)).toEqual(['Check today: material', 'The Jan 7 visit has no report: Ben'])
+    expect(needs(s, FRI)).toEqual(['On hold, check today: material', 'The Jan 7 visit has no report: Ben'])
   })
   it('says when nobody has one that comes soon, or whoever had it left', () => {
     const s = world({ orders: [job('a')], tasks: [task('t', 'a', { due: SAT }), task('u', 'a', { who: 'ben', due: FRI })] })
@@ -150,10 +150,10 @@ describe('what needs a decision', () => {
       visits: [visit('r', 'report', '2027-01-06', { people: ['ben', 'eva'] }), visit('c1', 'one', SAT, { time: '10:00' }), visit('c2', 'two', SAT, { time: '10:00' })],
       invoices: [invoice('1', 'one', '2027-01-04')], estimates: [estimate('ask', '2027-01-05')],
     })
-    const work = ['10:00 AM, Sat, Jan 9: Ben has two visits', 'Check the finished work', 'Check since Jan 5: customer', 'The Jan 6 visit has no report: Ben and Eva', 'Assign someone', 'Plan the first visit']
+    const work = ['10:00 AM, Sat, Jan 9: Ben has two visits', 'Check the finished work', 'On hold, check was due Jan 5: customer', 'The Jan 6 visit has no report: Ben and Eva', 'Assign someone', 'Plan the first visit']
     expect(needs(s, FRI, 'en', max)).toEqual(work)
     expect(needs(s, FRI)).toEqual([work[0], '*Collect $100.00. It was due Jan 4', ...work.slice(1), 'Create the estimate', 'No answer since Jan 5. They want it by Feb 1', 'Create the invoice'])
-    expect(needs(s, FRI, 'es').slice(1)).toEqual(['*Cobra $100.00. Venció el 4 ene', 'Revisa el trabajo terminado', 'Revisar desde el 5 ene: cliente', 'Falta el informe del 6 ene: Ben y Eva', 'Asigna a alguien', 'Planea la primera visita', 'Haz el estimado', 'Sin respuesta desde el 5 ene. Lo quieren para el 1 feb', 'Haz la factura'])
+    expect(needs(s, FRI, 'es').slice(1)).toEqual(['*Cobra $100.00. Venció el 4 ene', 'Revisa el trabajo terminado', 'En pausa, tocaba revisar el 5 ene: cliente', 'Falta el informe del 6 ene: Ben y Eva', 'Asigna a alguien', 'Planea la primera visita', 'Haz el estimado', 'Sin respuesta desde el 5 ene. Lo quieren para el 1 feb', 'Haz la factura'])
     expect(needs(s, FRI, 'en', ben)).toEqual([])
     expect(needs({ ...s, invoices: [...s.invoices, invoice('2', 'two', '2027-01-02')] }, FRI)[1]).toBe('*2 overdue invoices, $200.00')
   })
@@ -216,8 +216,8 @@ describe('a hold', () => {
   })
   it('is quiet until its day, and then asks until it goes on', () => {
     const on = run(s, ben, FRI, hold(MON))
-    expect([SAT, MON, TUE].map((d) => needs(on, d))).toEqual([[], ['Check today: Door closer'], ['Check since Jan 11: Door closer']])
-    expect(needs(on, MON, 'es')).toEqual(['Revisa hoy: Door closer'])
+    expect([SAT, MON, TUE].map((d) => needs(on, d))).toEqual([[], ['On hold, check today: Door closer'], ['On hold, check was due Jan 11: Door closer']])
+    expect(needs(on, MON, 'es')).toEqual(['En pausa, revisa hoy: Door closer'])
     const off = run(on, max, TUE, { do: 'setHold', id: 'a', hold: null })
     expect(get(off, 'a')).toMatchObject({ hold: '', holdWhy: null, holdCheck: null })
     // Taking that back gives the same day, though it passed.
@@ -226,7 +226,7 @@ describe('a hold', () => {
   })
   it('from before, without a day, shows at once', () => {
     const old = world({ orders: [job('a', { hold: 'We still need the tile', holdWhy: 'other' })] })
-    expect(needs(old, FRI)).toEqual(['Check today: We still need the tile'])
+    expect(needs(old, FRI)).toEqual(['On hold, check today: We still need the tile'])
     const line = { id: 'n', job: 'a', by: 'ben', at: '2027-01-02T10:00:00.000Z', kind: 'event' as const, text: '', data: { code: 'hold' as const, hold: 'We still need the tile' }, private: false }
     const off = run(old, ana, FRI, { do: 'setHold', id: 'a', hold: null })
     // Its line in the history is enough to put it back.
@@ -282,7 +282,7 @@ describe('changing a date', () => {
     expect(w.movedLine(view.orders[0])).toBe('Max moved the date from Jan 20 to Jan 30: material')
     expect(w.dueOf(view.orders[0])).toEqual({ text: 'Due Jan 30', first: 'First date Jan 20. Moved: material' })
   })
-  it('gets its first promise at the approval, and keeps it when that is taken back', () => {
+  it('gets its first promise at the approval, and goes back with it', () => {
     const estimate = { id: 'e', job: 'a', number: 'E1', what: '', amount: 1, taxRate: null, sent: FRI, answer: null, answered: null, who: '' }
     const wish = { ...run(world(), ana, FRI, add('2027-01-20', true)), estimates: [estimate] }
     // Before the approval it is only a wish, so nobody has to say why.
@@ -293,7 +293,14 @@ describe('changing a date', () => {
     expect(get(approved, 'a')).toMatchObject({ started: SUN, due: '2027-01-28', first: '2027-01-28' })
     expect(lines(approved).at(-1)).toBe('Ana moved the date from Jan 22 to Jan 28')
     expect(problem(approved, ana, TUE, set('2027-01-29'))).toBe('reason')
-    expect(get(run(approved, ana, MON, { do: 'undoAnswer', id: 'e' }), 'a')).toMatchObject({ started: null, due: '2027-01-28' })
+    expect(get(run(approved, ana, MON, { do: 'undoAnswer', id: 'e' }), 'a')).toMatchObject({ started: null, due: '2027-01-22', first: '2027-01-22' })
+    expect(lines(run(approved, ana, MON, { do: 'undoAnswer', id: 'e' }))).toEqual(['Ana moved the date from Jan 20 to Jan 22'])
+    // A date that somebody moved after the approval is not the one that came with it.
+    const later = run(run(approved, max, TUE, set('2027-01-30', 'material')), ana, TUE, { do: 'undoAnswer', id: 'e' })
+    expect([get(later, 'a').due, lines(later).length]).toEqual(['2027-01-30', 3])
+    // On a job that was already going, the first promise stays.
+    const going = { ...world({ orders: [job('a', { due: FRI, first: '2027-01-05' })] }), estimates: [estimate] }
+    expect(run(going, ana, MON, yes, { do: 'undoAnswer', id: 'e' }).orders).toEqual(going.orders)
     expect(problem(moved, ana, MON, { ...yes, due: SAT })).toBe('past')
     // Without a date it is still approved, and a "no" changes no date.
     expect(get(run(moved, ana, MON, { ...yes, due: null }), 'a').due).toBeNull()
@@ -345,6 +352,18 @@ describe('planning a visit', () => {
     expect(run(moved, max, FRI, plan({ day: SAT })).visits[0].was).toEqual({})
     expect(run(moved, ben, SUN, { do: 'reportVisit', id: 'v', job: 'a', day: SUN, people: ['ben'], report: 'Done', tasks: [] }).visits[0].was).toEqual({})
     expect(run(planned, max, FRI, plan({ day: SAT, plan: 'Bring the ladder' })).visits[0].was).toEqual({})
+  })
+  it('says the date too when the visit goes to the same weekday of another week', () => {
+    const moved = (day: Day, time: string | null = '09:00') => run(planned, max, FRI, plan({ day, time }))
+    expect(said(moved('2027-01-16'), ben)).toBe('Changed. It was Sat, 9:00 AM, Jan 9')
+    expect(said(moved('2027-01-23'), ben, 'es')).toMatch(/^Cambió\. Era el sáb, 9:00.*, 9 ene$/)
+    expect([said(moved('2027-01-17'), ben), said(moved(SAT, '10:00'), ben)]).toEqual(['Changed. It was Sat, 9:00 AM', 'Changed. It was Sat, 9:00 AM'])
+    const any = run(s, max, FRI, plan({ day: SAT, time: null }), plan({ day: '2027-01-16', time: null }))
+    expect(said(any, ben)).toBe('Changed. It was Sat, Jan 9')
+  })
+  it('says the day and the old place when both changed', () => {
+    const moved = run(planned, max, FRI, plan({ day: SUN }), { do: 'editOrder', id: 'a', set: { place: 'p2' } })
+    expect([said(moved, ben), said(moved, ben, 'es')]).toEqual(['Changed. It was Sat, 9:00 AM, at Place p1', expect.stringMatching(/^Cambió\. Era el sáb, 9:00.*, en Place p1$/)])
   })
   it('says the old place when the job goes to another one', () => {
     const moved = run(planned, max, FRI, { do: 'editOrder', id: 'a', set: { place: 'p2' } })
@@ -436,12 +455,18 @@ describe('what Today shows', () => {
     const w = (s: State, lang: Lang) => wordsFor({ lang, view: viewFor(s, ana), today: FRI }).dueEmpty(dueList(viewFor(s, ana), FRI))
     expect(todayOf(viewFor(quiet('2027-03-01'), ana), FRI)).toMatchObject({ calm: true, needs: [], due: { lines: [] } })
     expect(todayOf(viewFor(quiet(null), ana), FRI)).toMatchObject({ calm: false, needs: [], due: { lines: [], noDate: ['a'] } })
-    expect(w(quiet(null), 'en')).toEqual({ text: 'Nothing is due by Fri, Jan 15.', noDate: '1 job has no due date' })
-    expect(w(quiet(null), 'es')).toEqual({ text: 'Nada vence hasta el vie, 15 ene.', noDate: '1 trabajo no tiene fecha límite' })
+    expect(w(quiet(null), 'en')).toEqual({ text: 'No job is due by Fri, Jan 15.', noDate: '1 job has no due date' })
+    expect(w(quiet(null), 'es')).toEqual({ text: 'Ningún trabajo vence hasta el vie, 15 ene.', noDate: '1 trabajo no tiene fecha límite' })
     expect(w(quiet('2027-03-01'), 'en').noDate).toBeNull()
     expect(jobsOf(viewFor(quiet(null), ana), FRI, 'noDate')).toEqual(['a'])
     // A job that waits for its approval or is done does not count.
     expect(dueList(world({ orders: [job('a', { quote: true }), job('b', { stage: 'done', closed: FRI })] }), FRI).noDate).toEqual([])
+  })
+  it('says a to-do once: in Due dates only when it is not in the lists of this person', () => {
+    const tasks = [task('own', null, { who: 'ana', due: '2027-01-07' }), task('gave', null, { who: 'max', due: SAT }), task('other', null, { who: 'ben', by: 'max', due: SAT })]
+    const t = (me: Person) => { const { due, mine, given, calm } = todayOf(viewFor(world({ tasks, orders: [job('a', { due: '2027-03-01' })], visits: [visit('v', 'a', MON)] }), me), FRI); return [due!.lines.map((l) => l.key), due!.late, mine.map((x) => x.id), given.map((x) => x.id), calm] }
+    expect(t(ana)).toEqual([['todo other'], 0, ['own'], ['gave'], false])
+    expect(t(max)).toEqual([[], 0, ['gave'], ['other'], false])
   })
   it('begins with three rows until there is a job', () => {
     const rows = (s: State) => todayOf(viewFor(s, ana), FRI).start?.map((r) => r.done)
@@ -477,7 +502,7 @@ describe('what Today shows', () => {
     for (let i = 0; i < 400; i += 13) {
       const { main, other } = examples(Date.parse('2026-06-15T16:00:00Z') + i * 86400_000)
       const today = nowFor(main, Date.parse('2026-06-15T16:00:00Z') + i * 86400_000).today, t = todayOf(viewFor(main, main.people[0]), today)
-      expect(t.due!.lines.map((l) => `${l.of} ${l.state}`)).toEqual(['job late', 'task soon', 'job soon', 'todo soon'])
+      expect(t.due!.lines.map((l) => `${l.of} ${l.state}`)).toEqual(['job late', 'task soon', 'job soon'])
       expect(t.needs.map((n) => n.why)).toEqual(['clash', 'lateInvoices', 'review', 'hold', 'estimate', 'answer', 'invoice'])
       expect(todayOf(viewFor(other, other.people[0]), today).due!.late).toBeGreaterThan(0)
     }
@@ -485,7 +510,7 @@ describe('what Today shows', () => {
   it('says in the example what the plan says, on December 24 and 25', () => {
     const s = seed('2026-12-24'), elena = s.people[0]
     expect(dates(s, '2026-12-24', 'en', elena)).toEqual(['*7 days late. Visit today, 6:30 PM', 'Test the switches. Due Dec 30, nobody has it', 'Due Dec 30. Nobody assigned', 'Renew the liability insurance. Due Dec 29'])
-    expect(needs(s, '2026-12-24')).toEqual(['7:00 AM, Sat, Dec 26: Noel has two visits', '*Collect $1,230.50. It was due Dec 16', 'Check the finished work. Due Dec 26', 'Check today: Door closer', 'Create the estimate', 'No answer since Dec 18. They want it by Jan 9', 'Create the invoice'])
+    expect(needs(s, '2026-12-24')).toEqual(['7:00 AM, Sat, Dec 26: Noel has two visits', '*Collect $1,230.50. It was due Dec 16', 'Check the finished work. Due Dec 26', 'On hold, check today: Door closer', 'Create the estimate', 'No answer since Dec 18. They want it by Jan 9', 'Create the invoice'])
     expect(dates(s, '2026-12-25', 'es')[0]).toBe('*8 días de atraso. Falta el informe del 24 dic')
     expect(needs(s, '2026-12-25')).toContain('The Dec 24 visit has no report: Iván')
   })
@@ -613,7 +638,7 @@ describe('a hold and an estimate', () => {
 describe('two people at once', () => {
   const s = world({ orders: [job('a', { due: TUE })], notes: [], tasks: [task('t', null, { who: 'ana', due: MON })] })
   it('refuses a date over one that this person never saw, and takes the same one again', () => {
-    const set = (due: Day, from?: Day | null): Action => ({ do: 'setDue', id: 'a', due, why: 'weather', from })
+    const set = (due: Day, ...from: (Day | null)[]): Action => ({ do: 'setDue', id: 'a', due, why: 'weather', from })
     const mine = run(s, max, FRI, set('2027-01-20', TUE))
     expect(problem(mine, ana, FRI, set(SAT, TUE))).toBe('changed')
     expect(problem(mine, max, FRI, set('2027-01-20', TUE))).toBeNull()
@@ -622,11 +647,33 @@ describe('two people at once', () => {
   })
   it('does the same for a to-do', () => {
     const old = { what: 'Task t', who: 'ana', due: MON }, next = { ...old, due: SAT }
-    const save = (todo: typeof old, from?: typeof old): Action => ({ do: 'saveTodo', id: 't', todo, from })
+    const save = (todo: typeof old, ...from: (typeof old)[]): Action => ({ do: 'saveTodo', id: 't', todo, from })
     const moved = run(s, ana, FRI, save(next, old))
     expect(problem(moved, ana, FRI, save({ ...old, what: 'Other' }, old))).toBe('changed')
     expect(problem(moved, ana, FRI, save(next, old))).toBeNull()
     expect(problem(moved, ana, FRI, save(old, next))).toBeNull()
+  })
+  it('saves a second try with something else when only the answer to the first one was lost', () => {
+    const set = (due: Day, ...from: Day[]): Action => ({ do: 'setDue', id: 'a', due, why: 'weather', from })
+    const lost = run(s, ana, FRI, set('2027-01-20', TUE, '2027-01-20'))
+    expect(get(run(lost, ana, FRI, set('2027-01-25', TUE, '2027-01-20', '2027-01-25')), 'a').due).toBe('2027-01-25')
+    expect(problem(run(lost, max, FRI, set('2027-01-22', '2027-01-20')), ana, FRI, set('2027-01-25', TUE, '2027-01-20', '2027-01-25'))).toBe('changed')
+    const old = { what: 'Task t', who: 'ana', due: MON }, one = { ...old, what: 'One' }, two = { ...old, what: 'Two' }
+    const save = (todo: typeof old, ...from: (typeof old)[]): Action => ({ do: 'saveTodo', id: 't', todo, from })
+    expect(run(s, ana, FRI, save(one, old, one), save(two, old, one, two)).tasks[0].what).toBe('Two')
+  })
+  it('does not move a visit back when somebody else moved it while this form was open', () => {
+    const open = { day: SAT, time: '09:00', plan: '' }, with_ = world({ orders: [job('a')], visits: [visit('v', 'a', SAT, { time: '09:00' })] })
+    const plan = (next: Partial<typeof open>, ...from: (typeof open)[]): Action => ({ do: 'planVisit', id: 'v', visit: { ...open, ...next, job: 'a', people: null }, from })
+    const moved = run(with_, max, FRI, plan({ day: TUE }, open))
+    expect(problem(moved, ana, FRI, plan({ plan: 'Bring the ladder' }, open))).toBe('changed')
+    expect(problem(moved, ana, FRI, plan({ time: '10:00', day: TUE }, { ...open, day: TUE }))).toBeNull()
+    // The same again after a lost answer, another one after it, and its undo.
+    expect(run(moved, max, FRI, plan({ day: TUE }, open)).visits).toEqual(moved.visits)
+    expect(run(moved, max, FRI, plan({ day: MON }, open, { ...open, day: TUE })).visits[0].day).toBe(MON)
+    expect(run(moved, max, FRI, plan({}, { ...open, day: TUE })).visits[0].day).toBe(SAT)
+    // A change of people alone says nothing about the day.
+    expect(run(run(with_, max, FRI, { ...plan({}, open), visit: { ...open, job: 'a', people: ['ben', 'eva'] } } as Action), ana, FRI, plan({ plan: 'x' }, open)).visits[0]).toMatchObject({ plan: 'x', people: ['ben', 'eva'] })
   })
   it('keeps the date of the job when an approval says nothing about it', () => {
     const e: Estimate = { id: 'e', job: 'a', number: 'E1', what: 'x', amount: 1, taxRate: null, sent: FRI, answer: null, answered: null, who: '' }

@@ -9,7 +9,7 @@ import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Ask, Button, complete, Field, Over, Select, Sheet, useSave } from '../ui/kit'
+import { Ask, Button, complete, Field, Over, Select, Sheet, useSave, useSeen } from '../ui/kit'
 
 /** The same rule as in actions.ts: whoever made it, or an owner. The others finish it with its box. */
 export const editsTodo = (me: View['me'], t: Task) => may(me, 'saveTodo') && (me.role === 'owner' || t.by === me.id)
@@ -28,16 +28,17 @@ export function TodoSheet({ todo, onClose }: { todo?: Task; onClose: () => void 
   const [removing, setRemoving] = useState(false)
   // What this person saw. With other words there now, the change is refused.
   const [old] = useState(() => todo && { what: todo.what, who: todo.who!, due: todo.due })
+  const seen = useSeen(old)
   const submit = async () => {
     const next = { what: what.trim(), who, due: due || null }
-    if (!await save({ do: 'saveTodo', id, todo: next, ...(old && { from: old }) })) return
+    if (!await save({ do: 'saveTodo', id, todo: next, from: seen(next) })) return
     onClose()
-    say(who === view.me.id ? tx('Pendiente guardado', 'To-do saved') : tx(`Pendiente guardado para ${words.name(who)}`, `To-do saved for ${words.name(who)}`), old ? { do: 'saveTodo', id, todo: old, from: next } : { do: 'removeTask', id })
+    say(who === view.me.id ? tx('Pendiente guardado', 'To-do saved') : tx(`Pendiente guardado para ${words.name(who)}`, `To-do saved for ${words.name(who)}`), old ? { do: 'saveTodo', id, todo: old, from: [next] } : { do: 'removeTask', id })
   }
   const finish = async () => {
     const next = { what: what.trim(), who, due: due || null }, wrote = old && (next.what !== old.what || next.who !== old.who || next.due !== old.due)
     // What was written here is saved too.
-    if (!await save(...(wrote ? [{ do: 'saveTodo' as const, id, todo: next, from: old }] : []), { do: 'setTask', id, done: true })) return
+    if (!await save(...(wrote ? [{ do: 'saveTodo' as const, id, todo: next, from: seen(next) }] : []), { do: 'setTask', id, done: true })) return
     onClose()
     say(tx('Pendiente terminado', 'To-do finished'), { do: 'setTask', id, done: false })
   }

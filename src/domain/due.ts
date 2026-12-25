@@ -1,6 +1,6 @@
 import { addDays, dayOf } from './time.ts'
-import type { CrewOrder, Day, Event, Note, Zone } from './types.ts'
-import { waiting } from './work.ts'
+import type { CrewOrder, Day, Estimate, Event, Note, Zone } from './types.ts'
+import { isOpen, waiting } from './work.ts'
 
 // A due date is a promise to a customer. It can move, with a reason, and the job keeps the first one.
 
@@ -35,6 +35,13 @@ export const firstAfter = (s: Past, zone: Zone, o: CrewOrder, to: Day | null, to
 export function undoes(s: Past, zone: Zone, o: CrewOrder, to: Day | null, by: string, today: Day): string | null {
   const last = movesOf(s, o.id).at(-1)
   return last && last.by === by && last.data.from === to && last.data.to === o.due && dayOf(Date.parse(last.at), zone) === today ? last.id : null
+}
+/** The change of date that came with the approval of this estimate, or null when it is not approved, no date moved, the job is closed or somebody moved the date again. */
+export function approvalMove(s: Past, o: CrewOrder, e: Pick<Estimate, 'number' | 'answer'>): { line: string; from: Day | null } | null {
+  if (e.answer !== 'approved') return null
+  const yes = s.notes.filter((n) => n.job === o.id && n.data?.code === 'answer' && n.data.number === e.number && n.data.answer === 'approved').sort((a, b) => a.at.localeCompare(b.at)).at(-1)
+  const last = movesOf(s, o.id).at(-1)
+  return yes && last && last.at === yes.at && last.by === yes.by && last.data.to === o.due && isOpen(o) ? { line: last.id, from: last.data.from } : null
 }
 
 /** When to look again at a job on hold, before anybody chooses: in three days, or on the Monday after when that is a weekend. */

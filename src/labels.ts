@@ -5,6 +5,7 @@ import { dayOf } from './domain/time'
 import { lateBy, unknownBy, waiting, type Phase } from './domain/work'
 import type { FileFailure } from './files'
 import { useLang } from './lang'
+import { clashesWith } from './sheets/clash'
 import { useStore } from './store'
 import { usd, wordsFor } from './words'
 
@@ -142,9 +143,9 @@ export function useLabels() {
     /** Before a job goes to be checked or closed: the visits that are still to come. Closed, it leaves the schedule. */
     openVisits: (all: Visit[], closing: boolean) => { const days = words.visitDays(all).replace(/\.$/, ''), many = all.length > 1; return closing ? tx(`${many ? 'Tiene visitas planeadas' : 'Tiene una visita planeada'}: ${days}. ${many ? 'Salen' : 'Sale'} de la agenda.`, `It has ${many ? 'visits' : 'a visit'} planned: ${days}. ${many ? 'They come' : 'It comes'} off the schedule.`) : tx(`${many ? 'Tiene visitas planeadas' : 'Tiene una visita planeada'}: ${days}.`, `It has ${many ? 'visits' : 'a visit'} planned: ${days}.`) },
     /** In the form of a visit, what somebody already has that day: "Free that day" or "7:00 AM, Repair the door". `clash`: at the same time. */
-    dayFor: (id: string, visit: Pick<Visit, 'id' | 'day' | 'time'>): { text: string; clash: boolean } | null => {
+    dayFor: (id: string, visit: Pick<Visit, 'id' | 'job' | 'day'> & { time: string }): { text: string; clash: boolean } | null => {
       if (!visit.day || visit.day < today) return null
-      const all = visitsNow(view).filter((v) => v.id !== visit.id && v.day === visit.day && v.report === null && v.people.includes(id)).sort(byTime), same = all.filter((v) => v.time && v.time === visit.time)
+      const all = visitsNow(view).filter((v) => v.id !== visit.id && v.day === visit.day && v.report === null && v.people.includes(id)).sort(byTime), clash = clashesWith(view, { ...visit, people: [id] }, today).flatMap((c) => c.visits), same = all.filter((v) => clash.includes(v.id))
       const said = (v: Visit) => `${v.time ? hour(v.time) : tx('sin hora', 'any time')}, ${view.orders.find((o) => o.id === v.job)!.title}`
       return same.length ? { text: tx(`Ya tiene otra visita a esa hora: ${said(same[0])}`, `Already has another visit at that time: ${said(same[0])}`), clash: true } : { text: all.length ? tx(`También va: ${all.map(said).join('; ')}`, `Also goes: ${all.map(said).join('; ')}`) : tx('Libre ese día', 'Free that day'), clash: false }
     },

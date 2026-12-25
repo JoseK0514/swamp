@@ -33,7 +33,7 @@ GitHub runs the type check and the last three rows on every push and pull reques
 
 - Before the first job, it shows three steps to get started.
 - Due dates has what is late or due in the next 7 days. Needs you has what somebody must decide, such as a job without a crew or two visits at the same time.
-- It also has today's visits, the ones that changed, and the to-dos of each person. Whoever gives a to-do to somebody else sees when it is done.
+- It also has today's visits, the ones that changed, and the to-dos of each person. Whoever gives a to-do to somebody else sees when it is done. Due dates has only the to-dos that are in neither list.
 - After a due date passes, a visit without its report leaves the job as not known for 3 days. Then it is late.
 
 ## How a job moves
@@ -60,7 +60,7 @@ Put `DATABASE_URL` in `.env.local`, or before the command.
 
 Run `db:apply` before the new version goes live. Nothing runs it for you.
 
-`008_due_dates.sql` may run while the version before it is still answering. The column `days` stays, unused, and a small function in the database turns what that version saves into the new columns. Make a backup, run the file and put the new version live. Every job keeps the end date that it showed. The holds from before show as "other" and ask to be checked the same day. A page that was open since before may answer that a change was not saved, until somebody loads it again.
+`008_due_dates.sql` may run while the version before it is still answering. The column `days` stays, unused, and a small function in the database turns what that version saves into the new columns. Make a backup, run the file and put the new version live. Every job keeps the end date that it showed. A job that waits for its approval had only a number of days, which goes to its private note, such as "Agreed: 20 days after approval". The holds from before show as "other" and ask to be checked the same day. A page that was open since before may answer that a change was not saved, until somebody loads it again.
 
 ## Put it online
 

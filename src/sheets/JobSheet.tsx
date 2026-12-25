@@ -48,6 +48,7 @@ export function CrewSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
 export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & Partial<Pick<Order, 'limit' | 'note'>>; /** The customer of a new one, already chosen. */ place?: string; onClose: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
+  const { problem } = useLabels()
   const { save, busy, trouble } = useSave()
   const { owner } = view, one = alone(view)
   const [id] = useState(() => order?.id ?? newId())
@@ -97,7 +98,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
         {!order && <fieldset>
           <legend className="mb-2.5 text-sm font-medium">{tx('Primera visita', 'First visit')} <span className="font-normal text-soft">{tx('opcional', 'optional')}</span></legend>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-5 gap-y-4">
-            <Field label={tx('Día', 'Day')} type="date" required={!!visit.time} value={visit.day} onChange={(e) => setVisit({ ...visit, day: e.target.value })} />
+            <Field label={tx('Día', 'Day')} type="date" required={!!visit.time} wrong={!!visit.day && visit.day < today && problem.past} value={visit.day} onChange={(e) => setVisit({ ...visit, day: e.target.value })} />
             <Field label={tx('Hora', 'Time')} type="time" value={visit.time} onChange={(e) => setVisit({ ...visit, time: e.target.value })} />
           </div>
         </fieldset>}

@@ -167,7 +167,13 @@ describe('dates, holds and to-dos', () => {
   })
   it('refuses the second of two changes made from the same old date, and keeps the first', async () => {
     const [due] = (await load(pool)).orders.filter((o) => o.id === 'o3').map((o) => o.due)
-    const answers = await Promise.all([send(dana, { do: 'setDue', id: 'o3', due: '2026-07-20', why: 'material', from: due }), send(elena, { do: 'setDue', id: 'o3', due: '2026-07-27', why: 'weather', from: due })])
+    const answers = await Promise.all([send(dana, { do: 'setDue', id: 'o3', due: '2026-07-20', why: 'material', from: [due] }), send(elena, { do: 'setDue', id: 'o3', due: '2026-07-27', why: 'weather', from: [due] })])
+    expect(answers.map((a) => a.problem).sort()).toEqual(['changed', undefined])
+  })
+  it('refuses the second of two changes made from the same visit, and keeps the first', async () => {
+    const { job, day, time, plan } = (await load(pool)).visits.find((v) => v.id === 'v5')!, from = [{ day, time, plan }]
+    const send_ = (who: typeof dana | typeof elena, next: object) => send(who, { do: 'planVisit', id: 'v5', visit: { job, day, time, plan, people: null, ...next }, from })
+    const answers = await Promise.all([send_(dana, { day: '2026-07-20' }), send_(elena, { plan: 'Bring the ladder' })])
     expect(answers.map((a) => a.problem).sort()).toEqual(['changed', undefined])
   })
   it('makes a job once when its answer was lost, with the last words of the form', async () => {
@@ -397,8 +403,10 @@ describe('what a phone sends', () => {
     ['card to a place that is not on the board', { do: 'moveOrder', id: 'o1', to: 'cancelled', day: today }],
     ['reason that is too long', { do: 'setHold', id: 'o1', hold: { why: 'material', note: 'x'.repeat(201), check: null } }],
     ['reason that is not one', { do: 'setHold', id: 'o1', hold: { why: 'lazy', note: '', check: null } }],
-    ['old date that is not a day', { do: 'setDue', id: 'o1', due: today, why: null, from: 'soon' }],
-    ['old to-do with something else', { do: 'saveTodo', id: 'x', todo: { what: 'x', who: 'elena', due: null }, from: { what: 'x', who: 'elena', due: null, by: 'elena' } }],
+    ['old date that is not a day', { do: 'setDue', id: 'o1', due: today, why: null, from: ['soon'] }],
+    ['old date outside its list', { do: 'setDue', id: 'o1', due: today, why: null, from: today }],
+    ['old visit with something else', { do: 'planVisit', id: 'v5', visit: { job: 'o3', day: today, time: null, people: null, plan: '' }, from: [{ day: today, time: null, plan: '', report: '' }] }],
+    ['old to-do with something else', { do: 'saveTodo', id: 'x', todo: { what: 'x', who: 'elena', due: null }, from: [{ what: 'x', who: 'elena', due: null, by: 'elena' }] }],
     ['due date hidden in an edit', { do: 'editOrder', id: 'o1', set: { due: today } }],
     ['first date of a job', { do: 'editOrder', id: 'o1', set: { first: today } }],
     ['role that does not exist', { do: 'savePerson', id: 'marta', person: { name: 'x', email: null, role: 'boss', active: true } }],

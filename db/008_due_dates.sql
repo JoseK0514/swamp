@@ -11,6 +11,9 @@ alter table orders add column due date, add column first date;
 -- The same day that each job showed until now. A job that waits for its approval had no day yet, and it is chosen then.
 update orders set due = coalesce(started, issued) + days, first = coalesce(started, issued) + days
   where days is not null and (not quote or started is not null);
+-- What was agreed for a job that still waits goes to its note, which only the owners see, so nobody loses it.
+update orders set note = concat_ws(E'\n', nullif(note, ''), 'Agreed: ' || days || case days when 1 then ' day' else ' days' end || ' after approval')
+  where days is not null and quote and started is null;
 comment on column orders.days is 'Not used since 008_due_dates.sql: "due" has the date. Only the version before it still reads and writes it. A later file may drop it, together with the function orders_before_due.';
 
 -- "hold" was the only thing that stopped a job. Now "hold_why" does, and "hold" is its note. Holds from before have no "hold_check", so they show at once.

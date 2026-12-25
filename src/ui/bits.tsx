@@ -83,7 +83,10 @@ export function Bar({ title, children, below }: { title: ReactNode; children?: R
   const bar = useRef<HTMLElement>(null)
   // Its height keeps what has the focus out from under it (styles.css).
   useLayoutEffect(() => {
-    const seen = new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${bar.current?.offsetHeight ?? 0}px`))
+    const measure = () => document.documentElement.style.setProperty('--bar', `${bar.current?.offsetHeight ?? 0}px`)
+    // At once too: a new screen scrolls to its place before the observer answers.
+    measure()
+    const seen = new ResizeObserver(measure)
     seen.observe(bar.current!)
     return () => seen.disconnect()
   }, [])

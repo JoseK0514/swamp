@@ -78,13 +78,13 @@ export function HoldSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   const submit = async () => { 
     if (!why || !await save({ do: 'setHold', id: job.id, hold: { why, note: note.trim(), check } }, ...(clear ? planned.map((v) => ({ do: 'removeVisit' as const, id: v.id })) : []))) return
     onClose()
-    say(tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`), old ? undefined : [{ do: 'setHold', id: job.id, hold: null }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan } })) : [])])
+    say(runs(view.me) ? tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`) : tx('En pausa.', 'On hold.'), old ? undefined : [{ do: 'setHold', id: job.id, hold: null }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan } })) : [])])
   }
   return (
     <Sheet title={old ? tx('Cambiar la pausa', 'Change the hold') : name} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{old ? tx('Guardar', 'Save') : name}</Button>}>
       <Choices label={tx('¿Por qué?', 'Why?')} missing={tx('Escoge por qué.', 'Choose why.')} items={words.causeList} value={why} onChange={setWhy} />
       <Field label={tx('¿Cuándo lo revisamos?', 'When do we check again?')} type="date" required min={min} max={max} value={check} onChange={(e) => setCheck(e.target.value)} hint={!check ? undefined : runs(view.me) ? tx(`${full(check)}. Ese día sale en Hoy.`, `${full(check)}. It shows on Today that day.`) : full(check)} />
-      <Field label={tx('Nota', 'Note')} optional maxLength={MAX.hold} value={note} onChange={(e) => setNote(e.target.value)} hint={alone(view) ? undefined : tx('El equipo verá esto en el trabajo.', 'The crew sees this on the job.')} />
+      <Field label={tx('Nota', 'Note')} optional={why !== 'other'} required={why === 'other'} missing={tx('Escribe por qué.', 'Write why.')} maxLength={MAX.hold} value={note} onChange={(e) => setNote(e.target.value)} hint={alone(view) ? undefined : tx('El equipo verá esto en el trabajo.', 'The crew sees this on the job.')} />
       {!old && planned.length > 0 && <div className="text-sm"><p>{openVisits(planned, false)} {!clear && tx('En la agenda dirán que el trabajo está en pausa.', 'On the schedule they will say that the job is on hold.')}</p>{may(view.me, 'planVisit') && <Tick checked={clear} onChange={setClear}>{planned.length > 1 ? tx('Borrar esas visitas', 'Delete those visits') : tx('Borrar esa visita', 'Delete that visit')}</Tick>}</div>}
       {trouble}
     </Sheet>

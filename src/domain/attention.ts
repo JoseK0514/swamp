@@ -347,16 +347,19 @@ export function todayOf(v: View, today: Day): Today {
   const all = runs(v.me), one = alone(v) === v.me.id, needs = needsOf(v, today), due = all ? dueList(v, today) : null, me = v.me.id
   const visits = scheduleOf(v, today).filter((x) => x.day === today)
   const next = (!all || one) && visits.every((x) => x.report !== null || !x.people.includes(me)) ? nextFor(v, me, today) : null
+  const mine = tasksFor(v, me)
+  const given = v.tasks.filter((t) => !t.job && t.by === me && t.who !== me && (!t.done || daysBetween(t.done, today) <= SOON)).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.due ?? '9999').localeCompare(b.due ?? '9999'))
+  // A to-do in one of those two says its day there, so Due dates does not repeat it.
+  const lines = due?.lines.filter((l) => l.of !== 'todo' || ![...mine, ...given].some((t) => t.id === l.task)) ?? []
   const { owed, late } = v.owner ? moneyNow(v.owner, today) : { owed: 0, late: 0 }
   return {
-    start: startRows(v), due, needs, visits, next,
+    start: startRows(v), due: due && { ...due, lines, late: lines.filter((l) => l.state === 'late').length }, needs, visits, next,
     changed: scheduleOf(v, today).filter((x) => x.day > today && x.report === null && !!x.was[me] && x !== next),
     calm: v.orders.length > 0 && !!due && !due.lines.length && !due.noDate.length && !needs.length,
     money: owed > 0 ? { owed, late } : null,
     scheduleFirst: !all || one,
     missing: all ? [] : unreported(v, today).filter((x) => x.people.includes(me)),
-    mine: tasksFor(v, me),
-    given: v.tasks.filter((t) => !t.job && t.by === me && t.who !== me && (!t.done || daysBetween(t.done, today) <= SOON)).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.due ?? '9999').localeCompare(b.due ?? '9999')),
+    mine, given,
     jobs: all ? [] : v.orders.filter(isOpen).sort((a, b) => Number(waiting(a)) - Number(waiting(b)) || byNeed(a, b)),
   }
 }

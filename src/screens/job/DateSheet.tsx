@@ -6,7 +6,7 @@ import { useLabels } from '../../labels'
 import { useLang } from '../../lang'
 import { useStore } from '../../store'
 import { useSay } from '../../ui/bits'
-import { Button, Choices, Field, Sheet, useSave } from '../../ui/kit'
+import { Button, Choices, Field, Sheet, useSave, useSeen } from '../../ui/kit'
 
 /** What stops a new due date, or false. Said by the form and not with `min`: Chrome starts a date over when its `min` changes while somebody types. A date that nobody touches may be a past one. */
 export function useDueLimit(job: Pick<CrewOrder, 'due' | 'issued'>) {
@@ -25,6 +25,7 @@ export function DateSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   const limit = useDueLimit(job)
   // The date that this person saw. With another one there now, the change is refused.
   const [old] = useState(job.due)
+  const seen = useSeen(old)
   const [due, setDue] = useState(old ?? '')
   const [why, setWhy] = useState<Cause | ''>('')
   // Half a date is a date too: 1/31 on the way to 12/31. The question waits until the typing stops.
@@ -41,13 +42,15 @@ export function DateSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   }
   const day = due || null, asks = needs(settled)
   const submit = async () => {
-    if (day === old) return onClose()
     clearTimeout(wait.current)
     flushSync(() => setSettled(day))
     if (needs(day) && !why) return void body.current?.closest('form')?.reportValidity()
-    if (!await save({ do: 'setDue', id: job.id, due: day, why: (needs(day) && why) || null, from: old })) return
+    const from = seen(day)
+    // Nothing was changed or sent.
+    if (from.length === 1) return onClose()
+    if (!await save({ do: 'setDue', id: job.id, due: day, why: (needs(day) && why) || null, from })) return
     onClose()
-    say(!day ? tx('Fecha quitada', 'Date removed') : old ? tx('Fecha cambiada', 'Date changed') : tx('Fecha guardada', 'Date saved'), { do: 'setDue', id: job.id, due: old, why: null, from: day })
+    say(!day ? tx('Fecha quitada', 'Date removed') : old ? tx('Fecha cambiada', 'Date changed') : tx('Fecha guardada', 'Date saved'), { do: 'setDue', id: job.id, due: old, why: null, from: [day] })
   }
   return (
     <Sheet title={old ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')} onClose={onClose} written={due !== (old ?? '')} onSubmit={submit} footer={<>{due && old && <Button look="quiet" className="mr-auto" onClick={() => { typing.current = false; change('') }}>{tx('Quitar fecha', 'Remove date')}</Button>}<Button look="main" type="submit" busy={busy}>{tx('Guardar fecha', 'Save date')}</Button></>}>

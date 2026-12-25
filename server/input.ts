@@ -44,6 +44,8 @@ const some = <S extends Shape>(shape: S): Check<Partial<Of<S>>> => (v) => read(s
 const order = { number: text(MAX.number), place: id, title: text(MAX.title, 1), about: text(MAX.about), issued: day, crew: list(id, 30), urgent: yes, limit: orNull(money), note: text(MAX.about) }
 const bill = { job: id, what: text(MAX.bill, 1), amount: money, taxRate: orNull(number(0, 100, 3)) }
 const only = { id }
+/** The most different things that one form may have sent. */
+const seen = 50
 const todo = object({ what: text(MAX.task, 1), who: id, due: orNull(day) })
 export const companyName = text(80, 1)
 /** Two letters, or nothing. */
@@ -56,7 +58,7 @@ export const fileName: Check<string> = (v) => { const name = text(200, 1)(v); re
 const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do'>> } = {
   addOrder: object({ id, order: object({ ...order, quote: yes, due: orNull(day) }), tasks: list(object({ id, what: text(MAX.task, 1) }), MAX.tasks) }),
   editOrder: object({ id, set: some(order) }),
-  setDue: object({ id, due: orNull(day), why: orNull(oneOf(...CAUSES)), from: maybe(orNull(day)) }),
+  setDue: object({ id, due: orNull(day), why: orNull(oneOf(...CAUSES)), from: maybe(list(orNull(day), seen)) }),
   startOrder: object({ id, day }),
   holdOrder: object(only),
   moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day }),
@@ -66,8 +68,8 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   addTask: object({ id, job: id, what: text(MAX.task, 1) }),
   editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),
   removeTask: object(only),
-  saveTodo: object({ id, todo, from: maybe(todo) }),
-  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan) }) }),
+  saveTodo: object({ id, todo, from: maybe(list(todo, seen)) }),
+  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan) }), from: maybe(list(object({ day, time: orNull(time), plan: text(MAX.plan) }), seen)) }),
   removeVisit: object(only),
   saveEstimate: object({ id, estimate: object(bill) }),
   dropEstimate: object(only),

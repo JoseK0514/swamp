@@ -232,6 +232,12 @@ export function useSave() {
   return { save, busy, trouble: failure && <Trouble failure={failure} /> }
 }
 
+/** For `from`: what a form showed, and each thing that it sends. An answer can get lost, so what is saved now may be something from here. */
+export function useSeen<T>(first?: T) {
+  const [all] = useState<T[]>(() => (first === undefined ? [] : [first]))
+  return (next: T) => { if (!all.some((x) => JSON.stringify(x) === JSON.stringify(next))) all.push(next); return all }
+}
+
 /** Asks before something that cannot be undone with one tap. */
 export function Ask({ title, children, yes, action, onClose, onDone }: { title: string; children: ReactNode; yes: string; action: Action; onClose: () => void; onDone?: () => void }) {
   const { tx } = useLang()
