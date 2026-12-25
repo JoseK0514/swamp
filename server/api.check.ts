@@ -557,6 +557,8 @@ describe('photos', () => {
 })
 
 describe('signing in', () => {
+  /** Somebody of the other company with this email. */
+  const worksToo = async (email: string) => { otherChanges = true; await admin.query(`update people set email = $1 where company = 'other' and id = 'marta'`, [email]) }
   const links: [string, string][] = []
   const real = createAuth({ pool, site, secret: 'a'.repeat(40), sendLink: async (to, url) => void links.push([to, url]) })
   let visitor = 0
@@ -587,11 +589,70 @@ describe('signing in', () => {
     expect((await open(token)).ok).toBe(false)
   })
   it('stops sending after a few links to one address, and still sends to another', async () => {
-    for (let i = 0; i < 8; i++) await ask(marta)
+    for (let i = 0; i < 8; i++) await ask(i % 2 ? marta : 'Marta@Example.com')
     const toMarta = links.length
     await ask(elena)
     expect(toMarta).toBe(5)
     expect(links.at(-1)![0]).toBe(elena)
+  })
+  /** A phone that entered: what it asks, and how the server answers. */
+  const phone = async (email: string) => {
+    await ask(email)
+    const cookie = (await open(links.at(-1)![1].split('#entrar-')[1])).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+    const go = async (action?: Action, company = 'main') => {
+      const r = await createWorkApi(pool, real, () => now)(new Request(`${site}/api/work`, { headers: { cookie, 'x-company': company, 'content-type': 'application/json', origin: site }, ...(action && { method: 'POST', body: JSON.stringify(action) }) })), body = await r.json() as Reply & { error?: string }
+      return body.error ?? body.problem ?? 'in'
+    }
+    return { cookie, go }
+  }
+  const active = (on: boolean): Action => ({ do: 'savePerson', id: 'marta', person: { active: on }, from: [{ active: !on }] })
+  it('ends every phone of a person at once, with the links that wait, and no phone of anybody else', async () => {
+    const [one, two, boss] = [await phone(marta), await phone(marta), await phone(elena)]
+    await ask('Marta@Example.com')
+    const waits = links.at(-1)![1].split('#entrar-')[1]
+    expect((await admin.query('select 1 from auth_sessions')).rowCount).toBe(3)
+    // The answer of the phone that asked still arrives. A second try finds the door closed.
+    expect([await one.go({ do: 'signOutPhones', id: 'marta' }), await one.go(), await two.go(), await two.go({ do: 'signOutPhones', id: 'marta' }), await boss.go()]).toEqual(['in', 'left', 'left', 'left', 'in'])
+    expect((await open(waits)).ok).toBe(false)
+    // Without any cookie, nobody ended it: the page keeps the words.
+    expect(await (await createWorkApi(pool, real, () => now)(new Request(`${site}/api/work`))).json()).toEqual({ error: 'signed-out' })
+    expect(await (await phone(marta)).go()).toBe('in')
+  })
+  it('keeps no copy of a session in the phone', async () => {
+    const { cookie, go } = await phone(marta)
+    expect(cookie).not.toContain('session_data')
+    expect(await go()).toBe('in')
+    await admin.query('delete from auth_sessions')
+    expect(await go()).toBe('left')
+  })
+  it('lets an owner end the phones of a person here, and nobody else do it', async () => {
+    const [m, d, boss] = [await phone(marta), await phone(dana), await phone(elena)], out = (id: string): Action => ({ do: 'signOutPhones', id })
+    expect([await d.go(out('marta')), await m.go(out('elena')), await m.go(out('dana')), await boss.go(out('noel'))]).toEqual(['notAllowed', 'notAllowed', 'notAllowed', 'in'])
+    expect([await m.go(), await d.go(), await boss.go()]).toEqual(['in', 'in', 'in'])
+    // The other company has a person with the same id. Only the one of this company goes out.
+    await worksToo('pablo@example.com')
+    const pablo = await phone('pablo@example.com')
+    expect([await boss.go(out('marta')), await m.go(), await d.go(), await pablo.go(undefined, 'other')]).toEqual(['in', 'left', 'in', 'in'])
+  })
+  it('ends the phones of somebody who stops working here, unless they work in another company', async () => {
+    const boss = await phone(elena), alone = await phone(marta)
+    await ask(marta)
+    expect([await boss.go(active(false)), await alone.go(), (await open(links.at(-1)![1].split('#entrar-')[1])).ok]).toEqual(['in', 'left', false])
+    expect((await admin.query(`select 1 from auth_sessions s join auth_users u on u.id = s."userId" where u.email = $1`, [marta])).rowCount).toBe(0)
+    await boss.go(active(true))
+    await worksToo(marta)
+    const both = await phone(marta)
+    expect([await boss.go(active(false)), await both.go(), await both.go(undefined, 'other')]).toEqual(['in', 'left', 'in'])
+    // Back here: the phone from before needs a new link, though the other company kept it alive.
+    expect([await boss.go(active(true)), await both.go(), await both.go(undefined, 'other')]).toEqual(['in', 'left', 'left'])
+    expect(await (await phone(marta)).go()).toBe('in')
+  })
+  it('ends the phones of an email that is not theirs any more, and of one that comes back', async () => {
+    const boss = await phone(elena), old = await phone(marta), mail = (to: string | null, from: string | null): Action => ({ do: 'savePerson', id: 'marta', person: { email: to }, from: [{ email: from }] })
+    expect([await boss.go({ do: 'savePerson', id: 'marta', person: { name: 'Marta K.' }, from: [{ name: 'Marta Kowalski' }] }), await old.go()]).toEqual(['in', 'in'])
+    await worksToo(marta)
+    expect([await boss.go(mail('new@example.com', marta)), await old.go(), await old.go(undefined, 'other')]).toEqual(['in', 'left', 'in'])
+    expect([await boss.go(mail(marta, 'new@example.com')), await old.go(), await old.go(undefined, 'other')]).toEqual(['in', 'left', 'left'])
   })
   it('never logs who was signing in when the database refuses', async () => {
     await ask(marta)

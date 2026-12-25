@@ -30,6 +30,7 @@ GitHub runs the type check and the last three rows on every push and pull reques
 | Put on hold, resume, write reports, send to be checked | Yes | Yes | On their own jobs |
 | Prices, estimates, invoices, private notes and files | Yes | No | No |
 | Start without an approval, cancel a job, people, settings | Yes | No | No |
+| Sign out on all phones | Theirs, and those of anybody in the company | Theirs | Theirs |
 | To-dos | All, except one that another owner keeps | The ones they made or have | The ones they have |
 
 ## What Today says

@@ -118,6 +118,7 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   removeComment: object(only),
   editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),
   removeFile: object(only),
+  signOutPhones: object(only),
 }
 /** Words of a customer, without the signs that turn the text around them. */
 const plain = (max: number): Check<string> => (v) => text(max)(text(max)(v).replace(/[\u202a-\u202e\u2066-\u2069]/g, ''))

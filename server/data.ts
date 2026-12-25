@@ -2,6 +2,7 @@ import pg from 'pg'
 import { act, type Action } from '../src/domain/actions.ts'
 import { nowFor } from '../src/domain/time.ts'
 import type { Company, Person, Result, State } from '../src/domain/types.ts'
+import { endSessions } from './sessions.ts'
 
 // Loads the state of one company, runs a rule from src/domain on it and saves the rows that changed.
 // Every query here names the company. server/api.check.ts fails when one does not.
@@ -116,6 +117,9 @@ export const change = (pool: pg.Pool, { company, me: find }: Pick<Caller, 'compa
     const me = find(before)
     if (!me) return null
     const result = act(before, me, action, nowFor(before, at))
-    if (result.ok) await save(db, company, before, result.state)
+    if (result.ok) {
+      await save(db, company, before, result.state)
+      await endSessions(db, before, result.state, action)
+    }
     return { me, result, state: result.ok ? result.state : before }
   })

@@ -92,10 +92,12 @@ export type Action =
   | { do: 'comment'; id: string; job: string; text: string; private: boolean }
   | { do: 'removeComment'; id: string }
   | { do: 'removeFile'; id: string }
+  /** Every phone of this person needs a new link. It changes nothing here: the server ends the sessions (server/sessions.ts). Their own, and for an owner those of anybody in the company. */
+  | { do: 'signOutPhones'; id: string }
 /** Where a card can be moved. Only an approval, or the owner, takes a job out of `quote`. */
 export type Goal = Exclude<Phase, 'quote' | 'cancelled'>
 
-export const CREW_ACTIONS: Action['do'][] = ['moveOrder', 'setHold', 'setTask', 'reportVisit', 'seeVisit', 'comment', 'removeComment', 'removeFile']
+export const CREW_ACTIONS: Action['do'][] = ['moveOrder', 'setHold', 'setTask', 'reportVisit', 'seeVisit', 'comment', 'removeComment', 'removeFile', 'signOutPhones']
 /** What a manager may do, for every job. Nothing about money, people, settings, starting without an approval or cancelling. */
 export const MANAGER_ACTIONS: Action['do'][] = [...CREW_ACTIONS, 'addOrder', 'editOrder', 'setDue', 'addTask', 'editTask', 'removeTask', 'saveTodo', 'planVisit', 'removeVisit', 'savePlace']
 export const may = (me: Pick<Person, 'role'>, what: Action['do']) => me.role === 'owner' || (me.role === 'manager' ? MANAGER_ACTIONS : CREW_ACTIONS).includes(what)
@@ -655,6 +657,8 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       if (!people.some((p) => p.role === 'owner' && p.active && p.email)) return no('lastOwner')
       return yes({ people })
     }
+    // The same answer with or without an email, a phone or a link that waits.
+    case 'signOutPhones': return a.id !== me.id && me.role !== 'owner' ? no('notAllowed') : find(s.people, a.id) ? yes({}) : no('gone')
     case 'savePlace': {
       const old = find(s.places, a.id)
       if (!old && !a.place.name) return no('missing')

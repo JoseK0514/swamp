@@ -35,6 +35,8 @@ interface Store {
   switchCompany: (id: string) => void
   /** False when there was no connection. */
   signOut?: () => Promise<boolean>
+  /** On every phone of this person, this one too. Null when it is done. */
+  signOutAll?: () => Promise<Failure | null>
   /** Another company is on its way. What `view` has is still the one before: only its names may show. */
   opening?: { company: string; failed: boolean; retry: () => Promise<unknown> }
   /** Their session ended while they were writing. The page keeps the words, and they sign in over it. `later` closes that until they try to save. */
@@ -292,6 +294,15 @@ function live(draw: (next: (now: Now) => Now) => void) {
         if (!r?.ok) return false
         leave('out')
         return true
+      },
+      signOutAll: async (): Promise<Failure | null> => {
+        const over = (r: Reply | Refusal) => r === 'left' || r === 'signed-out'
+        const r = await call(company, '/api/work', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'signOutPhones', id: newest!.view.me.id } satisfies Action) })
+        if (typeof r !== 'string' ? r.problem : !over(r)) return typeof r === 'string' ? r as Failure : r.problem!
+        // It was done before and its answer got lost, or this company does not have them any more. Only without any company is it done.
+        if (over(r) && !over(await call(null, '/api/work'))) return 'offline'
+        leave('out')
+        return null
       },
     },
   }

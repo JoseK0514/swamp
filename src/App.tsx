@@ -1,4 +1,4 @@
-import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CircleNotchIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CircleNotchIcon, CurrencyDollarIcon, DevicesIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import signature from './assets/nevora-field.svg'
@@ -27,7 +27,7 @@ import { DEMO, DemoStore, LiveStore, useStore } from './store'
 import { Face, useSay } from './ui/bits'
 import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
-import { Button, Sheet } from './ui/kit'
+import { Ask, Button, Sheet } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
 import { leftBy, useScreen } from './ui/place'
 import { dropKept, goOn, type Word } from './ui/typed'
@@ -107,9 +107,9 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
 const LARGE = 'max-[19rem]:pointer-coarse:size-8'
 
 function Account({ small }: { small?: boolean }) {
-  const { view, signOut } = useStore()
+  const { view, signOut, signOutAll } = useStore()
   const { lang, setLang, tx } = useLang()
-  const [open, setOpen] = useState(false), [leaving, setLeaving] = useState(false)
+  const [open, setOpen] = useState(false), [leaving, setLeaving] = useState(false), [all, setAll] = useState(false)
   // The menu stays with its item at work, because leaving needs an answer. Without one, the person is still inside and the menu closes to say it.
   const leave = async () => {
     if (leaving) return
@@ -119,7 +119,7 @@ function Account({ small }: { small?: boolean }) {
     setOpen(false)
     toast.error(tx('Sin conexión. Inténtalo otra vez.', 'No connection. Try again.'), { duration: 8000 })
   }
-  return (
+  return (<>
     <DropdownMenu open={open} onOpenChange={(on) => { if (!leaving) setOpen(on) }}>
       <DropdownMenuTrigger asChild>{small ? <Base variant="ghost" size="icon" className={LARGE} aria-label={tx('Tu cuenta', 'Your account')}><Face id={view.me.id} className="size-7" /></Base>
         : <button type="button" className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-ink/5"><Face id={view.me.id} className="size-7" /><span className="min-w-0 grow truncate font-medium">{view.me.name}</span><CaretUpDownIcon aria-hidden="true" className="size-4 text-soft" /></button>}</DropdownMenuTrigger>
@@ -127,9 +127,11 @@ function Account({ small }: { small?: boolean }) {
         <DropdownMenuItem lang={lang === 'es' ? 'en' : 'es'} onSelect={() => setLang(lang === 'es' ? 'en' : 'es')}><TranslateIcon />{lang === 'es' ? 'English' : 'Español'}</DropdownMenuItem>
         {small && view.owner && <DropdownMenuItem onSelect={() => { location.hash = 'settings' }}><Icon name="settings" />{tx('Ajustes', 'Settings')}</DropdownMenuItem>}
         {signOut && <DropdownMenuItem aria-busy={leaving || undefined} onSelect={(e) => { e.preventDefault(); void leave() }}>{leaving ? <CircleNotchIcon className="animate-spin" /> : <SignOutIcon />}{tx('Cerrar sesión', 'Sign out')}</DropdownMenuItem>}
+        {signOutAll && <DropdownMenuItem disabled={leaving} onSelect={() => setAll(true)}><DevicesIcon />{tx('Cerrar sesión en todos los teléfonos', 'Sign out on all phones')}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+    {all && <Ask title={tx('Cerrar sesión en todos los teléfonos', 'Sign out on all phones')} yes={tx('Cerrar sesión en todos', 'Sign out on all')} action={signOutAll!} onClose={() => setAll(false)}>{tx('Todos los teléfonos y computadoras donde entraste van a necesitar un enlace nuevo, también este.', 'Every phone and computer where you signed in will need a new link, this one too.')}</Ask>}
+  </>)
 }
 
 /** The name of the business. It opens the other ones, and on a phone the settings too. */
