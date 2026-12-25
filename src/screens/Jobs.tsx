@@ -32,11 +32,15 @@ export const search = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').t
 const going = new Map<string, Phase>()
 const heard = new Set<() => void>()
 const tell = () => { for (const h of heard) h() }
+const turns = new Map<string, object>()
 /** Shows the job there while `work` saves it. */
 export async function along<T>(id: string, to: Phase, work: () => Promise<T>): Promise<T> {
+  // The same card can move again before the first answer. Then only the last move ends it.
+  const turn = {}
+  turns.set(id, turn)
   going.set(id, to)
   tell()
-  try { return await work() } finally { going.delete(id); tell() }
+  try { return await work() } finally { if (turns.get(id) === turn) { turns.delete(id); going.delete(id); tell() } }
 }
 /** Where a job is, or where it is going now. A state and not an external store: it ends in the same drawing that brings the answer. */
 export function useGoing() {
