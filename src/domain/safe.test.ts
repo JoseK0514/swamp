@@ -113,6 +113,9 @@ describe('a payment that a later invoice already subtracted', () => {
   it('says it while the job is still open, and its Price row opens the invoice that takes the new payment', () => {
     const s = run(again, pay('b', 'n', 600), { do: 'removePayment', id: 'a' }), standing = standingOf({ lang: 'en', owner: viewFor(s, elena).owner!, today, short: (d) => d })
     expect([job(s).stage, billingOf(s, job(s), today), standing.price(job(s))!.opens]).toEqual(['open', 'toBill', { invoice: 'i' }])
+    // Not the last one that closed, when the money is missing from another.
+    const two = run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('k', 1000), pay('c', 'k', 100), end, move('working'), ...bill('n', 1000), pay('b', 'n', 500), { do: 'removePayment', id: 'a' })
+    expect([gapsOf(two, 'j'), standingOf({ lang: 'en', owner: viewFor(two, elena).owner!, today, short: (d) => d }).price(job(two))!.opens]).toEqual([[{ invoice: 'i', number: number(two, 'i'), amount: 400 }], { invoice: 'i' }])
   })
   it('stays while one of several later invoices can still be voided, and counts what all of them subtract', () => {
     // $400 kept, and two invoices: one takes $300 of it and the other the last $100.
@@ -157,6 +160,10 @@ describe('a refund of money that a later invoice already subtracted', () => {
     expect(money(s)).toMatchObject({ paid: 400, returned: 0, left: 600 })
     // Without a refund, or with one of money that nothing subtracts, a payment comes off as always.
     expect(problem(run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('n', 1000), pay('c', 'i', 50), back('r', 'i', 50), pay('b', 'n', 600)), { do: 'removePayment', id: 'b' })).toBeNull()
+  })
+  it('counts what every later invoice subtracts', () => {
+    const s = run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('m', 300), ...bill('n', 700))
+    expect(problem(s, back('r', 'i', 100))).toBe('usedOwed')
   })
   it('is free for the part that nothing subtracts', () => {
     const s = run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('n', 1000), pay('b', 'i', 100))
