@@ -1,7 +1,7 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useState } from 'react'
-import { MAX, visitsAfter, type Action, type OrderFields } from '../domain/actions'
+import { crewChange, crewWith, MAX, visitsAfter, type Action, type CrewChange, type OrderFields } from '../domain/actions'
 import type { CrewOrder, Order } from '../domain/types'
 import { alone } from '../domain/work'
 import { useLabels } from '../labels'
@@ -11,7 +11,7 @@ import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
 import { goTo } from '../ui/back'
 import { Grow } from '../ui/flow'
-import { Amount, Button, Choices, Field, People, Select, Sheet, Tick, useSave } from '../ui/kit'
+import { Amount, Button, Choices, Field, People, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
 import { Clash, When } from './VisitSheets'
 
 /** The number after the highest one, with the same letters: A-1056 gives A-1057. The first job is 1001. */
@@ -20,13 +20,14 @@ function nextJob(orders: Pick<Order, 'number'>[]) {
   return last ? `${last[1]}${String(Number(last[2]) + 1).padStart(last[2].length, '0')}` : '1001'
 }
 
-/** The visits follow the crew. This says how before it is saved. `was` is the crew that this person saw. */
+/** The visits follow the crew. This says how before it is saved. `was` is the crew that this person saw. Somebody else may have changed it since. */
 function WhoGoes({ job, was, crew }: { job: string; was: string[]; crew: string[] }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { names, short } = useLabels()
   const now = view.orders.find((o) => o.id === job)
-  const coming = now && crew.join() !== was.join() ? visitsAfter(view.visits, now, crew, today).filter((v) => v.job === job && v.report === null && v.day >= today) : []
+  const change = crewChange(was, crew)
+  const coming = now && change ? visitsAfter(view.visits, now, crewWith(now.crew, change), today).filter((v) => v.job === job && v.report === null && v.day >= today) : []
   return <Grow className="text-sm">{coming.length > 0 && <><p className="font-medium">{tx('Quién irá a las visitas', 'Who will go to the visits')}</p><ul>{coming.map((v) => <li key={v.id}>{short(v.day)}: {v.people.length ? names(v.people) : tx('nadie', 'no one')}</li>)}</ul></>}</Grow>
 }
 
@@ -37,8 +38,13 @@ export function CrewSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   const { save, busy, trouble } = useSave()
   const [was] = useState(job.crew)
   const [crew, setCrew] = useState(was)
+  const [sent] = useState<CrewChange[]>([])
+  const submit = async () => {
+    const change = crewChange(was, crew, sent)
+    if (!change || await save({ do: 'editOrder', id: job.id, set: {}, crew: change })) onClose()
+  }
   return (
-    <Sheet title={tx('Asignar a alguien', 'Assign someone')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'editOrder', id: job.id, set: { crew } })) onClose() }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
+    <Sheet title={tx('Asignar a alguien', 'Assign someone')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
       <People label={tx('¿Quién está en el equipo?', 'Who’s on the crew?')} required missing={tx('Marca al menos a una persona.', 'Check at least one person.')} from={view.people.filter((p) => p.active || crew.includes(p.id))} value={crew} onChange={setCrew} />
       <WhoGoes job={job.id} was={was} crew={crew} />
       {trouble}
@@ -57,6 +63,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
   const [id] = useState(() => order?.id ?? newId())
   const [was] = useState<OrderFields>(() => ({ limit: null, note: '', ...(order ?? { number: nextJob(view.orders), place, title: '', about: '', issued: today, crew: [], urgent: false }) }))
   const [f, set] = useState(was)
+  const send = useChanges<Partial<Omit<OrderFields, 'crew'>>>(was), [crews] = useState<CrewChange[]>([])
   const [due, setDue] = useState('')
   const [quote, setQuote] = useState(order?.quote ?? false)
   const [tasks, setTasks] = useState('')
@@ -69,19 +76,19 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
   const lines = tasks.split('\n').map((t) => t.trim()).filter(Boolean)
   const long = lines.findIndex((t) => t.length > MAX.task) + 1
   const submit = async () => {
-    const clean = { number: f.number.trim(), place: f.place, title: f.title.trim(), about: f.about.trim(), issued: f.issued, crew: f.crew, urgent: f.urgent, ...(owner && { limit: f.limit, note: f.note.trim() }) }
+    const clean = { number: f.number.trim(), place: f.place, title: f.title.trim(), about: f.about.trim(), issued: f.issued, urgent: f.urgent, ...(owner && { limit: f.limit, note: f.note.trim() }) }
     // Only what changed travels, so two people can edit different fields at once.
-    const changed = Object.fromEntries(Object.entries(clean).filter(([k, v]) => v !== was[k as keyof OrderFields]))
+    const words = order && send(clean), crew = order && crewChange(was.crew, f.crew, crews)
     lines.forEach((_, i) => ids.has(i) || ids.set(i, newId()))
     const actions: Action[] = [
       // A new job can be there already, when its answer was lost. The rule takes the last words.
-      order ? { do: 'editOrder', id, set: changed } : { do: 'addOrder', id, order: { limit: null, note: '', ...clean, quote, due: due || null }, tasks: lines.map((what, i) => ({ id: ids.get(i)!, what })) },
+      ...(order ? (words || crew ? [{ do: 'editOrder' as const, id, set: {}, ...words, ...(crew && { crew }) }] : []) : [{ do: 'addOrder' as const, id, order: { limit: null, note: '', ...clean, crew: f.crew, quote, due: due || null }, tasks: lines.map((what, i) => ({ id: ids.get(i)!, what })) }]),
       ...(visit.day ? [{ do: 'planVisit' as const, id: visit.id, visit: { job: id, day: visit.day, time: visit.time || null, minutes: visit.minutes, people: f.crew, plan: '' } }] : []),
     ]
     if (!await save(...actions)) return
     onClose()
     if (!order) goTo(`job-${id}`)
-    else if (Object.keys(changed).length) say(tx('Trabajo guardado', 'Job saved'))
+    else if (words || crew) say(tx('Trabajo guardado', 'Job saved'))
   }
   return (
     <>

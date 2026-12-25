@@ -197,6 +197,17 @@ describe('a clash', () => {
     for (const c of [two({ time: null }, { time: null }), two({ time: '10:15' }, {}), two({}, {}, 'p1'), two({ report: 'x' }, {}), two({}, {}, 'p2', { stage: 'cancelled', closed: FRI }), two({ day: '2027-01-07' }, { day: '2027-01-07' }), two({ day: '2027-01-16' }, { day: '2027-01-16' }), two({ people: ['eva'] }, {})]) expect(c).toEqual([])
     expect(two({ day: '2027-01-15' }, { day: '2027-01-15' })).toHaveLength(1)
   })
+  it('goes past midnight, from the day before too', () => {
+    const night = { time: '23:00', minutes: 180 }, one = { day: SUN, time: '01:00', minutes: 60 }
+    const s = (a: Partial<Visit>, b: Partial<Visit>) => world({ orders: [job('a'), job('b', { place: 'p2' })], visits: [visit('v', 'a', SAT, a), visit('w', 'b', SAT, b)] })
+    for (const day of [FRI, SAT, SUN]) expect(clashes(s(night, one), day)).toMatchObject([{ visits: ['v', 'w'], days: [SAT, SUN], times: ['23:00', '01:00'], day: day === SUN ? SUN : SAT }])
+    // Not when the later one is over too, or starts as the other ends.
+    expect([clashes(s(night, one), MON), clashes(s(night, { ...one, time: '02:00' }), SAT), clashes(s({ ...night, minutes: 60 }, one), SAT)]).toEqual([[], [], []])
+    const view = viewFor(s(night, one), ana), w = wordsFor({ lang: 'en', view, today: SAT }), es = wordsFor({ lang: 'es', view, today: SAT }), [c] = clashesOf(view, 'a', SAT)
+    expect([w.clashAt(c, 'v'), w.clashAt(c, 'w')]).toEqual(['Ben also has Job b, 1:00 to 2:00 AM on Sun, Jan 10', 'Ben also has Job a, 11:00 PM to 2:00 AM on Sat, Jan 9'])
+    expect(es.clashAt(c, 'v')).toMatch(/^Ben también tiene Job b, 1:00.*a\.\s?m\. del dom, 10 ene$/)
+    expect(w.needLine(c).about).toBe('Job a, 11:00 PM to 2:00 AM. Job b, 1:00 to 2:00 AM on Sun, Jan 10')
+  })
   it('is never one line with others, and says it in Spanish', () => {
     const s = world({ orders: [job('a'), job('b', { place: 'p2' })], visits: ['08:00', '10:00', '12:00'].flatMap((time, i) => [visit(`v${i}`, 'a', SAT, { time, people: ['ben', 'eva'] }), visit(`w${i}`, 'b', SAT, { time, people: ['ben', 'eva'] })]) })
     expect(needs(s, FRI)).toHaveLength(3)

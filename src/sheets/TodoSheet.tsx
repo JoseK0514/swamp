@@ -33,7 +33,7 @@ export function TodoSheet({ todo, onClose }: { todo?: Task; onClose: () => void 
     const next = { what: what.trim(), who, due: due || null }
     if (!await save({ do: 'saveTodo', id, todo: next, from: seen(next) })) return
     onClose()
-    say(who === view.me.id ? tx('Pendiente guardado', 'To-do saved') : tx(`Pendiente guardado para ${words.name(who)}`, `To-do saved for ${words.name(who)}`), old ? { do: 'saveTodo', id, todo: old, from: [next] } : { do: 'removeTask', id })
+    say(who === view.me.id ? tx('Pendiente guardado', 'To-do saved') : tx(`Pendiente guardado para ${words.name(who)}`, `To-do saved for ${words.name(who)}`), old ? { do: 'saveTodo', id, todo: old, from: [next] } : { do: 'removeTask', id, from: [next] })
   }
   const finish = async () => {
     const next = { what: what.trim(), who, due: due || null }, wrote = old && (next.what !== old.what || next.who !== old.who || next.due !== old.due)

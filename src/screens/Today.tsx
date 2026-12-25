@@ -61,8 +61,8 @@ function MyTask({ task, onFinish, onOpen }: { task: Task; onFinish: () => void; 
     if (!done) return act({ do: 'setTask', id: task.id, done })
     onFinish()
     const open = { do: 'setTask' as const, id: task.id, done: false }
-    // The first finished task starts the job, so taking it back takes that back too.
-    return act({ do: 'setTask', id: task.id, done }, { said: job ? tx('Tarea terminada', 'Task finished') : tx('Pendiente terminado', 'To-do finished'), undo: job && phaseOf(job) === 'todo' ? [open, { do: 'moveOrder', id: job.id, to: 'todo', day: today }] : open })
+    // The first finished task starts the job, so taking it back takes that back too. Not once somebody moved the job again.
+    return act({ do: 'setTask', id: task.id, done }, { said: job ? tx('Tarea terminada', 'Task finished') : tx('Pendiente terminado', 'To-do finished'), undo: job && phaseOf(job) === 'todo' ? [{ do: 'moveOrder', id: job.id, to: 'todo', day: today, from: 'working' }, open] : open })
   }
   const row = 'flex min-w-0 grow items-center gap-3 py-2.5 pr-4 pl-1.5 text-left text-sm', press = cn(row, '-outline-offset-2 hover:bg-muted/60')
   const inside = <span className="min-w-0 grow"><span className={cn('block font-medium', task.done && 'font-normal text-soft line-through')}>{task.what}</span> <span className="block text-soft">{job?.title ?? tx('Pendiente', 'To-do')}</span>{day && <span className={cn('block first-letter:uppercase', day.bad ? 'font-medium text-bad' : 'text-soft')}>{day.text}</span>}</span>

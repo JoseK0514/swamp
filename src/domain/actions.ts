@@ -4,9 +4,9 @@ import { freeze } from './freeze.ts'
 import { answerLine, approvedNow, balanceOf, draftToPay, estimateState, finishedOf, liveOf, moneyOf, nextNumber, openDeposits, priceOf, sum, toPayOf, totalOf } from './money.ts'
 import { forOwner, note } from './notes.ts'
 import { addDays, zoneOf } from './time.ts'
-import { runs, type Cause, type Day, type Estimate, type File, type Invoice, type Link, type Note, type Now, type Order, type Payment, type Person, type Phase, type Place, type Problem, type Result, type Settings, type State, type Task, type Visit, type Was } from './types.ts'
+import { DEFAULTS, runs, type Cause, type Day, type Estimate, type File, type Invoice, type Link, type Note, type Now, type Order, type Payment, type Person, type Phase, type Place, type Problem, type Result, type Settings, type State, type Task, type Visit, type Was } from './types.ts'
 import { seesTask } from './view.ts'
-import { isOpen, joining, orAlone, phaseOf, waiting } from './work.ts'
+import { held, isOpen, joining, orAlone, phaseOf, waiting } from './work.ts'
 
 // Every change, by name. The server and the example preview run the same code.
 // New things arrive with their id, so sending one twice after a lost answer saves it once.
@@ -20,13 +20,19 @@ export interface Todo { what: string; who: string; due: Day | null }
 /** Without `minutes` its length stays as it is. */
 export type Planned = Pick<Visit, 'day' | 'time' | 'plan'> & Partial<Pick<Visit, 'minutes'>>
 type Bill = 'job' | 'what' | 'amount' | 'taxRate'
+/** What a form about something that is already there sends: only the fields that somebody changed in it (`changes`). `from` has every value of those fields that the form showed or sent. When something else is saved now, somebody else changed that field: the answer is `changed` and nothing is saved. A page from before this sends every field and no `from`. */
+type Changed<T> = { set: Partial<T>; from?: Partial<T>[] }
+export type PersonFields = Omit<Person, 'id'>
+export type PlaceFields = Omit<Place, 'id'>
+export type SettingsFields = Omit<Settings, 'id'>
+type Hold = { why: Cause; note: string; check: Day | null }
 /** What a finished paper is made of. */
 export type EstimateDraft = Pick<Estimate, Bill | 'until' | 'deposit' | 'replaces'>
 export type InvoiceDraft = Pick<Invoice, Bill | 'kind'>
-type Paperwork = 'phone' | 'legal' | 'howToPay'
 export type Action =
   | { do: 'addOrder'; id: string; order: OrderFields & { quote: boolean; due: Day | null }; tasks: { id: string; what: string }[] }
-  | { do: 'editOrder'; id: string; set: Partial<OrderFields> }
+  /** The crew goes in `crew`, as who to add and who to take off, so whoever somebody else added meanwhile stays. `set.crew` is all of it, from a page before this. */
+  | { do: 'editOrder'; id: string; set: Partial<OrderFields>; crew?: CrewChange; from?: Partial<Omit<OrderFields, 'crew'>>[] }
   /** The only way to change the date of a job. `why` is needed when `asksWhy` says so. Going back at once takes the change out of the history. `from` has every date that this form showed or sent, because an answer can get lost: with another one there now, nothing is saved. */
   | { do: 'setDue'; id: string; due: Day | null; why: Cause | null; from?: (Day | null)[] }
   | { do: 'startOrder'; id: string; day: Day }
@@ -37,13 +43,14 @@ export type Action =
   | { do: 'settleOrder'; id: string; settled: boolean }
   | { do: 'addTask'; id: string; job: string; what: string }
   | { do: 'editTask'; id: string; set: Partial<Pick<Task, 'what' | 'who' | 'due'>> }
-  /** A task of a job, or a to-do. */
-  | { do: 'removeTask'; id: string }
+  /** A task of a job, or a to-do. Only an Undo sends `from`, the to-do that it made: another one there now stays. */
+  | { do: 'removeTask'; id: string; from?: Todo[] }
   /** Something to do that belongs to no job. `from` as in `setDue`. */
   | { do: 'saveTodo'; id: string; todo: Todo; from?: Todo[] }
   /** `from` as in `setDue`. */
   | { do: 'planVisit'; id: string; visit: Planned & { job: string; /** Null leaves whoever goes now. */ people: string[] | null }; from?: Planned[] }
-  | { do: 'removeVisit'; id: string }
+  /** `from` as in `removeTask`. */
+  | { do: 'removeVisit'; id: string; from?: Planned[] }
   /** A field that is missing stays as it was. */
   | { do: 'saveEstimate'; id: string; estimate: Pick<Estimate, Bill> & Partial<EstimateDraft> }
   | { do: 'dropEstimate'; id: string }
@@ -68,14 +75,15 @@ export type Action =
   /** The id is the one of the link. */
   | { do: 'markShared'; id: string }
   | { do: 'stopLink'; id: string }
-  | { do: 'savePerson'; id: string; person: Omit<Person, 'id'> }
-  | { do: 'savePlace'; id: string; place: Omit<Place, 'id' | 'email' | 'lang'> & Partial<Pick<Place, 'email' | 'lang'>> }
-  | ({ do: 'saveSettings' } & Omit<Settings, 'id' | Paperwork> & Partial<Pick<Settings, Paperwork>>)
+  | { do: 'savePerson'; id: string; person: Changed<PersonFields>['set']; from?: Changed<PersonFields>['from'] }
+  | { do: 'savePlace'; id: string; place: Changed<PlaceFields>['set']; from?: Changed<PlaceFields>['from'] }
+  | ({ do: 'saveSettings'; from?: Changed<SettingsFields>['from'] } & Changed<SettingsFields>['set'])
   | { do: 'editFile'; id: string; set: Partial<Pick<File, 'name' | 'folder' | 'private'>> }
   // The crew may send these too, for the jobs they are on.
-  | { do: 'moveOrder'; id: string; to: Goal; day: Day }
-  /** Null when the work goes on. */
-  | { do: 'setHold'; id: string; hold: { why: Cause; note: string; check: Day | null } | null }
+  /** Only an Undo sends `from`, the place where its move left the job. When it is somewhere else, somebody moved it later. */
+  | { do: 'moveOrder'; id: string; to: Goal; day: Day; from?: Goal }
+  /** Null when the work goes on. `from` as in `setDue`. */
+  | { do: 'setHold'; id: string; hold: Hold | null; from?: (Hold | null)[] }
   | { do: 'setTask'; id: string; done: boolean }
   /** `finished` sends the job to be checked. `photos` are the ids of the ones that come after the words, which may be empty then. `from` is null for a first report, which never writes over another one, and the words before for a correction. */
   | { do: 'reportVisit'; id: string; job: string; day: Day; people: string[]; report: string; tasks: string[]; finished?: boolean; photos?: string[]; from?: string | null }
@@ -104,7 +112,34 @@ const FREE = { hold: '', holdWhy: null, holdCheck: null }
 const given = <T extends object>(set: T) => Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> }
 /** 128 random bits. */
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+/** Who joins a crew and who leaves it. */
+export interface CrewChange { add: string[]; remove: string[] }
+/** From the crew that a form showed to the one that it has now. `sent` as in `changes`. Null when nobody joins or leaves. */
+export function crewChange(shown: string[], now: string[], sent: CrewChange[] = []): CrewChange | null {
+  const change = { add: now.filter((id) => !shown.includes(id) || sent.some((s) => s.remove.includes(id))), remove: [...new Set([...shown, ...sent.flatMap((s) => s.add)])].filter((id) => !now.includes(id)) }
+  if (!change.add.length && !change.remove.length) return null
+  sent.push(change)
+  return change
+}
+export const crewWith = (now: string[], { add, remove }: CrewChange) => [...now.filter((id) => !remove.includes(id)), ...add.filter((id) => !now.includes(id))]
+
+/** What a form sends: the fields that are not as it opened, and the ones that it sent before, because an answer can get lost. `opened` is missing for something new. `sent` is the list of this form, and grows here. Null when there is nothing to send. */
+export function changes<T extends object>(opened: T | undefined, sent: Partial<T>[], now: T): Required<Changed<T>> | null {
+  const keys = (Object.keys(now) as (keyof T)[]).filter((k) => !opened || now[k] !== opened[k] || sent.some((s) => k in s))
+  if (!keys.length) return null
+  const only = (row: Partial<T>) => Object.fromEntries(keys.filter((k) => k in row).map((k) => [k, row[k]])) as Partial<T>
+  const set = only(now)
+  if (!sent.some((s) => JSON.stringify(s) === JSON.stringify(set))) sent.push(set)
+  return { set, from: [...(opened ? [only(opened)] : []), ...sent.map(only)] }
+}
+/** Those fields over what is saved now, or null when somebody else changed one of them. */
+function merged<T extends object>(now: T, set: Partial<T>, from?: Partial<T>[]): T | null {
+  const next = given(set) as Partial<T>
+  return from && (Object.keys(next) as (keyof T)[]).some((k) => now[k] !== next[k] && !from.some((f) => k in f && f[k] === now[k])) ? null : { ...now, ...next }
+}
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+const asPlanned = (a: Planned, v: Visit) => a.day === v.day && a.time === v.time && a.plan === v.plan && (a.minutes === undefined || a.minutes === v.minutes)
 
 /** Who goes to the visits of a job that are still to come, once its crew changes. An owner or somebody else from outside the crew always stays on theirs. */
 export function visitsAfter(visits: Visit[], o: Pick<Order, 'id' | 'crew'>, crew: string[], today: Day): Visit[] {
@@ -185,10 +220,13 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       if (me.role !== 'owner' && ('limit' in a.set || 'note' in a.set)) return no('notAllowed')
       if (a.set.place !== undefined && !find(s.places, a.set.place)) return no('missing')
       if (a.set.crew && !known(a.set.crew)) return no('missing')
-      const next = { ...o, ...a.set }
+      if (a.crew && !known(a.crew.add)) return no('missing')
+      const words = merged<Order>(o, a.set, a.from)
+      if (!words) return no('changed')
+      const next = a.crew ? { ...words, crew: crewWith(o.crew, a.crew) } : words
       if ((a.set.number !== undefined || a.set.place !== undefined) && taken(next)) return no('sameNumber')
       if (a.set.issued !== undefined && o.due && o.due < a.set.issued) return no('beforeOrder')
-      const crew = a.set.crew ?? o.crew
+      const { crew } = next
       const added = crew.filter((id) => !o.crew.includes(id)), removed = o.crew.filter((id) => !crew.includes(id))
       const state = { ...s, orders: put(s.orders, next) }
       // The visits that are still to come follow the crew, and go to the new place. Whoever left the job no longer receives it, so nothing waits to be seen by them.
@@ -240,6 +278,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const o = find(s.orders, a.id)
       if (!o || !mine(o)) return no('gone')
       const from = phaseOf(o)
+      if (a.from && from !== a.from) return no('changed')
       if (from === a.to) return yes({})
       if (!runs(me) && a.to === 'done') return no('notAllowed')
       if (!runs(me) && from === 'done') return no('locked')
@@ -260,6 +299,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const next = a.hold ? { hold: a.hold.note, holdWhy: a.hold.why, holdCheck: a.hold.check } : FREE
       if (next.hold === o.hold && next.holdWhy === o.holdWhy && next.holdCheck === o.holdCheck) return yes({})
       if (!isOpen(o)) return no('locked')
+      if (a.from && !a.from.some((h) => (h ? held(o) && h.why === o.holdWhy && h.note === o.hold && h.check === o.holdCheck : !held(o)))) return no('changed')
       if (a.hold && waiting(o)) return no('waiting')
       if (a.hold && !mayCheck(s, o, a.hold.check, today)) return no('checkDay')
       return { ok: true, state: note({ ...s, orders: put(s.orders, { ...o, ...next }) }, me, now, a.id, { code: 'hold', hold: next.hold, why: next.holdWhy, check: next.holdCheck }) }
@@ -302,6 +342,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const t = find(s.tasks, a.id)
       if (!t) return yes({})
       if (!t.job && !seesTask(s, me, t)) return no('gone')
+      if (a.from && (t.done || !a.from.some((x) => x.what === t.what && x.who === t.who && x.due === t.due))) return no('changed')
       return t.job || ownsTodo(t) ? yes({ tasks: drop(s.tasks, a.id) }) : no('notAllowed')
     }
     case 'saveTodo': {
@@ -321,7 +362,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const people = orAlone(s, a.visit.people ?? old?.people ?? o.crew)
       if (!known(people)) return no('missing')
       if (old && old.report !== null) return no('locked')
-      if (old && a.from && ![a.visit, ...a.from].some((v) => v.day === old.day && v.time === old.time && v.plan === old.plan && (v.minutes === undefined || v.minutes === old.minutes))) return no('changed')
+      if (old && a.from && ![a.visit, ...a.from].some((v) => asPlanned(v, old))) return no('changed')
       const added = joining(s, o, people)
       const visit: Visit = { ...a.visit, people, id: a.id, report: null, by: null, was: {}, minutes: a.visit.time ? a.visit.minutes === undefined ? old?.minutes ?? null : a.visit.minutes : null, coming: [] }
       if (old) visit.was = changed(old, visit, placeOf(find(s.orders, old.job)!), placeOf(o))
@@ -333,7 +374,9 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
     }
     case 'removeVisit': {
       // A report is history. Only an owner deletes it.
-      if (me.role !== 'owner' && (find(s.visits, a.id)?.report ?? null) !== null) return no('notAllowed')
+      const v = find(s.visits, a.id)
+      if (me.role !== 'owner' && v && v.report !== null) return no('notAllowed')
+      if (v && a.from && (v.report !== null || !a.from.some((x) => asPlanned(x, v)))) return no('changed')
       return yes({ visits: drop(s.visits, a.id), photos: s.photos.filter((p) => p.visit !== a.id) })
     }
 
@@ -598,19 +641,31 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
     }
 
     case 'savePerson': {
-      const email = a.person.email?.trim().toLowerCase() || null
+      const old = find(s.people, a.id), set = a.person.email === undefined ? a.person : { ...a.person, email: a.person.email?.trim().toLowerCase() || null }
+      const { name, role, active } = set
+      if (!old && (!name || !role || active === undefined)) return no('missing')
+      const next = merged<Person>(old ?? { id: a.id, name: name!, email: null, role: role!, active: active! }, set, old && a.from)
+      if (!next) return no('changed')
+      const { email } = next
       if (email && s.people.some((p) => p.id !== a.id && p.email === email)) return no('sameEmail')
       // One wrong letter in their own email and nobody could let them in again.
-      if (a.id === me.id && (email !== me.email || a.person.role !== me.role || !a.person.active)) return no('ownAccess')
-      const people = put(s.people, { ...a.person, email, id: a.id })
+      if (a.id === me.id && (email !== me.email || next.role !== me.role || !next.active)) return no('ownAccess')
+      const people = put(s.people, next)
       // Somebody must still be able to open the money.
       if (!people.some((p) => p.role === 'owner' && p.active && p.email)) return no('lastOwner')
       return yes({ people })
     }
-    case 'savePlace': return yes({ places: put(s.places, { email: null, lang: 'en', ...find(s.places, a.id), ...given(a.place), id: a.id } as Place) })
+    case 'savePlace': {
+      const old = find(s.places, a.id)
+      if (!old && !a.place.name) return no('missing')
+      const next = merged<Place>(old ?? { id: a.id, name: '', town: '', state: '', zip: '', address: '', contact: '', phone: '', active: true, email: null, lang: 'en' }, a.place, old && a.from)
+      return next ? yes({ places: put(s.places, next) }) : no('changed')
+    }
     case 'saveSettings': {
-      const { do: _, ...settings } = a, { phone = '', legal = '', howToPay = '' } = s.settings[0] ?? {}
-      return yes({ settings: [{ phone, legal, howToPay, ...given(settings), id: 'main' } as Settings] })
+      const { do: _, from, ...set } = a, old = s.settings[0]
+      if (!old && !set.company) return no('missing')
+      const next = merged<Settings>(old ?? { ...DEFAULTS, company: '', id: 'main' }, set, old && from)
+      return next ? yes({ settings: [next] }) : no('changed')
     }
   }
 }

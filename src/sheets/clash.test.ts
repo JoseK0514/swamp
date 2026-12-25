@@ -38,6 +38,12 @@ describe('who is already somewhere else', () => {
     expect(clashesWith(view, { ...draft, day: '2026-12-26', time: '07:00', people: ['marta'] }, today).map((c) => c.people)).toEqual([['marta']])
     expect(clashesWith(as(far, 'elena'), { ...draft, day: later }, today)).toHaveLength(1)
   })
+  it('warns about the night before and the morning after', () => {
+    // Iván goes there at 1:00 tomorrow, and this one lasts from 23:00 until 2:00.
+    const before = { ...draft, day: '2026-12-24', time: '23:00', minutes: 180 }
+    const next = { ...s, visits: s.visits.map((v) => (v.id === 'v6' ? { ...v, day: '2026-12-25', time: '01:00', minutes: 60 } : v)) }
+    expect(clashesWith(as(next, 'elena'), before, today).map((c) => c.days)).toEqual([['2026-12-24', '2026-12-25']])
+  })
   it('uses the day of each company at the same instant', () => {
     const at = Date.parse('2026-12-25T05:30:00Z'), east = dayOf(at, 'America/New_York'), west = dayOf(at, 'America/Phoenix')
     expect([east, west]).toEqual(['2026-12-25', '2026-12-24'])

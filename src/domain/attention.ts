@@ -61,7 +61,7 @@ export interface DueList {
 export type Need =
   /** A customer answered by link and no owner opened it yet. It comes before everything. */
   | { why: 'reply'; key: string; job: string; estimate: string; number: string; answer: NonNullable<Estimate['answer']>; who: string; said: string; total: number }
-  | { why: 'clash'; key: string; job: string; jobs: [string, string]; visits: [string, string]; people: string[]; day: Day; time: string; times: [string, string]; minutes: [number | null, number | null] }
+  | { why: 'clash'; key: string; job: string; jobs: [string, string]; visits: [string, string]; people: string[]; day: Day; /** They differ when the first one ends after midnight. */ days: [Day, Day]; times: [string, string]; minutes: [number | null, number | null] }
   /** One invoice has its `job` and `due`. Two or more have none, and open Money. */
   | { why: 'lateInvoices'; key: string; job: string | null; count: number; owed: number; due: Day }
   /** `due` is its date, which still matters to the customer. */
@@ -164,13 +164,13 @@ export function dueList(s: Work, today: Day): DueList {
   return { lines, late: lines.filter((l) => l.state === 'late').length, until, noDate: s.orders.filter((o) => isLive(o) && !o.due).map((o) => o.id) }
 }
 
-/** The same person in two places at once, from today to seven days ahead. One line for each pair of visits, with everybody in it. */
+/** The same person in two places at once, from today to seven days ahead. A visit of yesterday counts too, because it can end today. One line for each pair of visits, with everybody in it. */
 export function clashes(s: Work, today: Day): Extract<Need, { why: 'clash' }>[] {
-  const until = addDays(today, SOON), job = (v: Visit) => s.orders.find((o) => o.id === v.job)!
-  const visits = s.visits.filter((v) => v.report === null && v.time && v.day >= today && v.day <= until && isOpen(job(v))).sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
+  const from = addDays(today, -1), until = addDays(today, SOON), job = (v: Visit) => s.orders.find((o) => o.id === v.job)!
+  const visits = s.visits.filter((v) => v.report === null && v.time && v.day >= from && v.day <= until && isOpen(job(v))).sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
   return visits.flatMap((a, i) => visits.slice(i + 1).flatMap((b) => {
-    const people = overlaps(a, b) && job(a).place !== job(b).place ? a.people.filter((p) => b.people.includes(p) && isActive(s, p)) : []
-    return people.length ? [{ why: 'clash' as const, key: `clash ${a.id} ${b.id}`, job: b.job, jobs: [a.job, b.job] as [string, string], visits: [a.id, b.id] as [string, string], people, day: a.day, time: a.time!, times: [a.time!, b.time!] as [string, string], minutes: [a.minutes, b.minutes] as [number | null, number | null] }] : []
+    const people = b.day >= today && overlaps(a, b) && job(a).place !== job(b).place ? a.people.filter((p) => b.people.includes(p) && isActive(s, p)) : []
+    return people.length ? [{ why: 'clash' as const, key: `clash ${a.id} ${b.id}`, job: b.job, jobs: [a.job, b.job] as [string, string], visits: [a.id, b.id] as [string, string], people, day: a.day < today ? b.day : a.day, days: [a.day, b.day] as [Day, Day], times: [a.time!, b.time!] as [string, string], minutes: [a.minutes, b.minutes] as [number | null, number | null] }] : []
   }))
 }
 

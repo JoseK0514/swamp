@@ -115,14 +115,16 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
   // Other buttons take the place of the one that opens the fields, and the second press of a double tap must not reach them.
   const start = () => { since.current = Date.now(); setOpen(true) }, early = () => Date.now() - since.current < 500
   const [fresh] = useState(newId)
-  /** All that is left, until somebody types another amount. */
-  const [typed, setAmount] = useState<string | null>(null), amount = typed ?? balance.toFixed(2)
+  /** What was left before this payment. After a lost answer it can be saved already, and the form still says the same. */
+  const before = balanceOf(owner.payments.filter((p) => p.id !== fresh), i)
+  /** All of it, until somebody types another amount. */
+  const [typed, setAmount] = useState<string | null>(null), amount = typed ?? before.toFixed(2)
   const [day, setDay] = useState(today)
   const [how, setHow] = useState('')
   const [ask, setAsk] = useState<{ remove: string } | 'void' | 'equal' | null>(null)
   const pay = async (again: boolean) => {
     if (early()) return
-    if (!again && equalPayment(owner, i.job, day, Number(amount))) return setAsk('equal')
+    if (!again && equalPayment(owner, i.job, day, Number(amount), fresh)) return setAsk('equal')
     let equal = false
     const saved = await save(async () => { const why = await send({ do: 'addPayment', id: fresh, payment: { invoice: i.id, day, amount: Number(amount), how: how.trim() }, again }); equal = why === 'again'; return equal ? null : why })
     // Another phone wrote the same one a moment ago.
@@ -157,7 +159,7 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
       </>}>
         <Grow show>{open && <Opened title={tx('Anotar un pago', 'Record a payment')}>
           <div className="grid gap-5 sm:grid-cols-2">
-            <Amount label={tx('Pago, $', 'Payment, $')} required missing={tx('Escribe cuánto pagaron.', 'Enter how much they paid.')} min={0.01} max={balance} value={amount} onValue={setAmount} />
+            <Amount label={tx('Pago, $', 'Payment, $')} required missing={tx('Escribe cuánto pagaron.', 'Enter how much they paid.')} min={0.01} max={before} value={amount} onValue={setAmount} />
             <Field label={tx('Día', 'Day')} type="date" required max={today} value={day} onChange={(e) => setDay(e.target.value)} />
           </div>
           <Field label={tx('Cómo pagaron', 'How they paid')} optional maxLength={MAX.who} value={how} onChange={(e) => setHow(e.target.value)} />

@@ -39,6 +39,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     const [first, half] = hour(time).split(/\s/)
     return tx(`${half === last.split(/\s/)[1] ? first : hour(time)} a ${last}`, `${half === last.split(/\s/)[1] ? first : hour(time)} to ${last}`)
   }
+  /** The same, and its day when it is not the one that the sentence is about: "1:00 AM on Fri, Jan 2". */
+  const hoursOn = (about: Day, day: Day, at: { time: string; minutes: number | null }) => hours(at) + (day === about ? '' : tx(` del ${dated(day)}`, ` on ${dated(day)}`))
   /** For a sentence that starts with a day, which Spanish writes in lower case. */
   const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
   const moment = (day: Day, time: string | null) => dated(day) + (time ? `, ${hour(time)}` : '')
@@ -132,7 +134,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
         : (n.answer === 'changes' ? tx(`Piden un cambio en ${n.number}`, `They want a change in ${n.number}`) : tx(`No aprobaron ${n.number}`, `They declined ${n.number}`)) + quoted(n.said)), to: `job-${n.job}-paper-${n.estimate}` }
       case 'clash': {
         const many = n.people.length > 1
-        return { ...row(`${upper(dated(n.day))}: ${names(n.people)} ${tx(many ? 'tienen dos visitas que se cruzan' : 'tiene dos visitas que se cruzan', many ? 'have two visits that overlap' : 'has two visits that overlap')}`), about: n.jobs.map((j, i) => `${order(j).title}, ${hours({ time: n.times[i], minutes: n.minutes[i] })}`).join('. ').replaceAll('.. ', '. ') }
+        return { ...row(`${upper(dated(n.day))}: ${names(n.people)} ${tx(many ? 'tienen dos visitas que se cruzan' : 'tiene dos visitas que se cruzan', many ? 'have two visits that overlap' : 'has two visits that overlap')}`), about: n.jobs.map((j, i) => `${order(j).title}, ${hoursOn(n.day, n.days[i], { time: n.times[i], minutes: n.minutes[i] })}`).join('. ').replaceAll('.. ', '. ') }
       }
       case 'lateInvoices': return n.job ? { ...row(tx(`Cobra ${usd(n.owed)}`, `Collect ${usd(n.owed)}`), tx(`Venció el ${short(n.due)}`, `It was due ${short(n.due)}`)), bad: true }
         : { fact: tx(`${n.count} facturas vencidas, ${usd(n.owed)}`, `${n.count} overdue invoices, ${usd(n.owed)}`), rest: null, about: tx(`La más antigua venció el ${short(n.due)}`, `The oldest was due ${short(n.due)}`), bad: true, quiet: true, to: 'money' }
@@ -183,7 +185,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   const visitDays = (all: Pick<Visit, 'day' | 'time'>[]) => listed(all.map((v) => (v.day === today ? tx('hoy', 'today') + (v.time ? `, ${hour(v.time)}` : '') : moment(v.day, v.time))))
 
   return {
-    visitDays, short, dated, hour, hours, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, jobs, grouped,
+    visitDays, short, dated, hour, hours, hoursOn, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, jobs, grouped,
     /** The fact and its reason in one sentence, for a screen reader or a single row. */
     sentence: (l: Line) => (l.rest ? `${l.fact}. ${l.rest}` : l.fact),
     /** For a choice of reasons, in their order. */
@@ -239,7 +241,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     /** After planning: who is on the job from now on. Null when nobody was added. */
     joined: (ids: string[]) => (ids.length ? tx(`${names(ids)} ${ids.length === 1 ? 'entró' : 'entraron'} al equipo del trabajo.`, `${names(ids)} joined the job’s crew.`) : null),
     /** Beside a visit of somebody who is somewhere else at that time: who, and where. */
-    clashAt: (c: Extract<Need, { why: 'clash' }>, visit: string) => { const many = c.people.length > 1, other = order(c.jobs[c.visits[0] === visit ? 1 : 0]).title; return tx(`${names(c.people)} también ${many ? 'tienen' : 'tiene'} ${other} a esa hora`, `${names(c.people)} also ${many ? 'have' : 'has'} ${other} at that time`) },
+    clashAt: (c: Extract<Need, { why: 'clash' }>, visit: string) => { const many = c.people.length > 1, it = c.visits[0] === visit ? 1 : 0, other = order(c.jobs[it]).title, day = c.days[it], at = { time: c.times[it], minutes: c.minutes[it] }; return day === c.days[1 - it] ? tx(`${names(c.people)} también ${many ? 'tienen' : 'tiene'} ${other} a esa hora`, `${names(c.people)} also ${many ? 'have' : 'has'} ${other} at that time`) : tx(`${names(c.people)} también ${many ? 'tienen' : 'tiene'} ${other}, ${hoursOn(c.days[1 - it], day, at)}`, `${names(c.people)} also ${many ? 'have' : 'has'} ${other}, ${hoursOn(c.days[1 - it], day, at)}`) },
     /** The next visit of a job in a list, or that it has none. Null while there is nothing to plan. */
     planned: (o: CrewOrder): string | null => {
       if (o.stage !== 'open' || waiting(o) || held(o)) return null

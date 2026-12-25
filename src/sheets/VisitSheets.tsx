@@ -67,7 +67,7 @@ export function PlanSheet({ job, visit, onClose }: { job: string; visit?: Visit;
     onClose()
     // Off the visit is not off the job, and their tasks are still theirs.
     const kept = (visit?.people ?? []).filter((p) => !people.includes(p)).flatMap((p) => { const n = tasksOf(view, job).filter((t) => t.who === p && !t.done).length; return n ? [tx(`${words.name(p)} todavía tiene ${n} ${n === 1 ? 'tarea' : 'tareas'} aquí.`, `${words.name(p)} still has ${n} ${n === 1 ? 'task' : 'tasks'} here.`)] : [] })
-    say([tx('Visita guardada.', 'Visit saved.'), ...also, words.joined(joins), ...kept].filter(Boolean).join(' '), joins.length ? undefined : visit ? { do: 'planVisit', id, visit: { job, day: visit.day, time: visit.time, minutes: visit.minutes, people: chosen && visit.people, plan: visit.plan }, from: [next] } : { do: 'removeVisit', id })
+    say([tx('Visita guardada.', 'Visit saved.'), ...also, words.joined(joins), ...kept].filter(Boolean).join(' '), joins.length ? undefined : visit ? { do: 'planVisit', id, visit: { job, day: visit.day, time: visit.time, minutes: visit.minutes, people: chosen && visit.people, plan: visit.plan }, from: [next] } : { do: 'removeVisit', id, from: [next] })
   }
   return (
     <Sheet title={visit ? tx('Cambiar visita', 'Change visit') : tx('Planear visita', 'Plan a visit')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar visita', 'Save visit')}</Button>}>

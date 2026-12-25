@@ -154,10 +154,11 @@ export function useLabels() {
   const only: Record<Only, string> = { ...words.grouped, noDate: tx('Sin fecha límite', 'No due date') }
   /** In the form of a visit: who is already somewhere else at that time, and where. `id` is the visit in the form. */
   const alreadyAt = (n: Extract<Need, { why: 'clash' }>, id: string) => {
-    const other = words.about(n.jobs[n.visits[0] === id ? 1 : 0]), many = n.people.length > 1
-    const at = words.hours({ time: n.times[n.visits[0] === id ? 1 : 0], minutes: n.minutes[n.visits[0] === id ? 1 : 0] })
+    const it = n.visits[0] === id ? 1 : 0, other = words.about(n.jobs[it]), many = n.people.length > 1
+    const at = words.hoursOn(n.days[1 - it], n.days[it], { time: n.times[it], minutes: n.minutes[it] })
     // Alone, nobody has to say who.
     if (alone(view) !== null) return tx(`Choca: ${at}, ${other}.`, `Overlaps: ${at}, ${other}.`)
+    if (n.days[0] !== n.days[1]) return tx(`${names(n.people)} ya ${many ? 'tienen' : 'tiene'} otra visita que se cruza: ${at}, ${other}.`, `${names(n.people)} already ${many ? 'have' : 'has'} another visit that overlaps: ${at}, ${other}.`)
     return tx(`${names(n.people)} ya ${many ? 'tienen' : 'tiene'} otra visita a esa hora: ${other}.`, `${names(n.people)} already ${many ? 'have' : 'has'} another visit at that time: ${other}.`)
   }
   return {
@@ -169,8 +170,10 @@ export function useLabels() {
     /** In the form of a visit, what somebody already has that day: "Free that day" or "7:00 AM, Repair the door". `clash`: at the same time. */
     dayFor: (id: string, visit: Pick<Visit, 'id' | 'job' | 'day'> & { time: string; minutes?: number | null }): { text: string; clash: boolean } | null => {
       if (!visit.day || visit.day < today) return null
-      const all = visitsNow(view).filter((v) => v.id !== visit.id && v.day === visit.day && v.report === null && v.people.includes(id)).sort(byTime), clash = clashesWith(view, { ...visit, people: [id] }, today).flatMap((c) => c.visits), same = all.filter((v) => clash.includes(v.id))
-      const said = (v: Visit) => `${v.time ? words.hours({ time: v.time, minutes: v.minutes }) : tx('sin hora', 'any time')}, ${view.orders.find((o) => o.id === v.job)!.title}`
+      const others = visitsNow(view).filter((v) => v.id !== visit.id && v.report === null && v.people.includes(id)).sort(byTime), all = others.filter((v) => v.day === visit.day)
+      // One of the day before can end after midnight, and this one too.
+      const clash = clashesWith(view, { ...visit, people: [id] }, today).flatMap((c) => c.visits), same = others.filter((v) => clash.includes(v.id))
+      const said = (v: Visit) => `${v.time ? words.hoursOn(visit.day, v.day, { time: v.time, minutes: v.minutes }) : tx('sin hora', 'any time')}, ${view.orders.find((o) => o.id === v.job)!.title}`
       return same.length ? { text: tx(`Choca: ${said(same[0])}`, `Overlaps: ${said(same[0])}`), clash: true } : { text: all.length ? tx(`También va: ${all.map(said).join('; ')}`, `Also goes: ${all.map(said).join('; ')}`) : tx('Libre ese día', 'Free that day'), clash: false }
     },
     openTasks: (n: number) => (n === 1 ? tx('Queda 1 tarea sin terminar.', '1 task is still open.') : tx(`Quedan ${n} tareas sin terminar.`, `${n} tasks are still open.`)),

@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { MAX, may, type Goal } from '../domain/actions'
+import { MAX, may, type Action, type Goal } from '../domain/actions'
 import { GROUPS, jobsOf, leftIn, mayOpen, type Only } from '../domain/attention'
 import { checkDay, checkRange } from '../domain/due'
 import { billingOf, moneyOf } from '../domain/money'
@@ -19,7 +19,7 @@ import { useStore } from '../store'
 import { Bar, Face, Faces, Quiet, Rows, useAct, useSay } from '../ui/bits'
 import type { Board as BoardOf } from '../ui/Board'
 import { bring, Flow, Grow, settled, useSettle } from '../ui/flow'
-import { Button, Choices, Field, Sheet, Tabs, Tick, useSave } from '../ui/kit'
+import { Button, Choices, Field, Sheet, Tabs, Tick, useSave, useSeen } from '../ui/kit'
 import { late, Late } from '../ui/Late'
 import { PhaseMark, TaskCount, TaskRing } from '../ui/Mark'
 import { BackLink, useKept } from '../ui/place'
@@ -45,6 +45,9 @@ export function useGoing() {
   return going as ReadonlyMap<string, Phase>
 }
 
+/** Why a job is on hold, as `setHold` takes it. */
+const holdOf = (job: CrewOrder) => (job.holdWhy ? { why: job.holdWhy, note: job.hold, check: job.holdCheck } : null)
+
 /** Moves a job, offers the way out when it still waits for its approval, and asks once before a job with open tasks or visits goes to be checked or closed. Draw `ask` next to what moves it. */
 export function useMove() {
   const { view, today, send } = useStore()
@@ -53,12 +56,15 @@ export function useMove() {
   const act = useAct()
   const say = useSay()
   const [asking, setAsking] = useState<{ id: string; to: 'review' | 'done'; tasks: number; visits: Visit[] } | null>(null)
-  const undo = async (job: CrewOrder, to: Goal) => {
-    const from = phaseOf(job), settled = view.owner?.orders.some((o) => o.id === job.id && o.settled)
-    if (!await act({ do: 'moveOrder', id: job.id, to: from === 'quote' ? 'todo' : from as Goal, day: job.closed ?? job.begun ?? today })) return
-    if (from === 'quote') await act({ do: 'holdOrder', id: job.id })
-    if (job.holdWhy && to === 'done') await act({ do: 'setHold', id: job.id, hold: { why: job.holdWhy, note: job.hold, check: job.holdCheck } })
-    if (settled) await act({ do: 'settleOrder', id: job.id, settled: true })
+  /** Back to how this person had it, only while the job is where the move left it. */
+  const undo = (job: CrewOrder, to: Goal): Action[] => {
+    const { id } = job, was = phaseOf(job)
+    return [
+      { do: 'moveOrder', id, to: was === 'quote' ? 'todo' : was as Goal, day: job.closed ?? job.begun ?? today, from: to },
+      ...(was === 'quote' ? [{ do: 'holdOrder' as const, id }] : []),
+      ...(to === 'done' && held(job) ? [{ do: 'setHold' as const, id, hold: holdOf(job) }] : []),
+      ...(view.owner?.orders.some((o) => o.id === id && o.settled) ? [{ do: 'settleOrder' as const, id, settled: true }] : []),
+    ]
   }
   const refuse = (why: string) => { toast.error(why); return false }
   /** The answer says if the job moved. */
@@ -71,8 +77,8 @@ export function useMove() {
     if ((to === 'review' || to === 'done') && isOpen(job) && phaseOf(job) !== to && !waiting(job) && !sure && (left.tasks || left.visits.length)) { setAsking({ id, to, ...left }); return false }
     const failure = await along(id, to, () => send({ do: 'moveOrder', id, to, day: today }))
     const words = job.stage === 'cancelled' ? tx('Abierto otra vez', 'Reopened') : to === 'review' && !runs(view.me) ? tx('Enviado para revisar.', 'Sent to be checked.') : `${job.title}: ${phase[to]}`
-    if (!failure) { say(words, job.stage === 'cancelled' ? undefined : () => undo(job, to)); return true }
-    const begin = async () => { if (await along(id, to, async () => await act({ do: 'startOrder', id, day: today }) && await act({ do: 'moveOrder', id, to, day: today }))) say(words, () => undo(job, to)) }
+    if (!failure) { say(words, job.stage === 'cancelled' ? undefined : undo(job, to)); return true }
+    const begin = async () => { if (await along(id, to, async () => await act({ do: 'startOrder', id, day: today }) && await act({ do: 'moveOrder', id, to, day: today }))) say(words, undo(job, to)) }
     toast.error(problem[failure], failure === 'waiting' && view.owner ? { duration: Infinity, closeButton: true, action: { label: tx('Empezar igual', 'Start anyway'), onClick: () => void begin() } } : undefined)
     return false
   }
@@ -94,11 +100,15 @@ export function HoldSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   const [note, setNote] = useState(job.hold)
   const [why, setWhy] = useState<Cause | ''>(job.holdWhy ?? '')
   const [check, setCheck] = useState(job.holdCheck && job.holdCheck >= min ? job.holdCheck : checkDay(today))
-  const old = held(job), name = tx('Poner en pausa', 'Put on hold')
-  const submit = async () => { 
-    if (!why || !await save({ do: 'setHold', id: job.id, hold: { why, note: note.trim(), check } }, ...(clear ? planned.map((v) => ({ do: 'removeVisit' as const, id: v.id })) : []))) return
+  // The hold that this person saw. With another one there now, or none, the change is refused.
+  const [was] = useState(() => holdOf(job)), seen = useSeen(was)
+  const old = !!was, name = tx('Poner en pausa', 'Put on hold')
+  const submit = async () => {
+    if (!why) return
+    const hold = { why, note: note.trim(), check }
+    if (!await save({ do: 'setHold', id: job.id, hold, from: seen(hold) }, ...(clear ? planned.map((v) => ({ do: 'removeVisit' as const, id: v.id })) : []))) return
     onClose()
-    say(runs(view.me) ? tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`) : tx('En pausa.', 'On hold.'), old ? undefined : [{ do: 'setHold', id: job.id, hold: null }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan, minutes: v.minutes } })) : [])])
+    say(runs(view.me) ? tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`) : tx('En pausa.', 'On hold.'), old ? undefined : [{ do: 'setHold', id: job.id, hold: null, from: [hold] }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan, minutes: v.minutes } })) : [])])
   }
   return (
     <Sheet title={old ? tx('Cambiar la pausa', 'Change the hold') : name} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{old ? tx('Guardar', 'Save') : name}</Button>}>
@@ -115,7 +125,7 @@ export function useResume() {
   const { tx } = useLang()
   const act = useAct()
   const say = useSay()
-  return async (job: CrewOrder) => { if (await along(job.id, phaseOf(job), () => act({ do: 'setHold', id: job.id, hold: null }))) say(tx('El trabajo sigue', 'Job resumed'), { do: 'setHold', id: job.id, hold: { why: job.holdWhy!, note: job.hold, check: job.holdCheck } }) }
+  return async (job: CrewOrder) => { if (await along(job.id, phaseOf(job), () => act({ do: 'setHold', id: job.id, hold: null }))) say(tx('El trabajo sigue', 'Job resumed'), { do: 'setHold', id: job.id, hold: holdOf(job), from: [null] }) }
 }
 
 /** Every place a job can go, on a phone and with the keyboard too. */

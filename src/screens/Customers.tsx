@@ -1,6 +1,6 @@
 import { CaretRightIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { MAX, may } from '../domain/actions'
+import { MAX, may, type PlaceFields } from '../domain/actions'
 import type { Lang, Place, SeenPlace } from '../domain/types'
 import { byNeed, isOpen } from '../domain/work'
 import { JobSheet } from '../sheets/JobSheet'
@@ -9,7 +9,7 @@ import { newId, useStore } from '../store'
 import { goTo } from '../ui/back'
 import { Bar, Mail, MapLink, PhoneLink, Quiet, Rows, useSay } from '../ui/bits'
 import { useSettle } from '../ui/flow'
-import { Button, Field, Frame, Over, Select, Sheet, Tick, useSave } from '../ui/kit'
+import { Button, Field, Frame, Over, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
 import { JobRow } from './Jobs'
 
 export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onClose: () => void; onSaved?: (id: string) => void }) {
@@ -23,8 +23,17 @@ export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onC
   const [email, setEmail] = useState(place?.email ?? ''), [lang, setLang] = useState<Lang>(place?.lang ?? 'en')
   // The state comes filled in. Alone it is not an address.
   const located = [p.address, p.town, p.zip].some((x) => x.trim())
+  const changed = useChanges<PlaceFields>(place && { name: place.name, town: place.town, state: place.state, zip: place.zip, address: place.address, contact: place.contact, phone: place.phone, active: place.active, email: place.email ?? null, lang: place.lang ?? 'en' })
+  const submit = async () => {
+    const send = changed({ name: p.name.trim(), town: p.town.trim(), state: located ? p.state.trim().toUpperCase() : '', zip: p.zip.trim(), address: p.address.trim(), contact: p.contact.trim(), phone: p.phone.trim(), active: p.active, email: email.trim() || null, lang })
+    if (!send) return onClose()
+    if (!await save({ do: 'savePlace', id, place: send.set, from: send.from })) return
+    onSaved?.(id)
+    onClose()
+    if (!onSaved) say(tx('Cliente guardado', 'Customer saved'))
+  }
   const sheet = (
-    <Sheet title={place ? place.name : tx('Cliente nuevo', 'New customer')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'savePlace', id, place: { ...p, state: located ? p.state.toUpperCase() : '', email: email.trim() || null, lang } })) { onSaved?.(id); onClose(); if (!onSaved) say(tx('Cliente guardado', 'Customer saved')) } }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
+    <Sheet title={place ? place.name : tx('Cliente nuevo', 'New customer')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
       {field('name', tx('Nombre del cliente o del local', 'Customer or location name'), { required: true, maxLength: 120 })}
       <p className="text-sm text-soft">{tx('Lo demás es opcional.', 'The rest is optional.')}</p>
       <div className="grid gap-5 sm:grid-cols-2">{field('contact', tx('Persona de contacto', 'Contact person'), { maxLength: 120 })}{field('phone', tx('Teléfono', 'Phone'), { type: 'tel', maxLength: 40 })}

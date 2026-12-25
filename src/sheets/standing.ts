@@ -106,8 +106,8 @@ export function standingOf({ lang, owner, today, short }: { lang: Lang; owner: S
   return { estimate, invoice, days, paidLine, price }
 }
 
-/** The same amount on the same day, on any invoice of that job. It may be the same money written twice, so the form asks. The rules ask the same. */
-export const equalPayment = (owner: Pick<State, 'invoices' | 'payments'>, job: string, day: Day, amount: number) => owner.payments.some((p) => p.day === day && p.amount === amount && owner.invoices.some((i) => i.id === p.invoice && i.job === job))
+/** The same amount on the same day, on any invoice of that job. It may be the same money written twice, so the form asks. The rules ask the same. `mine` is the id of the one in the form: after a lost answer it can be there already, and it is not another one. */
+export const equalPayment = (owner: Pick<State, 'invoices' | 'payments'>, job: string, day: Day, amount: number, mine: string) => owner.payments.some((p) => p.id !== mine && p.day === day && p.amount === amount && owner.invoices.some((i) => i.id === p.invoice && i.job === job))
 /** The estimate that a new deposit is about: the one that asks for it, else the last approved one with a deposit, else the last approved one. */
 export function depositFrom(owner: Pick<State, 'estimates' | 'invoices'>, job: string): Estimate | null {
   const yes = approvedNow(owner, job)

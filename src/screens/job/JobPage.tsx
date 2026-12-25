@@ -118,7 +118,7 @@ function BackSheet({ job, onClose }: { job: CrewOrder; onClose: () => void }) {
   const submit = async () => {
     if (!await save({ do: 'addTask', id, job: job.id, what: what.trim() }, { do: 'moveOrder', id: job.id, to: 'working', day: today })) return
     onClose()
-    say(tx('Tarea añadida. El trabajo está otra vez en proceso.', 'Task added. The job is in progress again.'), [{ do: 'removeTask', id }, { do: 'moveOrder', id: job.id, to: 'review', day: today }])
+    say(tx('Tarea añadida. El trabajo está otra vez en proceso.', 'Task added. The job is in progress again.'), [{ do: 'moveOrder', id: job.id, to: 'review', day: today, from: 'working' }, { do: 'removeTask', id }])
   }
   return (
     <Sheet title={words.step({ do: 'back' })} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Añadir tarea y seguir', 'Add task and continue')}</Button>}>

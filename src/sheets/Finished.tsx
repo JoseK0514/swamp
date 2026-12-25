@@ -32,10 +32,10 @@ export function PrintsIn({ place: id }: { place: string }) {
   const { view } = useStore()
   const { tx } = useLang()
   const act = useAct()
-  const { id: _, ...place } = view.owner!.places.find((p) => p.id === id)!, other: Lang = place.lang === 'es' ? 'en' : 'es'
+  const place = view.owner!.places.find((p) => p.id === id)!, other: Lang = place.lang === 'es' ? 'en' : 'es'
   return (
     <div className="text-sm text-soft"><p aria-live="polite">{place.lang === 'es' ? tx('El papel sale en español.', 'The paper prints in Spanish.') : tx('El papel sale en inglés.', 'The paper prints in English.')} {tx('Lo que escribes sale tal cual.', 'What you type stays as you wrote it.')}</p>
-      <Button look="quiet" size="sm" className="-ml-3 text-brand pointer-coarse:min-h-11" onClick={() => act({ do: 'savePlace', id, place: { ...place, lang: other } })}>{other === 'es' ? tx('Cambiar a español', 'Change to Spanish') : tx('Cambiar a inglés', 'Change to English')}</Button></div>
+      <Button look="quiet" size="sm" className="-ml-3 text-brand pointer-coarse:min-h-11" onClick={() => act({ do: 'savePlace', id, place: { lang: other }, from: [{ lang: place.lang }] })}>{other === 'es' ? tx('Cambiar a español', 'Change to Spanish') : tx('Cambiar a inglés', 'Change to English')}</Button></div>
   )
 }
 

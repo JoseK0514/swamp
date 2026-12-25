@@ -66,7 +66,8 @@ export function ReportWords({ visit }: { visit: Visit }) {
 
 export const Hint = ({ text, children }: { text: string; children: ReactNode }) => <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>
 
-type Undo = Action | Action[] | (() => unknown)
+/** Each action says with `from` what it takes back, so it never undoes what somebody else did later. */
+type Undo = Action | Action[]
 /** Another button in a message, in place of Undo. */
 type Go = { label: string; go: () => unknown }
 /** Says that something was done. With an undo it stays long enough to read it and press it. `big` is for a payment or an approval: a second line that says where it leaves things, with the big mark. */
@@ -80,8 +81,7 @@ export function useSay() {
     let said: string | number | undefined
     const slow = setTimeout(() => { said = toast.loading(tx('Deshaciendo', 'Undoing'), { icon: <CircleNotchIcon aria-hidden="true" className="size-5 animate-spin text-soft" /> }) }, 250)
     try {
-      if (typeof undo === 'function') return void await undo()
-      for (const action of [undo].flat()) { const failure = await send(action); if (failure) return fail(failure) }
+      for (const action of [undo].flat()) { const failure = await send(action); if (failure) return failure === 'changed' ? void toast.error(tx('No se deshizo. Otra persona lo cambió después.', 'Not undone. Somebody else changed it after you.'), { duration: 8000 }) : fail(failure) }
     } finally { clearTimeout(slow); if (said !== undefined) toast.dismiss(said) }
   }
   return Object.assign((said: string, undo?: Undo | Go, big?: ReactNode) => void toast.success(said, { ...(big && { description: big, icon: <Done big className="size-9" />, classNames: { icon: 'size-9!' } }), ...(undo && { duration: 10_000, action: 'go' in undo ? { label: undo.label, onClick: () => void undo.go() } : { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }) }), { fail })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { act, CREW_ACTIONS, type Action } from './actions.ts'
+import { act, changes, crewChange, CREW_ACTIONS, type Action, type CrewChange } from './actions.ts'
 import { jobsOf, moneyNow, needsOf, unreported, visitsNow } from './attention.ts'
 import { ALLOWED, finishFile, guessFolder, MAX_COMPANY, MAX_FILE, mayAdd, maySee, privateByDefault, startFile, startsPrivate, typeOf } from './files.ts'
 import { approvedOf, balanceOf, billingOf, leftToBill, invoiceState, nextNumber, toBill, totalOf } from './money.ts'
@@ -122,6 +122,93 @@ describe('the work', () => {
   it('keeps two edits of different fields', () => {
     const s = run(base, elena, { do: 'editOrder', id: 'o4', set: { title: 'Nuevo' } }, { do: 'editOrder', id: 'o4', set: { crew: ['noel'] } })
     expect(order(s, 'o4')).toMatchObject({ title: 'Nuevo', crew: ['noel'] })
+  })
+})
+
+describe('two people with the same form open', () => {
+  const at = <T extends { id: string }>(rows: T[], id: string) => rows.find((r) => r.id === id)!
+  const faro = at(base.places, 'faro'), dana = person('dana')
+  it('sends only what changed, and again what it sent before', () => {
+    const opened = { a: 1, b: 2, c: 3 }, sent: Partial<typeof opened>[] = []
+    expect(changes(opened, sent, { ...opened })).toBeNull()
+    expect(changes(opened, sent, { ...opened, b: 5 })).toEqual({ set: { b: 5 }, from: [{ b: 2 }, { b: 5 }] })
+    // The first answer got lost. Typed back, the field still travels, because the other value can be saved now.
+    expect(changes(opened, sent, { ...opened, c: 9 })).toEqual({ set: { b: 2, c: 9 }, from: [{ b: 2, c: 3 }, { b: 5 }, { b: 2, c: 9 }] })
+    expect(changes(undefined, [], opened)).toEqual({ set: opened, from: [opened] })
+  })
+  it('keeps the new phone of a customer when somebody else saves the contact', () => {
+    const s = run(base, elena, { do: 'savePlace', id: 'faro', place: { phone: '816-555-0199' }, from: [{ phone: faro.phone }] })
+    expect(at(run(s, dana, { do: 'savePlace', id: 'faro', place: { contact: 'Zoe' }, from: [{ contact: faro.contact }] }).places, 'faro')).toEqual({ ...faro, phone: '816-555-0199', contact: 'Zoe' })
+    // The same field is a question for a person.
+    const late: Action = { do: 'savePlace', id: 'faro', place: { phone: '816-555-0111', contact: 'Zoe' }, from: [{ phone: faro.phone, contact: faro.contact }] }
+    expect(problem(s, dana, late)).toBe('changed')
+    expect(at(run(s, dana, { ...late, from: [...late.from!, { phone: '816-555-0199' }] } as Action).places, 'faro')).toMatchObject({ phone: '816-555-0111', contact: 'Zoe' })
+    // Sent twice it is still one change, and a page from before this sends everything.
+    expect(run(run(base, dana, late), dana, late).places).toEqual(run(base, dana, late).places)
+    const { id: _, ...whole } = faro
+    expect(at(run(s, dana, { do: 'savePlace', id: 'faro', place: whole }).places, 'faro')).toEqual(faro)
+    expect(problem(base, elena, { do: 'savePlace', id: 'new', place: { phone: '1' }, from: [] })).toBe('missing')
+  })
+  it('keeps the new email and role of a person when somebody else saves the name, with every rule', () => {
+    const marta = person('marta'), zoe = { ...elena, id: 'zoe', name: 'Zoe', email: 'zoe@example.com' }, two = { ...base, people: [...base.people, zoe] }
+    const s = run(two, elena, { do: 'savePerson', id: 'marta', person: { email: 'new@example.com', role: 'manager' }, from: [{ email: marta.email, role: 'crew' }] })
+    const next = run(s, zoe, { do: 'savePerson', id: 'marta', person: { name: 'Marta R.' }, from: [{ name: marta.name }] })
+    expect(at(next.people, 'marta')).toEqual({ ...marta, name: 'Marta R.', email: 'new@example.com', role: 'manager' })
+    expect(problem(s, zoe, { do: 'savePerson', id: 'marta', person: { role: 'owner' }, from: [{ role: 'crew' }] })).toBe('changed')
+    expect(problem(base, elena, { do: 'savePerson', id: 'marta', person: { email: elena.email }, from: [{ email: marta.email }] })).toBe('sameEmail')
+    expect(problem(two, elena, { do: 'savePerson', id: 'elena', person: { role: 'crew' }, from: [{ role: 'owner' }] })).toBe('ownAccess')
+    const last = { ...base, people: base.people.map((p) => (p.id === 'marta' ? { ...p, role: 'owner' as const, email: null } : p)) }
+    expect(problem(last, { ...marta, role: 'owner' }, { do: 'savePerson', id: 'elena', person: { active: false }, from: [{ active: true }] })).toBe('lastOwner')
+    expect(problem(base, dana, { do: 'savePerson', id: 'marta', person: { name: 'x' }, from: [] })).toBe('notAllowed')
+    expect(problem(base, elena, { do: 'savePerson', id: 'new', person: { name: 'x' }, from: [] })).toBe('missing')
+  })
+  it('keeps the new tax and phone of the business when somebody else saves its name', () => {
+    const old = base.settings[0], s = run(base, elena, { do: 'saveSettings', taxRate: 9.5, phone: '816-555-0199', from: [{ taxRate: old.taxRate, phone: old.phone }] })
+    expect(run(s, elena, { do: 'saveSettings', company: 'Other', from: [{ company: old.company }] }).settings).toEqual([{ ...old, taxRate: 9.5, phone: '816-555-0199', company: 'Other' }])
+    expect(problem(s, elena, { do: 'saveSettings', taxRate: 5, from: [{ taxRate: old.taxRate }] })).toBe('changed')
+  })
+  it('keeps whoever somebody else added to a crew, and takes off only who was taken off', () => {
+    const was = order(base, 'o2').crew, s = run(base, elena, { do: 'editOrder', id: 'o2', set: {}, crew: { add: ['noel'], remove: [] } })
+    expect(order(run(s, dana, { do: 'editOrder', id: 'o2', set: {}, crew: { add: ['marta'], remove: was } }), 'o2').crew).toEqual(['noel', 'marta'])
+    expect(problem(base, dana, { do: 'editOrder', id: 'o2', set: {}, crew: { add: ['nobody'], remove: [] } })).toBe('missing')
+    // After a lost answer the form can take back what it sent.
+    const sent: CrewChange[] = []
+    expect([crewChange(['a'], ['a', 'b'], sent), crewChange(['a'], ['a'], sent), crewChange(['a'], ['a'])]).toEqual([{ add: ['b'], remove: [] }, { add: [], remove: ['b'] }, null])
+  })
+  it('refuses the same words of a job that somebody else changed, and never tells a manager about the price', () => {
+    const { title, about } = order(base, 'o4'), s = run(base, elena, { do: 'editOrder', id: 'o4', set: { title: 'Nuevo' }, from: [{ title }] })
+    expect(problem(s, dana, { do: 'editOrder', id: 'o4', set: { title: 'Otro' }, from: [{ title }] })).toBe('changed')
+    expect(order(run(s, dana, { do: 'editOrder', id: 'o4', set: { about: 'x' }, from: [{ title, about }] }), 'o4')).toMatchObject({ title: 'Nuevo', about: 'x' })
+    for (const limit of [1, order(base, 'o4').limit]) expect(problem(base, dana, { do: 'editOrder', id: 'o4', set: { limit }, from: [{ limit: 1 }] })).toBe('notAllowed')
+  })
+  it('does not put a job on hold again that somebody else resumed', () => {
+    const hold = { why: 'material', note: 'Door', check: '2026-06-18' } as const, s = run(base, elena, { do: 'setHold', id: 'o4', hold })
+    const edit: Action = { do: 'setHold', id: 'o4', hold: { ...hold, note: 'Door closer' }, from: [hold] }
+    expect(problem(run(s, elena, { do: 'setHold', id: 'o4', hold: null }), dana, edit)).toBe('changed')
+    expect(order(run(s, dana, edit, edit), 'o4').hold).toBe('Door closer')
+    expect(problem(s, dana, { do: 'setHold', id: 'o4', hold: { ...hold, why: 'permit' }, from: [null] })).toBe('changed')
+  })
+})
+
+describe('an undo', () => {
+  it('moves a job back only from where the move left it', () => {
+    const done = run(base, elena, { do: 'moveOrder', id: 'o6', to: 'done', day: today }), undo: Action = { do: 'moveOrder', id: 'o6', to: 'review', day: today, from: 'done' }
+    expect(phaseOf(order(run(done, elena, undo), 'o6'))).toBe('review')
+    const moved = run(done, person('dana'), { do: 'moveOrder', id: 'o6', to: 'todo', day: today })
+    expect(problem(moved, elena, undo)).toBe('changed')
+    // Also when somebody else already moved it to that same place, so what comes after it does not run.
+    expect(problem(run(done, person('dana'), { do: 'moveOrder', id: 'o6', to: 'review', day: today }), elena, undo)).toBe('changed')
+  })
+  it('removes a new visit or to-do only while it is as this person made it', () => {
+    const at = { day: '2026-06-20', time: '09:00', plan: '', minutes: null }, plan = (visit: object): Action => ({ do: 'planVisit', id: 'n', visit: { job: 'o4', people: null, ...at, ...visit } })
+    const made = run(base, elena, plan({})), undo: Action = { do: 'removeVisit', id: 'n', from: [at] }
+    expect(run(made, elena, undo).visits).toEqual(base.visits)
+    expect(problem(run(made, elena, plan({ time: '11:00' })), elena, undo)).toBe('changed')
+    expect(problem(run(run(base, elena, plan({ day: today })), ivan, { do: 'reportVisit', id: 'n', job: 'o4', day: today, people: ['ivan'], report: 'x', tasks: [] }), elena, { ...undo, from: [{ ...at, day: today }] } as Action)).toBe('changed')
+    const todo = { what: 'Call', who: 'dana', due: null }, asked = run(base, elena, { do: 'saveTodo', id: 't', todo }), back: Action = { do: 'removeTask', id: 't', from: [todo] }
+    expect(run(asked, elena, back).tasks).toEqual(base.tasks)
+    expect(problem(run(asked, elena, { do: 'saveTodo', id: 't', todo: { ...todo, what: 'Call Luis' } }), elena, back)).toBe('changed')
+    expect(problem(run(asked, person('dana'), { do: 'setTask', id: 't', done: true }), elena, back)).toBe('changed')
   })
 })
 

@@ -125,8 +125,11 @@ describe('the forms of money', () => {
   const yes = answer(first, 'a', 'approved')
   it('asks about an equal payment of that day on the same job only', () => {
     const paid = run(deposit(yes), TODAY, pay('p', 'd', 400))
-    expect(equalPayment(paid, 'o12', TODAY, 400)).toBe(true)
-    expect([equalPayment(paid, 'o12', TODAY, 401), equalPayment(paid, 'o12', '2026-12-23', 400), equalPayment(paid, 'o3', TODAY, 400)]).toEqual([false, false, false])
+    expect(equalPayment(paid, 'o12', TODAY, 400, 'new')).toBe(true)
+    expect([equalPayment(paid, 'o12', TODAY, 401, 'new'), equalPayment(paid, 'o12', '2026-12-23', 400, 'new'), equalPayment(paid, 'o3', TODAY, 400, 'new')]).toEqual([false, false, false])
+    // After a lost answer the one in the form is there already. It is not another one, unless a second one is equal too.
+    expect(equalPayment(paid, 'o12', TODAY, 400, 'p')).toBe(false)
+    expect(equalPayment({ ...paid, payments: [...paid.payments, { ...paid.payments.find((p) => p.id === 'p')!, id: 'q' }] }, 'o12', TODAY, 400, 'p')).toBe(true)
     // The form asks when the rules would refuse.
     expect(act(work(paid), paid.people[0], { ...pay('other', 'w', 400), again: false } as Action, now(TODAY))).toMatchObject({ ok: false, problem: 'again' })
   })

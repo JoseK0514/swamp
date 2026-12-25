@@ -186,6 +186,41 @@ describe('dates, holds and to-dos', () => {
     const answers = await Promise.all([send(dana, { do: 'setDue', id: 'o3', due: '2026-07-20', why: 'material', from: [due] }), send(elena, { do: 'setDue', id: 'o3', due: '2026-07-27', why: 'weather', from: [due] })])
     expect(answers.map((a) => a.problem).sort()).toEqual(['changed', undefined])
   })
+  it('keeps both when two people save different fields of the same form', async () => {
+    const { places, people, settings, orders } = await load(pool), of = <T extends { id: string }>(rows: T[], id: string) => rows.find((r) => r.id === id)!
+    const [faro, noel, [set], job] = [of(places, 'faro'), of(people, 'noel'), settings, of(orders, 'o4')]
+    await send(elena, { do: 'savePerson', id: 'zoe', person: { name: 'Zoe', email: 'zoe@example.com', role: 'owner', active: true } })
+    const zoe = 'zoe@example.com'
+    // Each pair opened the form before the other one saved.
+    const pairs: [string, Action][] = [
+      [elena, { do: 'savePlace', id: 'faro', place: { phone: '816-555-0199' }, from: [{ phone: faro.phone }] }], [dana, { do: 'savePlace', id: 'faro', place: { contact: 'Zoe' }, from: [{ contact: faro.contact }] }],
+      [elena, { do: 'savePerson', id: 'noel', person: { email: 'noel.new@example.com', role: 'manager' }, from: [{ email: noel.email, role: noel.role }] }], [zoe, { do: 'savePerson', id: 'noel', person: { name: 'Noel R.' }, from: [{ name: noel.name }] }],
+      [elena, { do: 'saveSettings', phone: '816-555-0198', taxRate: 9.5, from: [{ phone: set.phone, taxRate: set.taxRate }] }], [zoe, { do: 'saveSettings', company: 'Other', from: [{ company: set.company }] }],
+      [elena, { do: 'editOrder', id: 'o4', set: {}, crew: { add: ['noel'], remove: [] } }], [dana, { do: 'editOrder', id: 'o4', set: { title: 'Other' }, crew: { add: ['marta'], remove: [] }, from: [{ title: job.title }] }],
+    ]
+    expect((await Promise.all(pairs.map(([email, action]) => send(email, action)))).map((r) => r.problem)).toEqual(pairs.map(() => undefined))
+    const now = await load(pool)
+    expect(of(now.places, 'faro')).toEqual({ ...faro, phone: '816-555-0199', contact: 'Zoe' })
+    expect(of(now.people, 'noel')).toEqual({ ...noel, name: 'Noel R.', email: 'noel.new@example.com', role: 'manager' })
+    expect(now.settings).toEqual([{ ...set, phone: '816-555-0198', taxRate: 9.5, company: 'Other' }])
+    expect(of(now.orders, 'o4').title).toBe('Other')
+    expect([...of(now.orders, 'o4').crew].sort()).toEqual([...new Set([...job.crew, 'marta', 'noel'])].sort())
+  })
+  it('refuses the second of two people who save the same field, and an undo of what somebody else moved', async () => {
+    const faro = (await load(pool)).places.find((p) => p.id === 'faro')!, phone = (who: string, to: string) => send(who, { do: 'savePlace', id: 'faro', place: { phone: to }, from: [{ phone: faro.phone }] })
+    expect((await Promise.all([phone(elena, '816-555-0101'), phone(dana, '816-555-0102')])).map((r) => r.problem).sort()).toEqual(['changed', undefined])
+    await send(elena, { do: 'moveOrder', id: 'o6', to: 'done', day: today })
+    await send(dana, { do: 'moveOrder', id: 'o6', to: 'todo', day: today })
+    expect((await send(elena, { do: 'moveOrder', id: 'o6', to: 'review', day: today, from: 'done' })).problem).toBe('changed')
+    expect((await load(pool)).orders.find((o) => o.id === 'o6')).toMatchObject({ stage: 'open', begun: null })
+  })
+  it('still takes a whole form from a page that was open before this', async () => {
+    const { places, people, settings } = await load(pool), { id: _, email, lang, ...place } = places.find((p) => p.id === 'faro')!, { id: __, ...person } = people.find((p) => p.id === 'noel')!, { id: ___, ...set } = settings[0]
+    for (const a of [{ do: 'savePlace', id: 'faro', place: { ...place, contact: 'Old' } }, { do: 'savePerson', id: 'noel', person: { ...person, name: 'Old' } }, { do: 'saveSettings', ...set, company: 'Old' }, { do: 'editOrder', id: 'o4', set: { crew: ['noel'] } }] as Action[]) expect((await send(elena, a)).problem).toBeUndefined()
+    const now = await load(pool)
+    expect(now.places.find((p) => p.id === 'faro')).toEqual({ id: 'faro', ...place, contact: 'Old', email, lang })
+    expect([now.people.find((p) => p.id === 'noel')!.name, now.settings[0].company, now.orders.find((o) => o.id === 'o4')!.crew]).toEqual(['Old', 'Old', ['noel']])
+  })
   it('refuses the second of two changes made from the same visit, and keeps the first', async () => {
     const { job, day, time, plan } = (await load(pool)).visits.find((v) => v.id === 'v5')!, from = [{ day, time, plan }]
     const send_ = (who: typeof dana | typeof elena, next: object) => send(who, { do: 'planVisit', id: 'v5', visit: { job, day, time, plan, people: null, ...next }, from })
@@ -425,6 +460,14 @@ describe('what a phone sends', () => {
     ['old date outside its list', { do: 'setDue', id: 'o1', due: today, why: null, from: today }],
     ['old visit with something else', { do: 'planVisit', id: 'v5', visit: { job: 'o3', day: today, time: null, people: null, plan: '' }, from: [{ day: today, time: null, plan: '', report: '' }] }],
     ['old to-do with something else', { do: 'saveTodo', id: 'x', todo: { what: 'x', who: 'elena', due: null }, from: [{ what: 'x', who: 'elena', due: null, by: 'elena' }] }],
+    ['part of a customer without what it was', { do: 'savePlace', id: 'faro', place: { phone: '1' } }],
+    ['old customer with something else', { do: 'savePlace', id: 'faro', place: { phone: '1' }, from: [{ id: 'norte' }] }],
+    ['part of a person without what it was', { do: 'savePerson', id: 'marta', person: { role: 'owner' } }],
+    ['part of the settings without what it was', { do: 'saveSettings', company: 'x' }],
+    ['old settings outside their list', { do: 'saveSettings', company: 'x', from: { company: 'y' } }],
+    ['crew hidden in what it was', { do: 'editOrder', id: 'o1', set: {}, from: [{ crew: [] }] }],
+    ['crew that only adds', { do: 'editOrder', id: 'o1', set: {}, crew: { add: ['ivan'] } }],
+    ['undo from a place that is not one', { do: 'moveOrder', id: 'o1', to: 'todo', day: today, from: 'quote' }],
     ['due date hidden in an edit', { do: 'editOrder', id: 'o1', set: { due: today } }],
     ['first date of a job', { do: 'editOrder', id: 'o1', set: { first: today } }],
     ['role that does not exist', { do: 'savePerson', id: 'marta', person: { name: 'x', email: null, role: 'boss', active: true } }],

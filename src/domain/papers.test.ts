@@ -329,6 +329,9 @@ describe('two visits at once', () => {
   it('overlap by one minute, and not when one ends as the other starts', () => {
     const nine = v('a', 'j', '09:00', 60)
     expect(['09:00', '09:59', '10:00', '08:00', '08:01'].map((t) => overlaps(nine, v('b', 'k', t, 60)))).toEqual([true, true, false, false, true])
+    // Past midnight, against the next day.
+    const late = v('a', 'j', '23:00', 180), next = (t: string) => ({ ...v('b', 'k', t, 60), day: '2026-12-25' })
+    expect([overlaps({ ...late, day: '2026-12-24' }, next('01:00')), overlaps(next('01:59'), { ...late, day: '2026-12-24' }), overlaps({ ...late, day: '2026-12-24' }, next('02:00')), overlaps({ ...late, day: '2026-12-24' }, next('23:00'))]).toEqual([true, true, false, false])
     // Without a length, only the same hour.
     expect([overlaps(nine, v('b', 'k', '09:30', null)), overlaps(nine, v('b', 'k', '09:00', null)), overlaps(nine, v('b', 'k', null, null))]).toEqual([false, true, false])
   })

@@ -10,12 +10,13 @@ export type { Phase }
 export const tasksOf = (s: Pick<Work, 'tasks'>, job: string) => s.tasks.filter((t) => t.job === job).sort((a, b) => a.position - b.position)
 export const visitsOf = (s: Pick<Work, 'visits'>, job: string) => s.visits.filter((v) => v.job === job).sort((a, b) => (a.day + (a.time ?? '')).localeCompare(b.day + (b.time ?? '')))
 
-const minute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
-/** Two visits at the same time: the same hour, or each one starts before the other ends. Without a length nobody knows when one ends. It only warns, and no action looks at it. */
+/** With its day, because a visit can end after midnight. */
+const minute = (day: Day, time: string) => Date.parse(day) / 60_000 + Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+/** Two visits at the same time: the same moment, or each one starts before the other ends. Without a length nobody knows when one ends. It only warns, and no action looks at it. */
 export function overlaps(a: Pick<Visit, 'day' | 'time' | 'minutes'>, b: Pick<Visit, 'day' | 'time' | 'minutes'>): boolean {
-  if (a.day !== b.day || !a.time || !b.time) return false
-  if (a.time === b.time) return true
-  const [from, to] = [minute(a.time), minute(b.time)]
+  if (!a.time || !b.time) return false
+  const from = minute(a.day, a.time), to = minute(b.day, b.time)
+  if (from === to) return true
   return a.minutes !== null && b.minutes !== null && from < to + b.minutes && to < from + a.minutes
 }
 

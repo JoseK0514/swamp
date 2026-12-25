@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { ToastRoom, useFloor } from '@/components/ui/sonner'
-import type { Action } from '../domain/actions'
+import { changes, type Action } from '../domain/actions'
 import { useLabels, type Failure } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
@@ -159,6 +159,12 @@ export function useSave() {
 export function useSeen<T>(first?: T) {
   const [all] = useState<T[]>(() => (first === undefined ? [] : [first]))
   return (next: T) => { if (!all.some((x) => JSON.stringify(x) === JSON.stringify(next))) all.push(next); return all }
+}
+
+/** The same for a form with several fields: what to send, as `changes` says. `opened` is what was saved when it opened, or nothing for something new. */
+export function useChanges<T extends object>(opened?: T) {
+  const [first] = useState(opened), [sent] = useState<Partial<T>[]>(() => [])
+  return (now: T) => changes(first, sent, now)
 }
 
 /** Asks before something that cannot be undone with one tap. */

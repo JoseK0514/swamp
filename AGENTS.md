@@ -35,6 +35,8 @@ For small service companies anywhere in the United States. The mainland comes fi
 - A hold has a reason (`holdWhy`), a note (`hold`) and a day to check (`holdCheck`). It stays out of Needs you until that day. `holdWhy` says whether the job is on hold, never the note. A job that waits for its estimate has none.
 - A task without `job` is a to-do. `seesTask` decides who receives it: who made it, who has it and the owners, except one that an active owner keeps. Today shows to its maker the ones that somebody else has (`given`).
 - With a new date, to-do or visit, a form sends every value that it showed or sent (`from`, `useSeen`). When something else is saved now, somebody else changed it: the answer is `changed` and nothing is saved. What it sent counts too, because an answer can get lost.
+- A form about a customer, a person, the settings or a job sends only the fields that somebody changed in it, with their `from` (`useChanges`), and the action puts them over what is saved now. The crew travels as who to add and who to take off (`crewChange`). Without `from` it is a page from before this, and every field counts.
+- Words typed in Settings and not saved wait there (`useSettings`), as a comment does. They never cover what somebody else saved since.
 - One rule says who goes to the visits to come when the crew of a job changes: `visitsAfter` in `src/domain/actions.ts`. All of the crew was going: the new crew goes. Otherwise only whoever left comes off, and somebody replaces them when nobody else is left. The forms show its answer before they save.
 - Whoever goes to a visit joins the crew. Whoever is taken off a visit, and is still on the job, learns of it from `was`, with `off`.
 - `planVisit` with `people: null` keeps who goes. A form sends it while nobody touched the names, so it does not undo a change of the crew. A report may name anybody of the company, because somebody who went can be off the crew by then.
@@ -54,7 +56,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - A deposit is an invoice of the kind `deposit`: no tax, and it is not work. The next invoice for the work subtracts it (`credits`). Every screen takes the money of a job from `moneyOf`, and never adds it up again.
 - The id of a payment is saved once. The same id with something else is `changed`, and one that somebody removed does not come back.
 - A first report has `from: null`. It arrives once and never writes over another one, a correction or a task that somebody opened again. `coming` are its photos that have not arrived, and only whoever wrote the report may send those after the job closes.
-- A visit may have a length (`minutes`). Two visits that overlap only warn. Nothing refuses them.
+- A visit may have a length (`minutes`). Two visits that overlap only warn, also past midnight against the next day. Nothing refuses them.
 - The crew gets a customer without the email and the language. A manager gets both.
 - Nobody types a percent. Progress is the number of finished tasks.
 - `moveOrder` moves a card. `begun` says that the work started. A visit from before the approval never sets it. `phaseOf` only reads it.
@@ -78,7 +80,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - One main button per screen: the next thing to do.
 - Every state, date and problem gets its words from `useLabels` in `src/labels.ts`. A field says what is missing in our words, under it (`missing` and `wrong` in `src/ui/kit.tsx`).
 - Only the checkbox finishes a task. The words open the job.
-- What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`). The message goes away with the page. Nobody closes a job, or sends it to be checked, with open tasks or visits without being asked once (`useMove`).
+- What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). Its first action says with `from` what it takes back, so it does nothing when somebody else changed that later. What cannot asks first (`Ask`). The message goes away with the page. Nobody closes a job, or sends it to be checked, with open tasks or visits without being asked once (`useMove`).
 - A sheet with something written asks before it closes. A change made without typing tells `Shell` with `written`. A question over a sheet goes in `Over`, so the words stay. The X, Escape and the phone's Back all go through `Shell` in `src/ui/kit.tsx`. Anything else that covers the page uses `OnBack` (`src/ui/back.ts`), so Back closes it and stays on the page.
 - A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`), and a menu too. Neither one moves the page. Do not write it again in a screen.
 - Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case. Let fields and phone numbers wrap to a new line instead of giving them fixed columns. Try it with Chrome's `--blink-settings=defaultFontSize=32`: a change to the size of `html` does not reach `max-[19rem]`. An email goes in `Mail` (`src/ui/bits.tsx`).

@@ -43,7 +43,11 @@ function read(shape: Shape, v: unknown, partial: boolean) {
 const object = <S extends Shape>(shape: S): Check<Of<S>> => (v) => read(shape, v, false) as Of<S>
 const some = <S extends Shape>(shape: S): Check<Partial<Of<S>>> => (v) => read(shape, v, true) as Partial<Of<S>>
 
+/** With `from`, only the fields that changed. Without it, every field: a page from before `from` sends them all. */
+const partly = <A, B>(part: Check<A>, whole: Check<B>): Check<A | B> => (v) => (Object.hasOwn(v as object, 'from') ? part(v) : whole(v))
+
 const order = { number: text(MAX.number), place: id, title: text(MAX.title, 1), about: text(MAX.about), issued: day, crew: list(id, 30), urgent: yes, limit: orNull(money), note: text(MAX.about) }
+const { crew: _, ...orderWords } = order
 const bill = { job: id, what: text(MAX.bill, 1), amount: money, taxRate: orNull(number(0, 100, 3)) }
 const cash = number(0.01, MAX.money, 2)
 const kind = oneOf('work', 'deposit')
@@ -53,33 +57,38 @@ const whole = number(0, MAX.money * 2, 2)
 const seenTotal = { total: whole, from: orNull(whole) }
 const minutes: Check<Visit['minutes']> = orNull((v) => (LENGTHS.includes(v as (typeof LENGTHS)[number]) ? (v as number) : fail()))
 const only = { id }
+const person = { name: text(80, 1), email: orNull(email), role: oneOf(...ROLES), active: yes }
+const hold = orNull(object({ why: oneOf(...CAUSES), note: text(MAX.hold), check: orNull(day) }))
 /** The most different things that one form may have sent. */
 const seen = 50
+const planned = object({ day, time: orNull(time), plan: text(MAX.plan), minutes: maybe(minutes) })
 const todo = object({ what: text(MAX.task, 1), who: id, due: orNull(day) })
 export const companyName = text(80, 1)
 /** Two letters, or nothing. */
 const state: Check<string> = (v) => { const s = text(2)(v).toUpperCase(); return /^([A-Z]{2})?$/.test(s) ? s : fail() }
 const zip: Check<string> = (v) => { const z = text(10)(v); return /^(\d{5}(-\d{4})?)?$/.test(z) ? z : fail() }
+const place = { name: text(120, 1), town: text(80), state, zip, address: text(300), contact: text(120), phone: text(40), active: yes, email: orNull(email), lang: oneOf('es', 'en') }
+const settings = { company: companyName, contact: text(300), zone: oneOf(...ZONES), state, taxName: text(40, 1), taxRate: orNull(number(0, 100, 3)), payDays: number(0, 365), phone: text(MAX.phone), legal: text(MAX.legal), howToPay: text(MAX.howToPay) }
 const folder = oneOf(...FOLDERS)
 /** Letters of any language, without the signs that a computer reads as a path or that turn the text around. */
 export const fileName: Check<string> = (v) => { const name = text(200, 1)(v); return /[/\\\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name) ? fail() : name }
 
 const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do'>> } = {
   addOrder: object({ id, order: object({ ...order, quote: yes, due: orNull(day) }), tasks: list(object({ id, what: text(MAX.task, 1) }), MAX.tasks) }),
-  editOrder: object({ id, set: some(order) }),
+  editOrder: object({ id, set: some(order), crew: maybe(object({ add: list(id, 30), remove: list(id, 30) })), from: maybe(list(some(orderWords), seen)) }),
   setDue: object({ id, due: orNull(day), why: orNull(oneOf(...CAUSES)), from: maybe(list(orNull(day), seen)) }),
   startOrder: object({ id, day }),
   holdOrder: object(only),
-  moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day }),
-  setHold: object({ id, hold: orNull(object({ why: oneOf(...CAUSES), note: text(MAX.hold), check: orNull(day) })) }),
+  moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day, from: maybe(oneOf('todo', 'working', 'review', 'done')) }),
+  setHold: object({ id, hold, from: maybe(list(hold, seen)) }),
   cancelOrder: object(only),
   settleOrder: object({ id, settled: yes }),
   addTask: object({ id, job: id, what: text(MAX.task, 1) }),
   editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),
-  removeTask: object(only),
+  removeTask: object({ id, from: maybe(list(todo, seen)) }),
   saveTodo: object({ id, todo, from: maybe(list(todo, seen)) }),
-  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan), minutes: maybe(minutes) }), from: maybe(list(object({ day, time: orNull(time), plan: text(MAX.plan), minutes: maybe(minutes) }), seen)) }),
-  removeVisit: object(only),
+  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan), minutes: maybe(minutes) }), from: maybe(list(planned, seen)) }),
+  removeVisit: object({ id, from: maybe(list(planned, seen)) }),
   saveEstimate: object({ id, estimate: object({ ...bill, until: maybe(orNull(day)), deposit: maybe(orNull(cash)), replaces: maybe(orNull(list(id, seen))) }) }),
   dropEstimate: object(only),
   sendEstimate: object({ id, estimate: object({ ...bill, until: orNull(day), deposit: orNull(cash), replaces: orNull(list(id, seen)) }), day, ...seenTotal }),
@@ -95,9 +104,9 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   makeLink: (v) => { const a = object({ id, estimate: maybe(id), invoice: maybe(id) })(v); return (a.estimate === undefined) === (a.invoice === undefined) ? fail() : a },
   markShared: object(only),
   stopLink: object(only),
-  savePerson: object({ id, person: object({ name: text(80, 1), email: orNull(email), role: oneOf(...ROLES), active: yes }) }),
-  savePlace: object({ id, place: object({ name: text(120, 1), town: text(80), state, zip, address: text(300), contact: text(120), phone: text(40), active: yes, email: maybe(orNull(email)), lang: maybe(oneOf('es', 'en')) }) }),
-  saveSettings: object({ company: companyName, contact: text(300), zone: oneOf(...ZONES), state, taxName: text(40, 1), taxRate: orNull(number(0, 100, 3)), payDays: number(0, 365), phone: maybe(text(MAX.phone)), legal: maybe(text(MAX.legal)), howToPay: maybe(text(MAX.howToPay)) }),
+  savePerson: partly(object({ id, person: some(person), from: list(some(person), seen) }), object({ id, person: object(person) })),
+  savePlace: partly(object({ id, place: some(place), from: list(some(place), seen) }), object({ id, place: object({ ...place, email: maybe(place.email), lang: maybe(place.lang) }) })),
+  saveSettings: partly(some({ ...settings, from: list(some(settings), seen) }), object({ ...settings, phone: maybe(settings.phone), legal: maybe(settings.legal), howToPay: maybe(settings.howToPay) })),
   setTask: object({ id, done: yes }),
   // Without words only when there is a photo, or when this corrects one. src/domain/actions.ts looks at the photos that are already there.
   reportVisit: (v) => {
