@@ -146,11 +146,11 @@ export function Choices<T extends string>({ label, items, value, onChange, missi
   )
 }
 
-/** A part of a sheet that appears after a button. It takes the focus, so it is seen and read at once. Put it in `<Grow show>`, which opens and closes it. */
+/** A part of a sheet that appears after a button. It takes the focus, so it is read at once, and does not move the page. Put it in `<Grow show>`, which opens and closes it. */
 export function Opened({ title, children }: { title: string; children: ReactNode }) {
   const at = useRef<HTMLElement>(null)
   // A moment later, so the sheet first notes what opened it.
-  useEffect(() => { const next = requestAnimationFrame(() => at.current?.focus()); return () => cancelAnimationFrame(next) }, [])
+  useEffect(() => { const next = requestAnimationFrame(() => at.current?.focus({ preventScroll: true })); return () => cancelAnimationFrame(next) }, [])
   return <section ref={at} tabIndex={-1} aria-label={title} className="space-y-5 outline-none"><h3 className="border-b border-line pb-2 font-semibold">{title}</h3>{children}</section>
 }
 

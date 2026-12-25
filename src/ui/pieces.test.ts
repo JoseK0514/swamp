@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Done, Grow } from './flow'
 import { Button } from './form'
-import { WaitBoard, WaitCustomerPage, WaitFrame, WaitJob, WaitPage, WaitPaper, WaitRows } from './Waiting'
+import { WaitApp, WaitBoard, WaitCustomerPage, WaitFrame, WaitJob, WaitPage, WaitPaper, WaitRows } from './Waiting'
 
 const html = (type: ComponentType<any>, props = {}, ...children: unknown[]) => renderToStaticMarkup(h(type, props, ...(children as [])))
 
@@ -29,7 +29,10 @@ describe('an outline', () => {
     }
   })
   it('fits in the HTML of the live site, which refuses inline styles', () => {
-    for (const Shape of [WaitFrame, WaitCustomerPage]) expect(html(Shape)).not.toMatch(/style=|<script|<style/)
+    for (const Shape of [WaitApp, WaitFrame, WaitCustomerPage]) expect(html(Shape, { logo: '/logo.svg' })).not.toMatch(/style=|<script|<style/)
+  })
+  it('shows the customer nothing of the program', () => {
+    expect(html(WaitCustomerPage)).not.toMatch(/NEVORA|<img/i)
   })
 })
 it('a closed box has nothing inside, unless its fields stay in the form', () => {

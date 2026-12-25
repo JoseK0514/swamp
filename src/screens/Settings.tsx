@@ -6,6 +6,7 @@ import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, Face, Part, Rows, useSay } from '../ui/bits'
+import { bring, Done, useSettle } from '../ui/flow'
 import { Amount, Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
 
 export function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
@@ -39,10 +40,22 @@ export function PersonSheet({ person, onClose }: { person?: Person; onClose: () 
   )
 }
 
+/** Somebody of the company. The whole row opens them, and it says once that something changed. */
+function PersonRow({ person: p, onOpen }: { person: Person; onOpen: () => void }) {
+  const { tx } = useLang()
+  const { roleAbout } = useLabels()
+  const at = useSettle<HTMLButtonElement>(JSON.stringify(p))
+  return (
+    <button ref={at} type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 max-[19rem]:flex-wrap hover:bg-muted/60" onClick={onOpen}>
+      <Face id={p.id} className="size-8" /><span className="min-w-0 grow text-sm break-words max-[19rem]:order-last max-[19rem]:basis-full"><span className="block font-medium">{p.name}</span><span className="block text-soft">{p.active ? roleAbout[p.role] : tx('Ya no trabaja aquí', 'No longer here')}</span><span className="block text-soft">{p.email ?? tx('Sin correo, no puede entrar', 'No email, so they can’t sign in')}</span></span>
+      <CaretRightIcon aria-hidden="true" className="ml-auto size-4 shrink-0 text-soft" />
+    </button>
+  )
+}
+
 export function Settings() {
   const { view } = useStore()
   const { tx } = useLang()
-  const { roleAbout } = useLabels()
   const { save, busy, trouble } = useSave()
   const [person, setPerson] = useState<Person | 'new' | null>(null)
   const owner = view.owner!
@@ -60,7 +73,7 @@ export function Settings() {
   const zones: Record<Zone, string> = { 'America/New_York': tx('Este (Nueva York)', 'Eastern (New York)'), 'America/Chicago': tx('Central (Chicago)', 'Central (Chicago)'), 'America/Denver': tx('Montaña (Denver)', 'Mountain (Denver)'), 'America/Phoenix': 'Arizona (Phoenix)', 'America/Los_Angeles': tx('Pacífico (Los Ángeles)', 'Pacific (Los Angeles)'), 'America/Anchorage': 'Alaska (Anchorage)', 'Pacific/Honolulu': tx('Hawái (Honolulu)', 'Hawaii (Honolulu)'), 'America/Puerto_Rico': 'Puerto Rico' }
   return (
     <>
-      <Bar title={<h1>{tx('Ajustes', 'Settings')}</h1>}><Button look="quiet" onClick={() => { crew.current?.scrollIntoView(); crew.current?.querySelector('button')?.focus({ preventScroll: true }) }}>{tx('Ir al equipo', 'Go to crew')}</Button></Bar>
+      <Bar title={<h1>{tx('Ajustes', 'Settings')}</h1>}><Button look="quiet" onClick={() => { crew.current?.querySelector('button')?.focus({ preventScroll: true }); bring(crew.current!) }}>{tx('Ir al equipo', 'Go to crew')}</Button></Bar>
       <div className="max-w-3xl space-y-10 px-4 py-6 md:px-6">
         <Part title={tx('Tu negocio', 'Your business')}>
           <form className="space-y-5" onChange={() => setSaved(false)} onSubmit={async (e) => { e.preventDefault(); setSaved(await save({ do: 'saveSettings', company: company.trim(), contact: contact.trim(), zone, state: state.trim().toUpperCase(), taxName: taxName.trim(), taxRate: tax === '' ? null : Number(tax), payDays: Number(days), phone: phone.trim(), howToPay: howToPay.trim(), legal: legal.trim() })) }}>
@@ -79,17 +92,12 @@ export function Settings() {
               <Amount label={tx('Días para pagar', 'Days to pay')} required max={365} places={0} value={days} onValue={setDays} />
             </div>
             <p className="text-sm text-soft">{tx('Los papeles terminados no cambian.', 'Finished papers don’t change.')}</p>
-            <div className="flex items-center gap-3"><Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button><span role="status" className="text-sm text-soft">{saved && tx('Guardado', 'Saved')}</span></div>
+            <div className="flex flex-wrap items-center gap-3"><Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button><span role="status" className="text-sm text-soft">{saved && <span className="arrive flex items-center gap-1.5"><Done />{tx('Guardado', 'Saved')}</span>}</span></div>
             {trouble}
           </form>
         </Part>
         <div ref={crew}><Part title={tx('Equipo', 'Crew')} action={<Button look="quiet" size="sm" icon="plus" onClick={() => setPerson('new')}>{tx('Añadir persona', 'Add person')}</Button>}>
-          <Rows>{owner.people.map((p) => (
-            <button key={p.id} type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 hover:bg-muted/60" onClick={() => setPerson(p)}>
-              <Face id={p.id} className="size-8" /><span className="min-w-0 grow text-sm"><span className="block font-medium">{p.name}</span><span className="block text-soft">{p.active ? roleAbout[p.role] : tx('Ya no trabaja aquí', 'No longer here')}</span><span className="block truncate text-soft">{p.email ?? tx('Sin correo, no puede entrar', 'No email, so they can’t sign in')}</span></span>
-              <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
-            </button>
-          ))}</Rows>
+          <Rows>{owner.people.map((p) => <PersonRow key={p.id} person={p} onOpen={() => setPerson(p)} />)}</Rows>
         </Part></div>
       </div>
       {person && <PersonSheet person={person === 'new' ? undefined : person} onClose={() => setPerson(null)} />}

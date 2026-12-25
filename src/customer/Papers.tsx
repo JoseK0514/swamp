@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useLang } from '../lang'
 import { paperWords } from '../paperWords'
 import { useStore } from '../store'
@@ -12,12 +12,13 @@ export function Papers() {
   const { papers } = useStore()
   const { tx, lang } = useLang()
   const [open, setOpen] = useState<string | null>(null)
-  const all = papers!.list(), list = useRef<HTMLUListElement>(null), last = useRef<string | null>(null)
+  const all = papers!.list(), list = useRef<HTMLUListElement>(null), last = useRef<{ key: string; top: number } | null>(null)
   // The keyboard goes with the page: to the paper, and back to its row.
   const top = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (open) { last.current = open; scrollTo(0, 0); top.current?.querySelector('button')?.focus() }
-    else if (last.current) list.current?.querySelector<HTMLElement>(`[data-key="${last.current}"]`)?.focus()
+  useLayoutEffect(() => {
+    if (open) { scrollTo(0, 0); top.current?.querySelector('button')?.focus({ preventScroll: true }) }
+    else if (last.current) { scrollTo(0, last.current.top); list.current?.querySelector<HTMLElement>(`[data-key="${last.current.key}"]`)?.focus({ preventScroll: true }) }
+    else scrollTo(0, 0)
   }, [open])
   if (open) return (
     <div className="flex grow flex-col">
@@ -27,10 +28,10 @@ export function Papers() {
     </div>
   )
   return (
-    <main className="mx-auto w-full max-w-[44rem] grow px-4 py-6 sm:px-6 sm:py-8">
+    <main className="arrive mx-auto w-full max-w-[44rem] grow px-4 py-6 sm:px-6 sm:py-8">
       <h1>{tx('Papeles que recibieron los clientes', 'Papers the customers received')}</h1>
       {all.length ? <ul ref={list} className="mt-5 divide-y divide-line overflow-hidden rounded-lg bg-white shadow-card">{all.map(({ key, customer, paper }) => { const w = paperWords(lang); return (
-        <li key={key}><button type="button" data-key={key} className="flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 hover:bg-muted sm:px-6" onClick={() => setOpen(key)}>
+        <li key={key}><button type="button" data-key={key} className="flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 hover:bg-muted sm:px-6" onClick={() => { last.current = { key, top: scrollY }; setOpen(key) }}>
           <span className="min-w-0 grow"><span className="flex flex-wrap justify-between gap-x-3"><span className="font-medium">{customer}</span><span className="text-sm text-soft">{w.kind[paper.kind]} {paper.number}</span></span><span className="mt-0.5 block text-sm">{w.sentence(paper)}</span></span>
           <Icon name="next" className="size-4 text-soft" />
         </button></li>

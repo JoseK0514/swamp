@@ -2,10 +2,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, type IndexHtmlTransformContext } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { workApi } from './server/dev.ts'
-import { WaitCustomerPage, WaitFrame } from './src/ui/Waiting.tsx'
+import { WaitApp, WaitCustomerPage } from './src/ui/Waiting.tsx'
 
 const about = 'Working preview of NEVORA Field, job software for small service companies, in Spanish and English. The owner tracks jobs on a board, with estimates, visits, tasks, invoices and payments. An employee sees only their own jobs, without prices, and writes visit reports with photos. All data is made up.'
 // The example is one file, so the icons beside it are left out.
@@ -18,7 +18,22 @@ const lighterIcons = {
 }
 
 // What each page shows until its program arrives: its own outline, from the same file that the program uses. The program then takes its place.
-const outline = { name: 'outline', transformIndexHtml: (html: string, { path }: { path: string }) => html.replace('<div id="root"></div>', `<div id="root">${renderToStaticMarkup(createElement(path.startsWith('/p/') ? WaitCustomerPage : WaitFrame))}</div>`) }
+// The letters come at the same time as the styles, so the words do not change their shape after somebody starts to read.
+const outline = {
+  name: 'outline',
+  transformIndexHtml(html: string, { path, bundle }: IndexHtmlTransformContext) {
+    const built = (name: RegExp) => { const file = Object.keys(bundle ?? {}).find((x) => name.test(x)); return file && `/${file}` }
+    const app = !path.startsWith('/p/'), letters = built(/latin-wght-normal/)
+    const shape = app ? createElement(WaitApp, { logo: built(/nevora-field.*svg$/) ?? '/src/assets/nevora-field.svg' }) : createElement(WaitCustomerPage)
+    return {
+      html: html.replace('<div id="root"></div>', () => `<div id="root">${renderToStaticMarkup(shape)}</div>`),
+      tags: [
+        ...(app ? [{ tag: 'script', attrs: { src: '/inside.js' }, injectTo: 'head-prepend' as const }] : []),
+        ...(letters ? [{ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: true, href: letters }, injectTo: 'head' as const }] : []),
+      ],
+    }
+  },
+}
 
 const resolve = { alias: { '@': new URL('./src', import.meta.url).pathname } }
 
