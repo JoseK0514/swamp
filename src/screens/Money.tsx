@@ -1,7 +1,7 @@
 import { CaretDownIcon } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 import { moneyNow } from '../domain/attention'
-import { balanceOf, draftToPay, gapsOf, invoiceState, moneyOf, toBill } from '../domain/money'
+import { balanceOf, draftToPay, gapsOf, invoiceState, moneyOf, sum, toBill } from '../domain/money'
 import type { Day, State } from '../domain/types'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
@@ -65,8 +65,9 @@ export function Money() {
   }
   // A job that closed is not billed again, unless somebody opens it.
   const drafts = all.filter((r) => { const o = owner.orders.find((x) => x.id === r.i.job)!; return r.state === 'draft' && o.stage !== 'cancelled' && !o.settled })
+  const drafted = (job: string) => drafts.some((d) => d.i.job === job && d.i.kind === 'work')
   const lines: Record<Tab, Line[]> = {
-    toBill: [...owner.orders.filter((o) => toBill(owner, o) && !drafts.some((d) => d.i.job === o.id && d.i.kind === 'work')).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: toAsk(o), invoice: false })), ...drafts.map((r) => line(r))],
+    toBill: [...owner.orders.filter((o) => toBill(owner, o) && (!drafted(o.id) || gapsOf(owner, o.id).length)).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: drafted(o.id) ? sum(gapsOf(owner, o.id).map((g) => g.amount)) : toAsk(o), invoice: false })), ...drafts.map((r) => line(r))],
     owed: all.filter((r) => r.state === 'sent' || r.state === 'partial' || r.state === 'late').map((r) => line(r)),
     paid: all.filter((r) => over(r.state)).map((r) => line(r)),
   }

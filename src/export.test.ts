@@ -59,7 +59,7 @@ describe('the lists of an owner', () => {
     expect(add(list(s, 'payments-and-refunds', '2026'), 'Amount')).toBe(money.collected)
     expect(add(moves, 'Amount')).toBe(sum([add(invoices, 'Paid to date'), -add(invoices, 'Returned to date')]))
     expect(add(list(s, 'jobs'), 'Balance')).toBe(money.owed)
-    for (const r of invoices) expect(sum([r.Total, `-${r['Already paid on another invoice']}`, `-${r['Paid to date']}`, `-${r['No longer asked for']}`].map(Number)), r.Invoice).toBe(Number(r.Balance))
+    for (const r of invoices) expect(sum([r.Total, `-${r['Already paid on another invoice']}`, `-${r['Paid to date']}`, `-${r['No longer asked for']}`, `-${r['Missing from a removed payment']}`].map(Number)), r.Invoice).toBe(Number(r.Balance))
   })
   it('say how a closed invoice, its refund, a deposit and a voided one stand', () => {
     const s = run(busy(), { do: 'sendInvoice', id: 'gone', invoice: { job: 'o5', kind: 'work', what: 'Wrong', amount: 10, taxRate: null }, day: TODAY, due: '2027-01-20', total: 10, from: null, seen: (({ asked, toAsk }) => ({ asked, toAsk }))({ asked: 0, toAsk: 0 }) }, { do: 'voidInvoice', id: 'gone' }), rows = list(s, 'invoices')
@@ -71,6 +71,17 @@ describe('the lists of an owner', () => {
     expect(list(s, 'tax').find((r) => r.Invoice === 'Invoice 2026-013')).toMatchObject({ 'Tax name': 'Sales tax', 'Tax rate, %': '7', Tax: '165.20', Status: 'Closed' })
     expect(list(s, 'tax').some((r) => r.Invoice === 'Invoice 2026-014')).toBe(false)
     expect(list(s, 'payments-and-refunds').find((r) => r.Type === 'Refund')).toMatchObject({ Date: TODAY, Invoice: 'Invoice 2026-013', Amount: '-200.00', How: 'Check 7' })
+  })
+  it('say what is missing when a payment of a closed invoice went away', () => {
+    const job = 'gap', bill = (id: string, asked: number, toAsk: number, total: number): Action => ({ do: 'sendInvoice', id, invoice: { job, kind: 'work', what: 'Example', amount: 1000, taxRate: null }, day: TODAY, due: '2027-01-20', total, from: null, seen: { asked, toAsk } }), pay = (id: string, invoice: string, amount: number): Action => ({ do: 'addPayment', id, payment: { invoice, day: TODAY, amount, how: '' } })
+    const before = busy(), place = before.places[0].id
+    const s = run(before, { do: 'addOrder', id: job, order: { number: '', place, title: 'Example gap', about: '', issued: TODAY, due: null, crew: [], urgent: false, quote: false, limit: null, note: '' }, tasks: [] },
+      { do: 'sendEstimate', id: 'ge', estimate: { job, what: 'Example', amount: 1000, taxRate: null, until: null, deposit: null, replaces: null }, day: TODAY, total: 1000, from: null }, { do: 'answerEstimate', id: 'ge', answer: 'approved', day: TODAY, who: 'Rose' },
+      bill('g1', 0, 1000, 1000), pay('gp', 'g1', 400), { do: 'closeOrder', id: job, seen: { paid: 400, owed: 600 } }, { do: 'moveOrder', id: job, to: 'working', day: TODAY }, bill('g2', 0, 600, 600), pay('gq', 'g2', 600), { do: 'removePayment', id: 'gp' })
+    const [closed, paid] = list(s, 'invoices').filter((r) => r.Job === 'Example gap')
+    expect(closed).toMatchObject({ Total: '1000.00', 'Paid to date': '0.00', 'No longer asked for': '600.00', 'Missing from a removed payment': '400.00', Balance: '0.00' })
+    expect(paid).toMatchObject({ 'Already paid on another invoice': '400.00', 'Paid to date': '600.00', 'Missing from a removed payment': '0.00', Status: 'Paid' })
+    expect(add(list(s, 'invoices'), 'Balance')).toBe(moneyNow(s, TODAY).owed)
   })
   it('of a year have only what is dated in it, and every customer', () => {
     const s = busy(), old: State = { ...s, invoices: s.invoices.map((i) => (i.id === 'i1' ? { ...i, sent: '2025-12-31' } : i)), payments: s.payments.map((p) => (p.invoice === 'i1' ? { ...p, day: '2026-01-01' } : p)) }

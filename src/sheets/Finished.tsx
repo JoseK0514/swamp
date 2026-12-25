@@ -14,7 +14,7 @@ import { newId, useStore } from '../store'
 import { useAct, useSay } from '../ui/bits'
 import { goTo } from '../ui/back'
 import { Done, Grow, useSettle } from '../ui/flow'
-import { Ask, Button, Over } from '../ui/kit'
+import { Ask, Button, complete, Over } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 import { PaperDoc } from '../ui/PaperDoc'
 import { hasMenu, ShareButton, useShare } from '../ui/Share'
@@ -63,7 +63,7 @@ export function Missing({ invoice, keep }: { invoice?: boolean; keep?: () => Pro
   const phone = !set?.phone, pay = !!invoice && !set?.howToPay
   if (!phone && !pay) return null
   const says = phone && pay ? tx('Va a salir sin tu teléfono y sin cómo pagarte.', 'Your phone and how to pay you will be missing.') : phone ? tx('Va a salir sin tu teléfono.', 'Your phone number will be missing.') : tx('Va a salir sin cómo pagarte.', 'How to pay you will be missing.')
-  return <div><p className="font-medium">{says}</p><Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={async () => { if (!keep || await keep()) goTo('settings') }}>{keep ? tx('Guardar borrador y abrir Ajustes', 'Save draft and open Settings') : tx('Abrir Ajustes', 'Open Settings')}</Button></div>
+  return <div><p className="font-medium">{says}</p><Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={async (e) => { if (!keep || (complete(e) && await keep())) goTo('settings') }}>{keep ? tx('Guardar borrador y abrir Ajustes', 'Save draft and open Settings') : tx('Abrir Ajustes', 'Open Settings')}</Button></div>
 }
 
 /** A name and its answer on one line. The last one can be the strongest. */

@@ -31,14 +31,14 @@ describe('an invoice in History', () => {
     const s = run(base, ...bill('d', 'o3', 1000, 'deposit'), pay('d', 1000), ...bill('w', 'o3', 400), ...bill('w2', 'o3', 800), pay('w2', 200))
     expect(end(s, 'd')).toEqual([1000, null, 'Paid', 'Pagada'])
     expect(end(s, 'w')).toEqual([0, 400, 'Covered by the deposit', 'Cubierta por el depósito'])
-    expect(end(s, 'w2')).toEqual([200, 800, 'Paid, with $600.00 from the deposit', 'Pagada, con $600.00 del depósito'])
+    expect(end(s, 'w2')).toEqual([200, 800, 'Paid, not counting the $600.00 deposit', 'Pagada, sin contar el depósito de $600.00'])
     // All of its own money went back, and not the deposit.
-    expect(end(run(s, back('w2', 200)), 'w2')).toEqual([0, 800, 'Paid, with $600.00 from the deposit. You returned $200.00', 'Pagada, con $600.00 del depósito. Devolviste $200.00'])
+    expect(end(run(s, back('w2', 200)), 'w2')).toEqual([0, 800, 'Paid, not counting the $600.00 deposit. You returned $200.00', 'Pagada, sin contar el depósito de $600.00. Devolviste $200.00'])
   })
   it('names money of a closed invoice, which is no deposit', () => {
     const s = run(base, close, { do: 'settleOrder', id: 'o9', settled: false }, ...bill('n', 'o9', 700), ...bill('n2', 'o9', 900), pay('n2', 400))
     expect(end(s, 'n')).toEqual([0, 700, 'Covered by another invoice', 'Cubierta por otra factura'])
-    expect(end(s, 'n2')).toEqual([400, 900, 'Paid, with $500.00 from another invoice', 'Pagada, con $500.00 de otra factura'])
+    expect(end(s, 'n2')).toEqual([400, 900, 'Paid, not counting $500.00 on another invoice', 'Pagada, sin contar $500.00 de otra factura'])
   })
   it('has no draft and none that somebody owes', () => {
     expect(['i2', 'i3', 'i4'].map((id) => end(base, id))).toEqual([null, null, null])

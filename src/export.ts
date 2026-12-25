@@ -1,4 +1,4 @@
-import { balanceOf, estimateState, invoiceState, moneyOf, paidOf, sum, taxOf, totalOf, toPayOf } from './domain/money.ts'
+import { balanceOf, estimateState, gapsOf, invoiceState, moneyOf, paidOf, sum, taxOf, totalOf, toPayOf } from './domain/money.ts'
 import type { Day, Lang, Paper, State } from './domain/types.ts'
 import { phaseOf } from './domain/work.ts'
 import { zip } from './domain/zip.ts'
@@ -50,9 +50,10 @@ export function exportFiles(s: State, year: string | null, today: Day, lang: Lan
       s.orders.filter((o) => inside(o.issued)).sort((a, b) => a.issued.localeCompare(b.issued)).map((o) => { const m = moneyOf(billsOf(o.id), o); return [...jobOf(o.id), words.phase[phaseOf(o)], o.issued, o.due, o.closed, m.price, m.paid, m.returned, m.owed] })],
     [tx('estimados', 'estimates'), [tx('Estimado', 'Estimate'), date, tx('Válido hasta', 'Valid until'), ...job, what, before, tax, total, tx('Depósito', 'Deposit'), status, tx('Fecha de la respuesta', 'Answer date'), tx('Quién respondió', 'Who answered'), customerNow],
       s.estimates.filter((e) => e.sent && inside(e.sent)).sort((a, b) => a.sent!.localeCompare(b.sent!) || a.number!.localeCompare(b.number!)).map((e) => [e.number, e.sent, e.until, ...asPaper(e), e.what, e.amount, taxOf(e), totalOf(e), e.deposit, words.estimate[estimateState(estimates.get(e.job)!, e, today)], e.answered, e.who, jobOf(e.job)[0]])],
-    [tx('facturas', 'invoices'), [invoiceName, date, tx('Vence', 'Due'), tx('Tipo', 'Type'), ...job, what, before, tax, total, tx('Ya pagado en otra factura', 'Already paid on another invoice'), paidNow, tx('Ya no se pide', 'No longer asked for'), balance, returnedNow, status, tx('Cerrada el', 'Closed on'), customerNow],
-      finished.map((i) => { const all = paid.get(i.id) ?? [], left = balanceOf(all, i), credits = sum([totalOf(i), -toPayOf(i)])
-        return [named(i.number), i.sent, i.due, i.kind === 'deposit' ? tx('Depósito', 'Deposit') : tx('Trabajo', 'Work'), ...asPaper(i), i.what, i.amount, taxOf(i), totalOf(i), credits, paidOf(all, i.id), sum([toPayOf(i), -paidOf(all, i.id), -left]), left, moneyBack(i.id), stateOf(i), i.closed, jobOf(i.job)[0]] })],
+    [tx('facturas', 'invoices'), [invoiceName, date, tx('Vence', 'Due'), tx('Tipo', 'Type'), ...job, what, before, tax, total, tx('Ya pagado en otra factura', 'Already paid on another invoice'), paidNow, tx('Ya no se pide', 'No longer asked for'), tx('Falta de un pago que se quitó', 'Missing from a removed payment'), balance, returnedNow, status, tx('Cerrada el', 'Closed on'), customerNow],
+      // What is missing is written again on that closed invoice, so it is not in its balance, and it is still money to collect.
+      finished.map((i) => { const all = paid.get(i.id) ?? [], left = balanceOf(all, i), missing = i.closed ? sum(gapsOf(billsOf(i.job), i.job).filter((g) => g.invoice === i.id).map((g) => g.amount)) : 0, credits = sum([totalOf(i), -toPayOf(i)])
+        return [named(i.number), i.sent, i.due, i.kind === 'deposit' ? tx('Depósito', 'Deposit') : tx('Trabajo', 'Work'), ...asPaper(i), i.what, i.amount, taxOf(i), totalOf(i), credits, paidOf(all, i.id), sum([toPayOf(i), -paidOf(all, i.id), -left, -missing]), missing, left, moneyBack(i.id), stateOf(i), i.closed, jobOf(i.job)[0]] })],
     // A deposit has no tax and is not work, so it is only in the invoices.
     [tx('impuesto', 'tax'), [invoiceName, date, customer, tx('Dirección en la factura', 'Address on the invoice'), taxName, rate, before, tax, total, paidNow, returnedNow, status, customerNow],
       finished.filter((i) => i.kind === 'work').map((i) => [named(i.number), i.sent, asPaper(i)[0], (i.paper?.address ?? '').replace(/\n/g, ', '), i.paper?.tax?.name ?? '', taxRate(i.paper ? i.paper.tax?.rate ?? null : i.taxRate), i.amount, taxOf(i), totalOf(i), moneyIn(i.id), moneyBack(i.id), stateOf(i), jobOf(i.job)[0]])],

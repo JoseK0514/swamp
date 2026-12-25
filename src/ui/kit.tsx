@@ -154,7 +154,7 @@ export function useSave() {
     setBusy(false)
     return !found
   }
-  return { save, busy, /* Once they signed in again, that is over. */ trouble: <Trouble failure={failure?.why === 'signed-out' && !ended ? null : failure} busy={busy} /> }
+  return { save, busy, /** The form says something else now. */ clear: () => setFailure(null), /* Once they signed in again, that is over. */ trouble: <Trouble failure={failure?.why === 'signed-out' && !ended ? null : failure} busy={busy} /> }
 }
 
 /** For `from`: what a form showed, and each thing that it sends. An answer can get lost, so what is saved now may be something from here. */

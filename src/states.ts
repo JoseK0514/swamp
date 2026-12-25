@@ -34,7 +34,7 @@ export function endOf(tx: (es: string, en: string) => string, i: Invoice, { paym
   const how = {
     void: words.void,
     covered: closed ? tx('Cubierta por otra factura', 'Covered by another invoice') : words.covered,
-    paid: !credits.length ? words.paid : closed ? tx(`Pagada, con ${credit} de otra factura`, `Paid, with ${credit} from another invoice`) : tx(`Pagada, con ${credit} del depósito`, `Paid, with ${credit} from the deposit`),
+    paid: !credits.length ? words.paid : closed ? tx(`Pagada, sin contar ${credit} de otra factura`, `Paid, not counting ${credit} on another invoice`) : tx(`Pagada, sin contar el depósito de ${credit}`, `Paid, not counting the ${credit} deposit`),
     closed: back ? tx(`Cerrada con ${usd(paid)} pagados`, `Closed with ${usd(paid)} paid`) : tx('Cerrada con una parte pagada', 'Closed with a part paid'),
   }[state]
   // With a deposit in the words, "all of it" would say that the deposit went back too.

@@ -41,7 +41,7 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
   const { view, today } = useStore()
   const { tx } = useLang()
   const { short } = useLabels()
-  const { save, trouble } = useSave()
+  const { save, trouble, clear } = useSave()
   const say = useSay()
   const owner = view.owner!
   const taxName = owner.settings[0]?.taxName ?? DEFAULTS.taxName
@@ -61,19 +61,21 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
   /** After an approval: what this price does with the one before. Nothing is chosen for the owner, and only finishing needs it. */
   const [is, setIs] = useState<'replaces' | 'extra' | ''>(!approved.length || !old?.replaces ? '' : old.replaces.length ? 'replaces' : 'extra'), [finishing, setFinishing] = useState(false)
   const estimate = { job, what: what.trim(), amount: Number(amount) || 0, taxRate: tax === '' ? null : Number(tax), until: chosen, deposit: Number(deposit) || null, replaces: is === 'replaces' ? approved.map((e) => e.id) : is === 'extra' ? [] : null }
-  const draft = estimateDraft(estimate), { other, ended, was: known, finishing: leaves, take } = useEstimateDraft(old, draft, onFinish)
+  const draft = estimateDraft(estimate), { other, ended, gone, was: known, drops, finishing: leaves, finished, take } = useEstimateDraft(old, draft, onFinish)
   const total = totalOf(estimate), price = priceOf(owner, job)
-  const finish = async () => { leaves(); if (await save({ do: 'sendEstimate', id, estimate: { ...estimate, until }, day: sent, total, from: old ? totalOf(old) : null, was: known() })) onFinish(true) }
+  const finish = async () => { leaves(); if (await save({ do: 'sendEstimate', id, estimate: { ...estimate, until }, day: sent, total, from: old ? totalOf(old) : null, was: known() })) finished() }
   const keep = () => save({ do: 'saveEstimate', id, estimate, was: known() })
   /** What somebody else saved takes the place of what is written here. */
-  const use = () => { if (!old) return; setWhat(old.what); setAmount(old.amount ? old.amount.toFixed(2) : ''); setTax(old.taxRate?.toString() ?? ''); setDeposit(old.deposit?.toFixed(2) ?? ''); setChosen(old.until); setIs(!approved.length || !old.replaces ? '' : old.replaces.length ? 'replaces' : 'extra'); take() }
+  const use = () => { if (!old) return; setWhat(old.what); setAmount(old.amount ? old.amount.toFixed(2) : ''); setTax(old.taxRate?.toString() ?? ''); setDeposit(old.deposit?.toFixed(2) ?? ''); setChosen(old.until); setIs(!approved.length || !old.replaces ? '' : old.replaces.length ? 'replaces' : 'extra'); take(); clear() }
+  // Also when the answer got lost and the page finds out later.
+  useEffect(() => { if (gone) { onClose(); say(tx('Borrador borrado', 'Draft deleted')) } }, [gone])
   return (
     <Sheet
       title={old ? tx('Borrador de estimado', 'Draft estimate') : tx('Nuevo estimado', 'New estimate')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
       note={ended ? undefined : <><Missing keep={!!old || estimate.amount > 0 || estimate.what !== (again?.what ?? order.title) ? keep : undefined} /><p>{tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}</p></>}
-      footer={ended ? <><Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button><Button look="main" onClick={() => onFinish(false)}>{tx(`Ver ${ended.number}`, `See ${ended.number}`)}</Button></> : <>
-        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropEstimate', id, was: known() })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
+      footer={ended ? <><Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button><Button look="main" onClick={() => onFinish(false)}>{tx(`Ver ${ended.row.number}`, `See ${ended.row.number}`)}</Button></> : <>
+        {old && <Button look="quiet" className="mr-auto text-bad" onClick={() => void save({ do: 'dropEstimate', id, was: drops() })}>{tx('Borrar', 'Delete')}</Button>}
         <Button onClick={async (e) => { flushSync(() => setFinishing(false)); if (!complete(e) || !await keep()) return; onClose(); say(tx('Borrador guardado', 'Draft saved')) }}>{tx('Guardar borrador', 'Save draft')}</Button>
         <Button look="main" onClick={async (e) => { flushSync(() => setFinishing(true)); if (complete(e)) await finish() }}>{tx('Terminar estimado', 'Finish estimate')}</Button>
       </>}
@@ -91,7 +93,7 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
         { id: 'replaces', name: tx('Reemplaza el aprobado', 'Replaces the approved one'), about: tx(`El trabajo costará ${usd(total)}`, `The job will cost ${usd(total)}`) },
         { id: 'extra', name: tx('Es trabajo extra', 'It is extra work'), about: tx('Se suma: ', 'It adds up: ') + `${usd(price)} + ${usd(total)} = ${usd(sum([price, total]))}` },
       ]} />}
-      <More summary={`${sent === today ? tx('Fecha de hoy', 'Dated today') : sent ? tx(`Fecha del ${short(sent)}`, `Dated ${short(sent)}`) : ''}, ${tx('válido hasta el', 'valid until')} ${short(until)}`}>
+      <More summary={`${sent === today ? tx('Fecha de hoy', 'Dated today') : sent ? tx(`Fecha del ${short(sent)}`, `Dated ${short(sent)}`) : ''}, ${until ? `${tx('válido hasta el', 'valid until')} ${short(until)}` : tx('sin último día', 'no last day')}`}>
         <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />
         <Field label={tx('Válido hasta', 'Valid until')} type="date" required min={sent} value={chosen ?? until} onChange={(e) => setChosen(e.target.value)} />
       </More>

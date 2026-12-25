@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { invoiceDraft, MAX } from '../domain/actions'
 import { approvedOf, balanceOf, creditsFor, depositRoom, draftToPay, gapsOf, invoiceState, leftToBill, liveOf, moneyOf, paidOf, restsOf, sum, taxOf, toPayOf, totalOf, usedOf, usersOf } from '../domain/money'
@@ -36,7 +36,7 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
   const { view, today } = useStore()
   const { lang, tx } = useLang()
   const { short } = useLabels()
-  const { save, trouble } = useSave()
+  const { save, trouble, clear } = useSave()
   const say = useSay()
   const owner = view.owner!
   const taxName = owner.settings[0]?.taxName ?? DEFAULTS.taxName
@@ -61,10 +61,12 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
   /** What this form showed when it opened. If another owner billed the same work meanwhile, finishing says so, and then this is what is there now. */
   const [from, setFrom] = useState<typeof now | null>(now)
   if (!from) setFrom(now)
-  const finish = async () => { finishing(); if (await save({ do: 'sendInvoice', id, invoice, day: sent, due, total: toPay, from: old ? totalOf(old) : null, seen: from ?? now, was: drafts() })) onFinish(true); else setFrom(null) }
-  const draft = invoiceDraft(invoice), { other: theirs, ended, was: drafts, finishing, take } = useInvoiceDraft(old, draft, onFinish), keep = () => save({ do: 'saveDraft', id, invoice, was: drafts() })
+  const finish = async () => { finishing(); if (await save({ do: 'sendInvoice', id, invoice, day: sent, due, total: toPay, from: old ? totalOf(old) : null, seen: from ?? now, was: drafts() })) finished(); else setFrom(null) }
+  const draft = invoiceDraft(invoice), { other: theirs, ended, gone, was: drafts, drops, finishing, finished, take } = useInvoiceDraft(old, draft, onFinish), keep = () => save({ do: 'saveDraft', id, invoice, was: drafts() })
   /** What somebody else saved takes the place of what is written here. */
-  const use = () => { if (!old) return; setWhat(old.what); setAmount(old.amount ? old.amount.toFixed(2) : ''); setTax(old.taxRate?.toString() ?? ''); take() }
+  const use = () => { if (!old) return; setWhat(old.what); setAmount(old.amount ? old.amount.toFixed(2) : ''); setTax(old.taxRate?.toString() ?? ''); take(); clear() }
+  // Also when the answer got lost and the page finds out later.
+  useEffect(() => { if (gone) { onClose(); say(tx('Borrador borrado', 'Draft deleted')) } }, [gone])
   /** An invoice that somebody finished while this form was open. It often bills the same work. */
   const [known] = useState(() => liveOf(owner, job).map((i) => i.id)), other = liveOf(owner, job).filter((i) => i.id !== id && !known.includes(i.id)).at(-1)
   const hint = first ? price === null ? undefined : tx(`Precio aprobado: ${usd(price)}`, `Approved price: ${usd(price)}`)
@@ -74,8 +76,8 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
       title={first ? tx('Factura de depósito', 'Deposit invoice') : old ? tx('Borrador de factura', 'Draft invoice') : tx('Nueva factura', 'New invoice')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
       note={ended ? undefined : <><Missing invoice keep={!!old || invoice.amount > 0 || invoice.what !== title ? keep : undefined} /><p>{tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}</p></>}
-      footer={ended ? <><Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button><Button look="main" onClick={() => onFinish(false)}>{tx(`Ver ${ended.number}`, `See ${ended.number}`)}</Button></> : <>
-        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropDraft', id, was: drafts() })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
+      footer={ended ? <><Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button><Button look="main" onClick={() => onFinish(false)}>{tx(`Ver ${ended.row.number}`, `See ${ended.row.number}`)}</Button></> : <>
+        {old && <Button look="quiet" className="mr-auto text-bad" onClick={() => void save({ do: 'dropDraft', id, was: drops() })}>{tx('Borrar', 'Delete')}</Button>}
         {other ? <>
           <Button onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar esta también', 'Finish this one too')}</Button>
           <Button look="main" onClick={() => { onClose(); goTo(`job-${job}-paper-${other.id}`) }}>{tx(`Ver ${other.number}`, `See ${other.number}`)}</Button>
@@ -94,7 +96,7 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
       {first ? <p className="text-sm text-soft">{tx('Sale sin impuesto. Se resta de la factura del trabajo.', 'It has no tax. It is subtracted from the invoice for the work.')}</p>
         : <Grow><Facts><Fact label={taxName}>{usd(taxOf(invoice))}</Fact><Fact label="Total">{usd(totalOf(invoice))}</Fact>{credits.map((c) => <Fact key={c.invoice} label={paperWords(lang).paper.credit(c)}>-{usd(c.amount)}</Fact>)}{credits.length > 0 && <Fact label={tx('Por pagar', 'To pay')}><span className="text-base font-semibold">{usd(toPay)}</span></Fact>}</Facts></Grow>}
       {unpaid.map((c) => <p key={c.invoice} className="text-sm">{tx(`El depósito ${c.number} sigue sin pagar y se cobra aparte.`, `Deposit ${c.number} is still unpaid and is owed separately.`)}</p>)}
-      <More summary={`${sent === today ? tx('Fecha de hoy', 'Dated today') : sent ? tx(`Fecha del ${short(sent)}`, `Dated ${short(sent)}`) : ''}, ${tx('vence el', 'due')} ${short(due)}`}>
+      <More summary={`${sent === today ? tx('Fecha de hoy', 'Dated today') : sent ? tx(`Fecha del ${short(sent)}`, `Dated ${short(sent)}`) : ''}, ${due ? `${tx('vence el', 'due')} ${short(due)}` : tx('sin fecha para pagar', 'no due date')}`}>
         <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />
         <Field label={tx('Vence', 'Due')} type="date" required min={sent} value={due} onChange={(e) => setChosen(e.target.value)} />
       </More>
