@@ -48,7 +48,9 @@ const bill = { job: id, what: text(MAX.bill, 1), amount: money, taxRate: orNull(
 const cash = number(0.01, MAX.money, 2)
 const kind = oneOf('work', 'deposit')
 /** What `sendEstimate` and `sendInvoice` compare. */
-const seenTotal = { total: money, from: orNull(money) }
+/** With its tax, a price can pass the largest one that a field takes. */
+const whole = number(0, MAX.money * 2, 2)
+const seenTotal = { total: whole, from: orNull(whole) }
 const minutes: Check<Visit['minutes']> = orNull((v) => (LENGTHS.includes(v as (typeof LENGTHS)[number]) ? (v as number) : fail()))
 const only = { id }
 /** The most different things that one form may have sent. */
@@ -82,11 +84,11 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   dropEstimate: object(only),
   sendEstimate: object({ id, estimate: object({ ...bill, until: orNull(day), deposit: orNull(cash), replaces: orNull(list(id, seen)) }), day, ...seenTotal }),
   answerEstimate: object({ id, answer: oneOf('approved', 'changes', 'declined', 'withdrawn'), day, who: text(MAX.who), said: maybe(text(MAX.said)), due: maybe(orNull(day)) }),
-  undoAnswer: object(only),
+  undoAnswer: object({ id, line: maybe(orNull(id)) }),
   seeAnswer: object(only),
   saveDraft: object({ id, invoice: object({ ...bill, kind: maybe(kind) }) }),
   dropDraft: object(only),
-  sendInvoice: object({ id, invoice: object({ ...bill, kind }), day, due: day, ...seenTotal, seen: object({ asked: money, toAsk: money }) }),
+  sendInvoice: object({ id, invoice: object({ ...bill, kind }), day, due: day, ...seenTotal, seen: object({ asked: number(0, Number.MAX_SAFE_INTEGER / 100, 2), toAsk: number(0, Number.MAX_SAFE_INTEGER / 100, 2) }) }),
   voidInvoice: object(only),
   addPayment: object({ id, payment: object({ invoice: id, day, amount: cash, how: text(MAX.who) }), again: maybe(yes) }),
   removePayment: object(only),

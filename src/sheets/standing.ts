@@ -1,4 +1,4 @@
-import { approvedNow, depositDue, estimateState, finishedOf, invoiceState, isOwed, liveOf, moneyOf, pendingOf, totalOf } from '../domain/money.ts'
+import { approvedNow, depositDue, estimateState, finishedOf, invoiceState, isOwed, leftToBill, liveOf, moneyOf, pendingOf, totalOf } from '../domain/money.ts'
 import { linkOf, linkState } from '../domain/paper.ts'
 import { dayOf, zoneOf } from '../domain/time.ts'
 import type { Day, Estimate, Invoice, Lang, Order, State } from '../domain/types.ts'
@@ -91,7 +91,7 @@ export function standingOf({ lang, owner, today, short }: { lang: Lang; owner: S
     if (over) return tx(`Pagaron ${usd(over)} de más.`, `They paid ${usd(over)} too much.`)
     if (left) return paid ? tx(`Pagado ${usd(paid)}. Faltan ${usd(left)}`, `${usd(paid)} paid. ${usd(left)} left`) : tx(`Faltan ${usd(left)}`, `${usd(left)} left`)
     if (!paid) return null
-    return liveOf(owner, job.id, 'work').length && paid >= (price ?? 0) ? tx('Pagado', 'Paid') : tx(`Pagado ${usd(paid)}`, `${usd(paid)} paid`)
+    return liveOf(owner, job.id, 'work').length && !leftToBill(owner, job.id) ? tx('Pagado', 'Paid') : tx(`Pagado ${usd(paid)}`, `${usd(paid)} paid`)
   }
 
   /** The row Price of a job. Null while there is no price that stands. */

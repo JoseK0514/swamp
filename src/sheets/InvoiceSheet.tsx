@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { MAX } from '../domain/actions'
-import { approvedOf, balanceOf, creditsFor, draftToPay, invoiceState, leftToBill, moneyOf, restsOf, taxOf, toPayOf, totalOf } from '../domain/money'
+import { approvedOf, balanceOf, creditsFor, draftToPay, invoiceState, leftToBill, liveOf, moneyOf, restsOf, taxOf, toPayOf, totalOf } from '../domain/money'
 import { addDays } from '../domain/time'
 import { DEFAULTS, type Invoice } from '../domain/types'
 import { titleOf, useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { paperWords } from '../paperWords'
 import { newId, useStore } from '../store'
+import { goTo } from '../ui/back'
 import { useSay } from '../ui/bits'
 import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
 import { Finished, Line, LinkButton, Missing, More, PaperMenu, usePaper, useWhoSees } from './Finished'
@@ -53,6 +54,8 @@ function Draft({ id, job, deposit, onClose }: Omit<Props, 'paying'>) {
   if (!from) setFrom(now)
   const finish = async () => { if (!await save({ do: 'sendInvoice', id, invoice, day: sent, due, total: toPay, from: (from ?? now).total, seen: (from ?? now).seen })) setFrom(null) }
   const draft = { do: 'saveDraft' as const, id, invoice }
+  /** An invoice that somebody finished while this form was open. It often bills the same work. */
+  const [known] = useState(() => liveOf(owner, job).map((i) => i.id)), other = liveOf(owner, job).filter((i) => i.id !== id && !known.includes(i.id)).at(-1)
   const hint = first ? price === null ? undefined : tx(`Precio aprobado: ${usd(price)}`, `Approved price: ${usd(price)}`)
     : approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`
   return (
@@ -62,8 +65,13 @@ function Draft({ id, job, deposit, onClose }: Omit<Props, 'paying'>) {
       note={tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}
       footer={<>
         {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (await save({ do: 'dropDraft', id })) onClose() }}>{tx('Borrar', 'Delete')}</Button>}
-        <Button onClick={async (e) => { if (complete(e) && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
-        <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar factura', 'Finish invoice')}</Button>
+        {other ? <>
+          <Button busy={busy} onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar esta también', 'Finish this one too')}</Button>
+          <Button look="main" onClick={() => { onClose(); goTo(`job-${job}-paper-${other.id}`) }}>{tx(`Ver ${other.number}`, `See ${other.number}`)}</Button>
+        </> : <>
+          <Button onClick={async (e) => { if (complete(e) && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
+          <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar factura', 'Finish invoice')}</Button>
+        </>}
       </>}
     >
       <p className="text-soft">{titleOf(order)}</p>
@@ -80,6 +88,7 @@ function Draft({ id, job, deposit, onClose }: Omit<Props, 'paying'>) {
         <Field label={tx('Vence', 'Due')} type="date" required min={sent} value={due} onChange={(e) => setChosen(e.target.value)} />
       </More>
       <Missing invoice keep={!!old || invoice.amount > 0 || invoice.what !== title ? () => save(draft) : undefined} />
+      {other && <p role="alert" className="text-sm font-medium">{other.kind === 'deposit' ? tx(`Mientras tenías esto abierto se terminó la factura de depósito ${other.number}, de ${usd(totalOf(other))}.`, `Deposit invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`) : tx(`Mientras tenías esto abierto se terminó la factura ${other.number}, de ${usd(totalOf(other))}.`, `Invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`)}</p>}
       {trouble}
     </Sheet>
   )
