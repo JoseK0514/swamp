@@ -1,0 +1,135 @@
+import { CaretRightIcon, DotsThreeIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { Button as Base } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { linkOf, linkState, paperOf, type PaperView } from '../domain/paper'
+import type { Estimate, Invoice } from '../domain/types'
+import { titleOf, useLabels, usd } from '../labels'
+import { Speak, useLang } from '../lang'
+import { cn } from '../lib/utils'
+import { newId, useStore } from '../store'
+import { useAct, useSay } from '../ui/bits'
+import { goTo } from '../ui/back'
+import { Ask, Button, Facts, Over } from '../ui/kit'
+import { printable, PrintButton } from '../ui/Paper'
+import { PaperDoc } from '../ui/PaperDoc'
+import { hasMenu, ShareButton, useShare } from '../ui/Share'
+import { standingOf } from './standing'
+
+/** The sentences of `standingOf` for who is looking. Only an owner has them. */
+export function useStanding() {
+  const { view, today } = useStore()
+  const { lang } = useLang()
+  const { short } = useLabels()
+  return standingOf({ lang, owner: view.owner!, today, short })
+}
+
+/** A closed part of a form. Its summary says what is inside, and a wrong field opens it. */
+export function More({ summary, children }: { summary: string; children: ReactNode }) {
+  const { tx } = useLang()
+  const [open, setOpen] = useState(false)
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="flex flex-wrap items-center gap-x-3 text-sm"><CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 font-medium text-brand pointer-coarse:min-h-11"><CaretRightIcon aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />{tx('Más detalles', 'More details')}</CollapsibleTrigger>{!open && <span className="text-soft">{summary}</span>}</div>
+      <CollapsibleContent forceMount onInvalidCapture={() => setOpen(true)} className="pt-4 data-[state=closed]:hidden"><div className="grid gap-5 sm:grid-cols-2">{children}</div></CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** What the papers still need from Settings. It never stops anybody. `keep` saves the draft before the page changes, and says if it could. Without it nothing is written yet. */
+export function Missing({ invoice, keep }: { invoice?: boolean; keep?: () => Promise<boolean> }) {
+  const { view } = useStore()
+  const { tx } = useLang()
+  const set = view.owner!.settings[0]
+  const says = [!set?.phone && tx('Falta tu teléfono. Tus clientes lo buscan en el papel.', 'Your phone is missing. Customers look for it on the paper.'), invoice && !set?.howToPay && tx('Falta decir cómo pagarte.', 'Say how to pay you.')].filter(Boolean)
+  if (!says.length) return null
+  return <div className="text-sm"><p>{says.join(' ')}</p><Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={async () => { if (!keep || await keep()) goTo('settings') }}>{keep ? tx('Guardar borrador y abrir Ajustes', 'Save draft and open Settings') : tx('Abrir Ajustes', 'Open Settings')}</Button></div>
+}
+
+/** The sums of a draft. With large text on a phone an amount needs the whole line. */
+export const Sums = ({ children }: { children: ReactNode }) => <div className="max-[19rem]:[&_dl]:grid-cols-1"><Facts>{children}</Facts></div>
+
+/** A name and its answer on one line. The last one can be the strongest. */
+export const Line = ({ name, strong, children }: { name: ReactNode; strong?: boolean; children: ReactNode }) => <div className={cn('flex items-center justify-between gap-4 py-2', strong && 'text-base font-semibold')}><dt className={cn('min-w-0', !strong && 'text-soft')}>{name}</dt><dd className="shrink-0 text-right tabular-nums">{children}</dd></div>
+
+/** Everything about a finished paper that both kinds share. */
+export function usePaper(row: Estimate | Invoice) {
+  const { view, today } = useStore()
+  const owner = view.owner!, invoice = 'due' in row, standing = useStanding()
+  const says = invoice ? standing.invoice(row) : standing.estimate(row)
+  return { owner, says, days: standing.days(row, says.said), paper: paperOf(owner, invoice ? { invoice: row.id } : { estimate: row.id }, today)!, link: linkOf(owner, row.id), linked: linkState(owner, row.id), order: owner.orders.find((o) => o.id === row.job)! }
+}
+
+/** The first thing on a finished paper: the amount, one line of state, its other days, and the paper itself. `lines` goes with the days and `children` before the paper. */
+export function Finished({ row, amount, lines, children }: { row: Estimate | Invoice; amount: number; lines?: ReactNode; children?: ReactNode }) {
+  const { view } = useStore()
+  const { tx } = useLang()
+  const { says, days, paper, order } = usePaper(row)
+  const at = useRef<HTMLDivElement>(null)
+  // It took the place of the form, and the button that had the focus is gone.
+  useEffect(() => { const next = requestAnimationFrame(() => { if (document.activeElement === document.body || !document.activeElement?.closest('form')) at.current?.focus() }); return () => cancelAnimationFrame(next) }, [])
+  return (
+    <>
+      <div ref={at} tabIndex={-1} className="outline-none">
+        <p className="text-sm text-soft">{[titleOf(order), view.places.find((p) => p.id === order.place)?.name].filter(Boolean).join(', ')}</p>
+        <p className="mt-1.5 text-title font-semibold tabular-nums">{usd(amount)}</p>
+        <p aria-live="polite" className={cn('mt-0.5 whitespace-pre-line', says.bad && 'font-medium text-bad')}>{says.text}</p>
+      </div>
+      {(lines || days.length > 0) && <dl className="divide-y divide-line border-y border-line text-sm">{lines}{days.map((d) => <Line key={d.name} name={d.name}>{d.value}</Line>)}</dl>}
+      {children}
+      {paper.body ? <Collapsible>
+        <CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand pointer-coarse:min-h-11"><CaretRightIcon aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />{tx('Ver el papel', 'See the paper')}</CollapsibleTrigger>
+        <CollapsibleContent className="pt-3"><div lang={paper.lang} className="overflow-x-auto rounded-lg border border-line p-4 sm:p-5"><Speak lang={paper.lang}><PaperDoc paper={paper} /></Speak></div></CollapsibleContent>
+      </Collapsible> : <p className="text-sm whitespace-pre-line text-soft">{row.what}</p>}
+    </>
+  )
+}
+
+/** The three dots of a finished paper, at the left of its buttons. `children` are the ones of its kind. */
+export function PaperMenu({ row, children }: { row: Estimate | Invoice; children?: ReactNode }) {
+  const { tx } = useLang()
+  const { paper, link } = usePaper(row)
+  const { copy, field } = useShare(link, paper)
+  const say = useSay()
+  const print = useRef<HTMLSpanElement>(null)
+  const [stop, setStop] = useState(false)
+  const prints = printable(paper), copies = !!link && !!paper.body && hasMenu(), stops = !!link?.shared
+  if (!prints && !copies && !stops && !children) return null
+  return (
+    <>
+      {/* A message from before would cover the choices on a phone. */}
+      <DropdownMenu onOpenChange={(open) => { if (open) toast.dismiss() }}>
+        <DropdownMenuTrigger asChild><Base type="button" variant="ghost" size="icon" className="mr-auto -ml-2 pointer-coarse:min-w-11" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
+        <DropdownMenuContent align="start" side="top" className="min-w-52">
+          {prints && <DropdownMenuItem onSelect={() => print.current!.querySelector('button')!.click()}>{tx('Imprimir o guardar PDF', 'Print or save PDF')}</DropdownMenuItem>}
+          {copies && <DropdownMenuItem onSelect={async () => { if (await copy()) say(tx('Enlace copiado', 'Link copied')) }}>{tx('Copiar enlace', 'Copy link')}</DropdownMenuItem>}
+          {stops && <DropdownMenuItem onSelect={() => setStop(true)}>{tx('Dejar de compartir', 'Stop sharing')}</DropdownMenuItem>}
+          {children}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* The button that prints lives longer than the menu, which goes away with the tap. */}
+      <span ref={print} hidden>{prints && <PrintButton paper={paper} />}</span>
+      {field}
+      {stop && link && <Over><Ask title={tx('Dejar de compartir', 'Stop sharing')} yes={tx('Dejar de compartir', 'Stop sharing')} action={{ do: 'stopLink', id: link.id }} onClose={() => setStop(false)}>{tx('El enlace deja de funcionar para todos.', 'The link stops working for everyone.')}</Ask></Over>}
+    </>
+  )
+}
+
+/** Share link, Share again or Create link, whichever comes next for this paper. */
+export function LinkButton({ row, look }: { row: Estimate | Invoice; look?: 'main' | 'plain' }) {
+  const { tx } = useLang()
+  const act = useAct()
+  const { paper, link } = usePaper(row)
+  // Pressed again after a lost answer, it is the same new link.
+  const [fresh, setFresh] = useState(newId)
+  if (link) return <ShareButton link={link} paper={paper} look={look} again={!!link.shared} />
+  return <Button look={look} onClick={async () => { if (await act({ do: 'makeLink', id: fresh, ...('due' in row ? { invoice: row.id } : { estimate: row.id }) })) setFresh(newId()) }}>{tx('Crear enlace', 'Create link')}</Button>
+}
+
+/** Under the button that shares, before anybody shares. */
+export function useWhoSees(paper: PaperView) {
+  const { tx } = useLang()
+  return paper.kind === 'estimate' ? tx('Cualquiera con este enlace puede verlo y contestar.', 'Anyone with this link can see it and answer.') : tx('Cualquiera con este enlace puede verla.', 'Anyone with this link can see it.')
+}

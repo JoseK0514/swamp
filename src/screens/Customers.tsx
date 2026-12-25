@@ -1,13 +1,13 @@
-import { CaretRightIcon } from '@phosphor-icons/react'
+import { CaretRightIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { may } from '../domain/actions'
-import type { Place, SeenPlace } from '../domain/types'
+import { MAX, may } from '../domain/actions'
+import type { Lang, Place, SeenPlace } from '../domain/types'
 import { byNeed, isOpen } from '../domain/work'
 import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, MapLink, PhoneLink, Quiet, Rows } from '../ui/bits'
-import { Button, Field, Sheet, Tick, useSave } from '../ui/kit'
+import { Button, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
 import { JobRow } from './Jobs'
 
 export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onClose: () => void; onSaved?: (id: string) => void }) {
@@ -17,13 +17,16 @@ export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onC
   const home = useStore().view.owner?.settings[0]?.state ?? ''
   const [p, set] = useState<Omit<Place, 'id' | 'email' | 'lang'>>({ name: place?.name ?? '', town: place?.town ?? '', state: place?.state || home, zip: place?.zip ?? '', address: place?.address ?? '', contact: place?.contact ?? '', phone: place?.phone ?? '', active: place?.active ?? true })
   const field = (key: 'name' | 'town' | 'state' | 'zip' | 'address' | 'contact' | 'phone', label: string, more = {}) => <Field label={label} value={p[key]} onChange={(e) => set({ ...p, [key]: e.target.value })} {...more} />
+  const [email, setEmail] = useState(place?.email ?? ''), [lang, setLang] = useState<Lang>(place?.lang ?? 'en')
   // The state comes filled in. Alone it is not an address.
   const located = [p.address, p.town, p.zip].some((x) => x.trim())
   return (
-    <Sheet title={place ? place.name : tx('Cliente nuevo', 'New customer')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'savePlace', id, place: { ...p, state: located ? p.state.toUpperCase() : '' } })) { onSaved?.(id); onClose() } }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
+    <Sheet title={place ? place.name : tx('Cliente nuevo', 'New customer')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'savePlace', id, place: { ...p, state: located ? p.state.toUpperCase() : '', email: email.trim() || null, lang } })) { onSaved?.(id); onClose() } }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
       {field('name', tx('Nombre del cliente o del local', 'Customer or location name'), { required: true, maxLength: 120 })}
       <p className="text-sm text-soft">{tx('Lo demás es opcional.', 'The rest is optional.')}</p>
-      <div className="grid gap-5 sm:grid-cols-2">{field('contact', tx('Persona de contacto', 'Contact person'), { maxLength: 120 })}{field('phone', tx('Teléfono', 'Phone'), { type: 'tel', maxLength: 40 })}</div>
+      <div className="grid gap-5 sm:grid-cols-2">{field('contact', tx('Persona de contacto', 'Contact person'), { maxLength: 120 })}{field('phone', tx('Teléfono', 'Phone'), { type: 'tel', maxLength: 40 })}
+        <Field label={tx('Correo', 'Email')} type="email" maxLength={MAX.email} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Select label={tx('Idioma de sus papeles', 'Language of their papers')} value={lang} onChange={(e) => setLang(e.target.value as Lang)}><option value="es">Español</option><option value="en">English</option></Select></div>
       {field('address', tx('Dirección', 'Street address'), { maxLength: 300, autoComplete: 'off' })}
       {/* The city takes its own line when they do not fit, as with large text on a phone. */}
       <div className="flex flex-wrap gap-x-3 gap-y-5">{field('town', tx('Ciudad', 'City'), { maxLength: 80, className: 'min-w-0 flex-[1000_1_8rem]' })}<div className="flex min-w-0 flex-[1_1_11.75rem] flex-wrap gap-x-3 gap-y-5">{field('state', tx('Estado', 'State'), { className: 'min-w-0 flex-[1_1_4.5rem]', maxLength: 2, pattern: '[A-Za-z]{2}', title: tx('Dos letras, como TX', 'Two letters, like TX') })}{field('zip', 'ZIP', { className: 'min-w-0 flex-[1_1_6.5rem]', maxLength: 10, inputMode: 'numeric', pattern: '[0-9]{5}(-[0-9]{4})?', title: tx('Cinco números', 'Five digits') })}</div></div>
@@ -49,8 +52,9 @@ export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void
       <div className="flex flex-col items-start gap-2">
         {place.contact && <p>{place.contact}</p>}
         <PhoneLink place={place} />
+        {place.email && <a href={`mailto:${place.email}`} className="inline-flex min-h-6 max-w-full items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5"><EnvelopeSimpleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{place.email}</span></a>}
         <MapLink place={place} />
-        {!place.contact && !place.phone && !place.address && !place.town && <p className="text-soft">{tx('Sin teléfono ni dirección.', 'No phone or address yet.')}</p>}
+        {!place.contact && !place.phone && !place.email && !place.address && !place.town && <p className="text-soft">{tx('Sin teléfono ni dirección.', 'No phone or address yet.')}</p>}
       </div>
       <section onClick={(e) => { if ((e.target as Element).closest('a')) onClose() }}>
         <h3 className="mb-2 text-sm font-medium">{tx('Trabajos', 'Jobs')} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h3>
