@@ -36,6 +36,9 @@ const READ = `select ${NAMES.map((name) => list(name)).join(', ')}`
 /** What `paperOf` needs, and nothing else of the company. */
 const READ_JOB = `select ${list('settings')}, ${list('estimates', ' and job = $2')}, ${list('invoices', ' and job = $2')}, ${list('payments', ' and invoice in (select id from invoices where company = $1 and job = $2)')}`
 
+/** What `viewFor` needs to say who opens one photo. */
+const READ_PHOTO = `select ${list('settings')}, ${list('people')}, ${list('photos', ' and id = $2')}, ${list('visits', ' and id = (select visit from photos where company = $1 and id = $2)')}, ${list('orders', ' and id = (select v.job from photos p join visits v on v.company = p.company and v.id = p.visit where p.company = $1 and p.id = $2)')}`
+
 function readable(lists: Partial<Record<Name, Record<string, unknown>[]>>) {
   for (const row of Object.values(lists).flat()) {
     delete row.seq
@@ -48,6 +51,9 @@ function readable(lists: Partial<Record<Name, Record<string, unknown>[]>>) {
 export const load = async (db: Db, company: string) => readable((await db.query(READ, [company])).rows[0]) as State
 /** The papers and payments of one job, for its customer. */
 export const loadJob = async (db: Db, company: string, job: string) => readable((await db.query(READ_JOB, [company, job])).rows[0]) as Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments'>
+
+/** One photo with its visit and its job, and every other list empty. */
+export const loadPhoto = async (db: Db, company: string, photo: string): Promise<State> => ({ ...(Object.fromEntries(NAMES.map((name) => [name, []])) as unknown as State), ...(readable((await db.query(READ_PHOTO, [company, photo])).rows[0]) as Partial<State>) })
 
 /** A link that works, by its key. It is the only thing that says which company and job somebody without a session may see. */
 export interface Opened { company: string; id: string; estimate: string | null; invoice: string | null; job: string }
@@ -65,7 +71,7 @@ export async function save(db: pg.ClientBase, company: string, before: State, af
     if (gone.length) await db.query(`delete from ${name} where company = $1 and id = any($2)`, [company, gone])
   }
   for (const name of NAMES) {
-    if (name === 'photos') continue // The photo address saves the picture itself.
+    if (name === 'photos') continue // server/photos.ts saves them.
     const old = new Set(rows(before, name))
     const fields = TABLES[name]
     const sql = `insert into ${name} (company, ${fields.map(column).join(', ')}) values ($1, ${fields.map((_, i) => `$${i + 2}`).join(', ')}) on conflict (company, id) do update set ${fields.slice(1).map((f) => `${column(f)} = excluded.${column(f)}`).join(', ')}`

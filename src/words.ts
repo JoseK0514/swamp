@@ -1,4 +1,5 @@
 import { lineOf, nextVisit, type DueLine, type DueList, type Group, type Need, type Snag, type StartRow, type Next } from './domain/attention.ts'
+import { roomState, type Room } from './domain/files.ts'
 import { moneyOf } from './domain/money.ts'
 import { addDays, dayOf } from './domain/time.ts'
 import { CAUSES, type Cause, type CrewOrder, type Day, type Event, type Lang, type Task, type View, type Visit } from './domain/types.ts'
@@ -189,8 +190,22 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   /** Several visits, in a few words: "today, 6:30 PM and Sat, Dec 26, 7:00 AM". */
   const visitDays = (all: Pick<Visit, 'day' | 'time'>[]) => listed(all.map((v) => (v.day === today ? tx('hoy', 'today') + (v.time ? `, ${hour(v.time)}` : '') : moment(v.day, v.time))))
 
+  /** Down, so it never says that all of it is used while a photo still fits. */
+  const mb = (bytes: number) => `${Math.floor(bytes / 1e6)} MB`
+  /** What the photos and files take, and from 80% on what happens and what to do. */
+  const roomWords = (r: Room) => {
+    const state = roomState(r), used = tx(`Usan ${mb(r.used)} de ${mb(r.limit)}.`, `They use ${mb(r.used)} of ${mb(r.limit)}.`)
+    if (state === 'fine') return { used, what: null }
+    const now = state === 'full' ? tx('Ya no caben fotos ni archivos nuevos.', 'New photos and files don’t fit anymore.') : tx('Cuando se llene, nadie podrá añadir fotos ni archivos.', 'Once it’s full, nobody can add photos or files.')
+    return { used, what: `${now} ${tx('Borra archivos que ya no necesites en sus trabajos, o pide más espacio a quien te instaló el programa.', 'Delete files you no longer need from their jobs, or ask whoever set up the app for you for more space.')}` }
+  }
+  /** For Today, only when little is left. */
+  const roomLine = (r: Room): Line | null => {
+    const state = roomState(r)
+    return state === 'full' || state === 'last' ? { fact: state === 'full' ? tx('No caben más fotos ni archivos', 'There’s no room for more photos or files') : tx('Queda poco espacio para fotos y archivos', 'Little space left for photos and files'), rest: null, about: tx(`${mb(r.used)} de ${mb(r.limit)}. Mira qué hacer`, `${mb(r.used)} of ${mb(r.limit)}. See what to do`), bad: false, quiet: true, to: 'settings' } : null
+  }
   return {
-    visitDays, short, dated, hour, hours, hoursOn, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, jobs, grouped,
+    visitDays, short, dated, hour, hours, hoursOn, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, roomLine, roomWords, jobs, grouped,
     /** The fact and its reason in one sentence, for a screen reader or a single row. */
     sentence: (l: Line) => (l.rest ? `${l.fact}. ${l.rest}` : l.fact),
     /** For a choice of reasons, in their order. */

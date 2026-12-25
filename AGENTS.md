@@ -19,6 +19,8 @@ For small service companies anywhere in the United States. The mainland comes fi
 | What happens to words that somebody typed when the session ends or the phone takes the page away? | `src/ui/typed.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |
+| Where are the photos, and how much space is there? | `server/photos.ts`, `server/room.ts` and `roomState` in `src/domain/files.ts` |
+| How is the daily copy made, and restored? | `server/copies.ts` says when, `server/copy.ts` has the file itself |
 | How does it run online, and how is a database prepared? | `README.md`, `server/site.ts`, `server/vercel.ts` and `server/setup.ts` |
 
 ## Rules
@@ -74,6 +76,9 @@ For small service companies anywhere in the United States. The mainland comes fi
 - 401 says `signed-out` when there is no session and `left` when that person is not in the company any more. A session that ends keeps the page only while it has something typed (`keep`), and the sign-in opens over it. After signing out in any tab, after `left`, and when somebody else comes, nothing of the company stays on the screen or in the browser's storage. A new thing kept in the browser goes away in `leave` in `src/store.tsx` too.
 - `typed.ts` reads the forms themselves. A sheet that uses `Sheet`, and a form of a page, get it without doing anything. A field needs its label. A form that stays on the page after it is saved calls `asSaved`.
 - Each tab has its own company (`sessionStorage`). The phone remembers the last one that somebody chose, for a new tab.
+- A photo is in the storage (`key`), in the database (`data`), or in both. Read `data` first. Its place is written in `strays` before it is sent, and leaves that table together with the row that names it. What stays there a day is removed. Never remove a picture any other way, and never talk to the storage while a company is locked.
+- Photos and files share one limit (`roomOf`). It adds up all companies, because they share one storage. Only owners receive `room`.
+- A new table goes in the daily copy without doing anything. One that must stay out is named `auth_...`, or goes in `OUT` in `server/copy.ts`. Two tables cannot point to each other. The copy never has a picture, a session or a sign-in link.
 - Answers and logs never carry a database error's details, or say who may sign in.
 - Run all four test and build commands after a change. GitHub runs them too.
 

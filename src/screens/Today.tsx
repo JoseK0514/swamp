@@ -1,4 +1,4 @@
-import { CalendarPlusIcon, CaretRightIcon, ChatTextIcon, CheckCircleIcon, CircleIcon, ClockIcon, FileTextIcon, HourglassMediumIcon, MagnifyingGlassIcon, PauseIcon, NotePencilIcon, ReceiptIcon, UserPlusIcon, WarningIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { CalendarPlusIcon, CaretRightIcon, ChatTextIcon, CheckCircleIcon, CircleIcon, ClockIcon, FileTextIcon, FolderOpenIcon, HourglassMediumIcon, MagnifyingGlassIcon, PauseIcon, NotePencilIcon, ReceiptIcon, UserPlusIcon, WarningIcon, type Icon as Picture } from '@phosphor-icons/react'
 import { useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -90,7 +90,7 @@ function GivenRow({ task, onOpen }: { task: Task; onOpen: () => void }) {
 
 /** The order of a phone. A wide screen reads the same one, one column after the other. */
 export function Today() {
-  const { view, today } = useStore()
+  const { view, today, room } = useStore()
   const { tx } = useLang()
   const { full, words } = useLabels()
   const [adding, setAdding] = useState<'job' | 'person' | null>(null)
@@ -105,14 +105,17 @@ export function Today() {
     const own = l.of === 'todo' ? view.tasks.find((t) => t.id === l.task) : undefined
     return { key: l.key, line: words.dueLine(l), look: l.of === 'job' && l.snag ? WRONG[l.snag.why] : l.of === 'tasks' ? WarningIcon : l.of === 'task' && !l.one ? UserPlusIcon : ClockIcon, job: view.orders.find((o) => o.id === l.job), open: own && editsTodo(view.me, own) ? () => setTodo(own) : undefined }
   }
+  // Without room nobody can add a photo, so it goes before the jobs.
+  const tight = room && words.roomLine(room)
+  const needRows: Row[] = [...(tight ? [{ key: 'room', line: tight, look: FolderOpenIcon }] : []), ...needs.map((n) => ({ key: n.key, line: words.needLine(n), look: LOOK[n.why === 'group' ? n.of : n.why], job: n.why === 'group' || n.why === 'clash' ? undefined : view.orders.find((o) => o.id === n.job) }))]
   const lists = due && (() => {
     const { title, until, late } = words.dueTitle(due), empty = words.dueEmpty(due)
     return <>
       <Part title={<span>{title}{late && <>, <span className="text-bad">{late}</span></>}</span>} action={due.lines.length > 0 && <span className="text-xs text-soft">{until}</span>}>
         <Grow>{due.lines.length ? <Lines name="due" lines={due.lines.map(dueRow)} /> : <Quiet>{empty.text}{empty.noDate && <a href="#jobs-noDate" className="mt-1 flex min-h-6 items-center font-medium text-brand hover:underline pointer-coarse:-mb-3 pointer-coarse:min-h-11">{empty.noDate}</a>}</Quiet>}</Grow>
       </Part>
-      <Part title={tx('Te toca a ti', 'Needs you')} count={needs.length || undefined}>
-        <Grow>{needs.length ? <Lines name="needs" lines={needs.map((n) => ({ key: n.key, line: words.needLine(n), look: LOOK[n.why === 'group' ? n.of : n.why], job: n.why === 'group' || n.why === 'clash' ? undefined : view.orders.find((o) => o.id === n.job) }))} /> : <Quiet>{calm ? tx('Estás al día.', 'You’re all caught up.') : tx('Nada espera una decisión tuya.', 'Nothing is waiting for a decision.')}</Quiet>}</Grow>
+      <Part title={tx('Te toca a ti', 'Needs you')} count={needRows.length || undefined}>
+        <Grow>{needRows.length ? <Lines name="needs" lines={needRows} /> : <Quiet>{calm ? tx('Estás al día.', 'You’re all caught up.') : tx('Nada espera una decisión tuya.', 'Nothing is waiting for a decision.')}</Quiet>}</Grow>
       </Part>
       <Grow>{money && <a href="#money" className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg px-4 py-3 text-sm -outline-offset-2 hover:bg-muted"><span><span className="font-medium tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</a>}</Grow>
     </>

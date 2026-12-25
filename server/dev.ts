@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { loadEnv, type Connect, type Plugin } from 'vite'
-import { createPhotoApi, createWorkApi } from './api.ts'
+import { createWorkApi } from './api.ts'
+import { createCopyApi, siteCopy } from './copies.ts'
 import { createFileApi } from './files.ts'
 import { createPaperApi } from './paper.ts'
+import { createPhotoApi } from './photos.ts'
 import { fillExample, startPostgres } from './postgres.ts'
 import { createAuthApi, siteAuth, sitePaper } from './site.ts'
 import { blobStorage, diskStorage } from './storage.ts'
@@ -42,7 +44,7 @@ async function start(mode: string, host: string): Promise<Record<string, Api>> {
   const auth = siteAuth(pool, env)
   const disk = env.DATABASE_URL ? null : temporaryFiles()
   const storage = disk ?? blobStorage(env)
-  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
+  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth, Date.now, storage), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), copy: createCopyApi(pool, siteCopy(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
 }
 
 async function answer(api: Api, req: Connect.IncomingMessage, res: ServerResponse) {
@@ -62,7 +64,7 @@ export function workApi(): Plugin {
   let apis: Promise<Record<string, Api>> | undefined
   let mode = ''
   const serve = (middlewares: Connect.Server) => {
-    for (const name of ['work', 'photo', 'file', 'disk', 'paper', 'auth'])
+    for (const name of ['work', 'photo', 'file', 'disk', 'paper', 'copy', 'auth'])
       middlewares.use(`/api/${name}`, (req, res, next) => {
         apis ??= start(mode, req.headers.host!)
         apis.then((all) => (all[name] ? answer(all[name], req, res) : next())).catch(next)

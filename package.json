@@ -16,6 +16,7 @@
     "test:db": "vitest run --config server/vitest.config.ts --root .",
     "db:apply": "node --env-file-if-exists=.env.local server/setup.ts apply",
     "db:owner": "node --env-file-if-exists=.env.local server/setup.ts owner",
+    "db:restore": "node --env-file-if-exists=.env.local server/setup.ts restore",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

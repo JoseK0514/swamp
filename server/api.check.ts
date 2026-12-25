@@ -4,11 +4,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } fro
 import { MAX, type Action } from '../src/domain/actions.ts'
 import { seed, seedOther } from '../src/domain/seed.ts'
 import { finishEstimate, finishInvoice } from '../src/domain/test-paper.ts'
-import { createPhotoApi, createWorkApi, type Reply } from './api.ts'
+import { createWorkApi, type Reply } from './api.ts'
 import { createAuth } from './auth.ts'
 import { load as loadOf, locked } from './data.ts'
 import { createAuthApi } from './site.ts'
 import { DEFAULTS } from '../src/domain/types.ts'
+import { createPhotoApi } from './photos.ts'
 import { fillExample } from './postgres.ts'
 import { companyTables, watchedPool } from './test-db.ts'
 
@@ -437,9 +438,10 @@ describe('every table and every query', () => {
       `update orders set place = 'norte' where company = 'other'`,
     ]) await expect(admin.query(sql)).rejects.toThrow('foreign key')
   })
+  // Not in the copy of the whole database, which nobody of a company can ask for.
   it('is named with its company wherever the software is written', () => {
     const query = new RegExp(`\\b(from|into|update|join)\\s+((${tables.join('|')})\\b|\\$\\{\\w+\\})`)
-    const lines = ['server', 'api'].flatMap((d) => readdirSync(d).filter((f) => !/check|test-db/.test(f)).flatMap((f) => readFileSync(`${d}/${f}`, 'utf8').split('\n'))).filter((l) => query.test(l))
+    const lines = ['server', 'api'].flatMap((d) => readdirSync(d).filter((f) => !/check|test-db|^copy\.ts/.test(f)).flatMap((f) => readFileSync(`${d}/${f}`, 'utf8').split('\n'))).filter((l) => query.test(l))
     expect(lines.length).toBeGreaterThan(10)
     expect(lines.filter((l) => !/\bcompany\b/.test(l))).toEqual([])
   })

@@ -178,6 +178,24 @@ describe('npm run db:apply', () => {
       for (const [id, k, of] of [['c', key(3), `'e', null`], ['d', key(2), `null, 'n'`], ['f', key(4), `'e', 'n'`], ['g', 'short', `null, 'n'`]]) await expect(query(`insert into links (company, id, key, estimate, invoice) values ('main', '${id}', '${k}', ${of})`)).rejects.toThrow()
     } finally { await db.end() }
   })
+  it('keeps the photos from before 011 as they were, and lets the version before it go on', async () => {
+    await byHand(...files.filter((f) => f < '011'))
+    await query(`insert into companies (id, name) values ('main', 'Example') on conflict (id) do nothing;
+      insert into places (company, id, name, town, address, contact, phone, active) values ('main', 'p', 'Sample Bakery', '', '', '', '', true);
+      insert into orders (company, id, number, place, title, about, issued, crew, stage, note) values ('main', 'j', '', 'p', 'Tiles', '', '2026-05-01', '{}', 'open', '');
+      insert into visits (company, id, job, day, people, plan) values ('main', 'v1', 'j', '2026-06-01', '{}', '')`)
+    const before = `insert into photos (company, id, visit, size, data) values ('main', $, 'v1', 4, decode('ffd8ff01', 'hex')) on conflict do nothing`
+    await query(before.replace('$', `'old'`))
+    const was = await query('select company, id, visit, size, data from photos')
+    expect(await run('apply', '--from', '011')).toContain('Applied: 011')
+    expect(await query('select company, id, visit, size, data from photos')).toEqual(was)
+    await query(before.replace('$', `'during'`))
+    expect(await query('select id, key, stored, length(data) as bytes from photos order by id')).toEqual(['during', 'old'].map((id) => ({ id, key: null, stored: null, bytes: 4 })))
+    // A place and its hour go together.
+    for (const set of [`key = 'x'`, `stored = now()`]) await expect(query(`update photos set ${set}`)).rejects.toThrow('check constraint')
+    await query('delete from visits')
+    expect(await query('select * from strays')).toEqual([])
+  })
   it('refuses --from on an empty database', async () => expect(await run('apply', '--from', '003')).toMatch(/failed: .*empty/))
 })
 

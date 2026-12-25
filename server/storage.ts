@@ -1,11 +1,11 @@
-import { BlobNotFoundError, del, getDownloadUrl, head, issueSignedToken, parseStoreIdFromDelegationToken, presignUrl } from '@vercel/blob'
+import { BlobNotFoundError, del, get, getDownloadUrl, head, issueSignedToken, list, parseStoreIdFromDelegationToken, presignUrl, put } from '@vercel/blob'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ALLOWED, isPicture } from '../src/domain/files.ts'
 
-// Where the files themselves live. The database only keeps their names. Phones send and open them here directly, never through our server.
+// Where the files themselves live. The database only keeps their names. Phones send and open files here directly. Only the photos of visits and the daily copies go through our server.
 
 export interface Upload { url: string; method: 'PUT'; headers: Record<string, string> }
 export interface Storage {
@@ -17,6 +17,18 @@ export interface Storage {
   exists(key: string, type: string): Promise<number | null>
   /** Removing something that is not there is fine. */
   remove(key: string): Promise<void>
+  /** Keeps something that our server already has. */
+  write(key: string, type: string, data: Buffer): Promise<void>
+  /** All of it, or null when it is not there. */
+  read(key: string, type: string): Promise<Buffer | null>
+}
+/** Where the daily copies of the database go. Their names begin with `copies/`, and no address of the app opens one. */
+export interface Copies {
+  list(): Promise<{ name: string; size: number }[]>
+  write(name: string, data: Buffer): Promise<void>
+  /** From the storage itself, never from a cache. */
+  read(name: string): Promise<Buffer | null>
+  remove(names: string[]): Promise<void>
 }
 
 /** A slow phone needs time to begin a big file. */
@@ -33,16 +45,22 @@ const path = (key: string, type: string) => `${key}.${ENDINGS.find((e) => ALLOWE
 /** The version of the address that the installed @vercel/blob speaks. server/files.check.ts compares both. */
 const BLOB_VERSION = '13'
 
+type Env = Record<string, string | undefined>
+function blobAccount(env: Env) {
+  const { BLOB_READ_WRITE_TOKEN: token, BLOB_STORE_ID: storeId } = env
+  const who = env.VERCEL && storeId ? { storeId } : token ? { token } : null
+  // Without a limit the library keeps trying for minutes.
+  return who && ((seconds = 10) => ({ ...who, abortSignal: AbortSignal.timeout(seconds * 1000) }))
+}
+const allOf = async (found: Awaited<ReturnType<typeof get>>) => (found?.stream ? Buffer.from(await new Response(found.stream).arrayBuffer()) : null)
+
 /**
  * A private Vercel Blob store. Null when none is connected.
  * On Vercel, BLOB_STORE_ID is enough: the library adds the project's own short-lived identity. Anywhere else it needs BLOB_READ_WRITE_TOKEN.
  */
-export function blobStorage(env: Record<string, string | undefined>): Storage | null {
-  const { BLOB_READ_WRITE_TOKEN: token, BLOB_STORE_ID: storeId } = env
-  const who = env.VERCEL && storeId ? { storeId } : token ? { token } : null
-  if (!who) return null
-  // Without a limit the library keeps trying for minutes.
-  const now = () => ({ ...who, abortSignal: AbortSignal.timeout(10_000) })
+export function blobStorage(env: Env): Storage | null {
+  const now = blobAccount(env)
+  if (!now) return null
   return {
     async uploadUrl(key, type, size) {
       const limits = { pathname: path(key, type), allowedContentTypes: [type], maximumSizeInBytes: size }
@@ -65,6 +83,29 @@ export function blobStorage(env: Record<string, string | undefined>): Storage | 
     },
     // Only the key is known by then. Blob ignores the paths that are not there.
     remove: (key) => del(ENDINGS.map((e) => `${key}.${e}`), now()),
+    // The library tries again by itself, so its second try may find the first one there.
+    write: async (key, type, data) => void (await put(path(key, type), data, { ...now(25), access: 'private', contentType: type, addRandomSuffix: false, allowOverwrite: true })),
+    read: async (key, type) => allOf(await get(path(key, type), { ...now(), access: 'private' })),
+  }
+}
+
+/** In the same store, apart from the companies. */
+export function blobCopies(env: Env): Copies | null {
+  const now = blobAccount(env)
+  return now && {
+    async list() {
+      const all: { name: string; size: number }[] = []
+      for (let cursor: string | undefined, more = true; more;) {
+        const page = await list({ ...now(), prefix: 'copies/', cursor })
+        all.push(...page.blobs.map((b) => ({ name: b.pathname, size: b.size })))
+        cursor = page.cursor
+        more = page.hasMore
+      }
+      return all
+    },
+    write: async (name, data) => void (await put(name, data, { ...now(60), access: 'private', contentType: 'application/gzip', addRandomSuffix: false, allowOverwrite: true })),
+    read: async (name) => allOf(await get(name, { ...now(60), access: 'private', useCache: false })),
+    remove: (names) => del(names, now()),
   }
 }
 
@@ -92,6 +133,8 @@ export function diskStorage(folder: string, address: string, secret: string, clo
     downloadUrl: async (key, name, type) => signed({ can: 'GET', key, type, name }, OPEN_LIFE),
     exists: (key) => stat(file(key)).then((s) => s.size, () => null),
     remove: (key) => rm(file(key), { force: true }),
+    write: (key, _type, data) => writeFile(file(key), data),
+    read: (key) => readFile(file(key)).catch(() => null),
     async open(request) {
       const words = new URL(request.url).searchParams
       const given = Buffer.from(words.get('sign') ?? '')

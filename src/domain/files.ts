@@ -20,7 +20,17 @@ export const ALLOWED: Record<string, string> = {
   zip: 'application/zip',
 }
 export const MAX_FILE = 25 * 1024 ** 2
-export const MAX_COMPANY = 2 * 1024 ** 3
+// The free storage has 1 GB for all companies together, and one that passes it loses all of it for 30 days. What is left is for the daily copies.
+/** The photos and files of one company. */
+export const MAX_COMPANY = 600_000_000
+/** The photos and files of all companies. */
+export const MAX_STORE = 900_000_000
+/** The photos of one company that are in the database: without a storage, and from before there was one. */
+export const MAX_INSIDE = 300_000_000
+/** What the photos and files of a company take, and how much they may. The limit is lower when other companies fill the storage. */
+export interface Room { used: number; limit: number }
+/** From `low` on, Settings says what to do. From `last` on, Today asks for it too. `full`: a photo does not fit. */
+export const roomState = ({ used, limit }: Room): 'fine' | 'low' | 'last' | 'full' => (limit - used < 1_000_000 ? 'full' : used >= limit * 0.95 ? 'last' : used >= limit * 0.8 ? 'low' : 'fine')
 
 const ending = (name: string) => name.toLowerCase().match(/[^.]\.([a-z]+)$/)?.[1] ?? ''
 /** The type comes from the name. Phones and browsers do not agree on the type of a plan or a sheet. */
@@ -60,8 +70,8 @@ export function maySee(s: Pick<State, 'orders'>, person: Person, file: File): bo
   return file.ready && (person.role === 'owner' || (!file.private && !!jobOf(s, person, file.job)))
 }
 
-/** The first step: the row is saved before the file arrives. Trying again with the same id begins again, perhaps in another folder. */
-export function startFile(s: State, me: Person, file: Pick<File, 'id' | 'job' | 'folder' | 'name' | 'size' | 'private'>, now: Now): Result {
+/** The first step: the row is saved before the file arrives. Trying again with the same id begins again, perhaps in another folder. `room` counts the photos and the other companies too. */
+export function startFile(s: State, me: Person, file: Pick<File, 'id' | 'job' | 'folder' | 'name' | 'size' | 'private'>, now: Now, room?: Room): Result {
   const { id, job, folder, name, size } = file
   const old = s.files.find((f) => f.id === id), others = s.files.filter((f) => f !== old)
   if (old && (old.by !== me.id || old.job !== job || old.name !== name || old.size !== size)) return { ok: false, problem: 'gone' }
@@ -70,7 +80,8 @@ export function startFile(s: State, me: Person, file: Pick<File, 'id' | 'job' | 
   const type = typeOf(name)
   if (!type) return { ok: false, problem: 'fileType' }
   if (size < 1 || size > MAX_FILE) return { ok: false, problem: 'fileSize' }
-  if (others.reduce((n, f) => n + f.size, size) > MAX_COMPANY) return { ok: false, problem: 'full' }
+  const used = room ? room.used - (old?.size ?? 0) : others.reduce((n, f) => n + f.size, 0)
+  if (used + size > (room?.limit ?? MAX_COMPANY)) return { ok: false, problem: 'full' }
   return { ok: true, state: { ...s, files: [...others, { id, job, folder, name, type, size, by: me.id, at: now.at, private: file.private || (me.role === 'owner' && startsPrivate(name, folder)), ready: false }] } }
 }
 /** The last step, once the file is in its place. Only the person who sent it can finish it. */

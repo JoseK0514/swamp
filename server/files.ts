@@ -1,11 +1,12 @@
 import type pg from 'pg'
-import { finishFile, startFile } from '../src/domain/files.ts'
+import { finishFile, startFile, type Room } from '../src/domain/files.ts'
 import { nowFor } from '../src/domain/time.ts'
 import type { Now, Person, Problem, Result, State } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
 import { bodyOf, enter, guard, left, Refused, reply, sameSite, type Session } from './api.ts'
 import { load, locked, save } from './data.ts'
 import { BadInput, id, readFile } from './input.ts'
+import { roomOf } from './room.ts'
 import type { Storage, Upload } from './storage.ts'
 
 // The address for files. The row is saved first, the phone sends the file to the storage, and then it says so here.
@@ -33,11 +34,11 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
     const key = (file: string) => `${company}/${file}`
     const at = clock()
     const yesterday = new Date(at - DAY).toISOString()
-    const change = (rule: (s: State, me: Person, now: Now) => Result) =>
+    const change = (rule: (s: State, me: Person, now: Now, room: Room) => Result) =>
       locked(pool, company, async (db) => {
         const before = await load(db, company)
         const me = caller.me(before) ?? left()
-        const result = rule(before, me, nowFor(before, at))
+        const result = rule(before, me, nowFor(before, at), await roomOf(db, company, storage !== null, at))
         if (result.ok) await save(db, company, before, result.state)
         return { me, state: result.ok ? result.state : before, problem: result.ok ? undefined : result.problem }
       })
@@ -63,7 +64,7 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
     if (request.method === 'POST') {
       const wanted = read(readFile, await bodyOf(request))
       await clearUnfinished(pool, storage, company, yesterday)
-      const { state, problem } = await change((s, me, now) => startFile(s, me, wanted, now))
+      const { state, problem } = await change((s, me, now, room) => startFile(s, me, wanted, now, room))
       if (problem) return { upload: null, problem } satisfies Started
       const file = state.files.find((f) => f.id === wanted.id)!
       return { upload: file.ready ? null : await storage.uploadUrl(key(file.id), file.type, file.size) } satisfies Started
