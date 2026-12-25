@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Reply } from '../server/api'
+import type { OlderReply, Reply } from '../server/api'
 import { readAction, readPaper } from '../server/input'
 import { inOrder, untilNextDay } from './answers'
 import { act, type Action } from './domain/actions'
@@ -8,10 +8,11 @@ import { examples } from './domain/seed'
 import { answerByLink, paperOf, type PaperStore, type PaperView } from './domain/paper'
 import { dayOf, nowFor } from './domain/time'
 import type { Day, Lang, State, View } from './domain/types'
-import { viewFor } from './domain/view'
+import { unpack, viewFor } from './domain/view'
 import { exportZip, type ExportCheck } from './export'
 import { cleanName, fileUrl, sendFile, type SendOptions } from './files'
 import type { Failure } from './labels'
+import { olderJobs, type Older, type OlderQuery } from './older'
 import { dataUrl } from './ui/photos'
 import { forgetPlaces } from './ui/place'
 import { belongTo, dropKept, keep, readKept } from './ui/typed'
@@ -36,6 +37,10 @@ interface Store {
   fileUrl: (id: string) => string
   /** Prepares the lists of an owner, of a year or everything, and gives the address that downloads them. */
   takeData: (year: string | null, lang: Lang) => Promise<{ url: string; name: string } | Failure>
+  /** Brings an older job whole into `view`, where it stays while somebody works on it. The page of a job does it by itself. */
+  need: (job: string) => Promise<Failure | null>
+  /** Lists of older jobs, only while `view.older` says that there are some. */
+  older: { get: (query: OlderQuery) => Older | undefined; more: (query: OlderQuery) => Promise<Failure | null> }
   /** To another one of view.companies. Ids mean something else there, so it opens the first page. */
   switchCompany: (id: string) => void
   /** False when there was no connection. */
@@ -56,6 +61,8 @@ interface Store {
 }
 const Context = createContext<Store>(null!)
 export const useStore = () => useContext(Context)
+/** The same rows, with a list of older jobs in place of `view`. */
+export const With = ({ view, children }: { view: View; children: ReactNode }) => { const store = useStore(); return <Context value={{ ...store, view }}>{children}</Context> }
 export const newId = () => crypto.randomUUID()
 
 export function DemoStore({ children }: { children: ReactNode }) {
@@ -132,6 +139,9 @@ export function DemoStore({ children }: { children: ReactNode }) {
       const { name, data } = await exportZip(state(), year, now().today, lang)
       return { name, url: URL.createObjectURL(new Blob([data], { type: 'application/zip' })) }
     },
+    // The example has every job in its view.
+    need: async () => null,
+    older: { get: () => undefined, more: async () => null },
     switchCompany: (id) => { setWho({ me, company: id, asCustomer: false }); location.hash = 'today' },
     become: (id) => setWho(id === 'customer' ? { me: 'elena', company: 'main', asCustomer: true } : { me: id, company: 'main', asCustomer: false }),
   }
@@ -152,6 +162,8 @@ const inside = saved(() => localStorage, 'inside')
 /** Somebody signed out, here or in another tab. Without storage nobody knows. */
 const signedOut = () => { try { return localStorage.getItem('inside') === null } catch { return false } }
 const address = () => location.hash.slice(1) || 'today'
+/** The job of the address: #job-ID, #job-ID-paper-ID with one of its papers open, or #job-ID-note-ID at one of its comments. */
+export const jobIn = (screen: string): { job?: string; paper?: string } => { const [, job, paper] = screen.match(/^job-([\w-]+?)(?:-(?:paper|note)-([\w-]+))?$/) ?? []; return { job, paper } }
 
 type Refusal = 'signed-out' | 'left' | 'input' | 'noRoom' | 'gone' | 'locked' | 'offline'
 async function call<T = Reply>(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<T | Refusal> {
@@ -181,16 +193,32 @@ function live(draw: (next: (now: Now) => Now) => void) {
   let newest: Reply | null = null
   /** Null asks for the first one. The answer says which one it was. */
   let company = here.get() ?? last.get()
+  /** The last older jobs that somebody opened without going to their page. */
+  let needed: string[] = []
+  /** Older jobs come only when they are named, so every request says which ones this page has open. */
+  const open = () => [...new Set([jobIn(address()).job, ...needed])].filter((id) => id).join()
+  /** What the newest reading asked for. */
+  let carried = ''
+  const older = olderJobs<Failure>(async (query) => {
+    const r = await call<OlderReply>(company, '/api/work', { headers: { 'x-jobs': '', 'x-older': encodeURIComponent(JSON.stringify(query)) } })
+    // Only a reading decides who has to sign in.
+    if (r === 'signed-out' || r === 'left') { void refresh(); return 'signed-out' }
+    return r
+  })
+  /** Ids mean something else for the next person, or in the next company. */
+  const forget = () => { needed = []; older.clear() }
   /** How far the clock of this phone is from the one of the server. */
   let ahead = 0
 
   const order = inOrder<Reply, Failure>(async () => {
-    const asked = company, r = await call(asked, '/api/work')
+    carried = open()
+    const asked = company, r = await call(asked, '/api/work', { headers: { 'x-jobs': carried } })
     if (r !== 'left' || !asked || asked !== company) return r
     // They only left the company that this tab remembers. Ids mean something else in the next one.
     company = null
     for (const place of [here, last]) if (place.get() === asked) place.set(null)
-    const other = await call(null, '/api/work')
+    forget()
+    const other = await call(null, '/api/work', { headers: { 'x-jobs': '' } })
     if (typeof other !== 'string') location.hash = 'today'
     return other
   }, (r) => {
@@ -200,8 +228,10 @@ function live(draw: (next: (now: Now) => Now) => void) {
       return now.reply && keep(address()) ? put({ door: 'over', failed: false }) : leave('ended')
     }
     if (typeof r === 'string') return put({ failed: r === 'offline' })
-    const { companyId, me } = r.view, who = `${companyId} ${me.id}`, before = person.get(), other = before !== null && before !== who && now.next !== companyId
-    if (other) forgetPlaces()
+    const view = unpack(r.view), { companyId, me } = view, who = `${companyId} ${me.id}`, before = person.get(), other = before !== null && before !== who && now.next !== companyId
+    if (other) { forgetPlaces(); forget() }
+    // Some became old, or somebody opened one again.
+    else if (now.reply?.view.older?.jobs !== view.older?.jobs) older.clear()
     person.set(who)
     belongTo(who)
     const kept = readKept()
@@ -210,16 +240,16 @@ function live(draw: (next: (now: Now) => Now) => void) {
     here.set(company)
     inside.set('1')
     ahead = Date.now() - r.at
-    newest = r
     // Only a reading brings the room. After a change, the one from before stays until the next.
-    const room = r.room ?? (r.view.owner && now.reply?.view.companyId === companyId ? now.reply.room : undefined)
-    put({ reply: { ...r, room }, door: null, failed: false, next: null, round: now.round + Number(other) })
+    newest = { ...r, view, room: r.room ?? (view.owner && now.reply?.view.companyId === companyId ? now.reply.room : undefined) }
+    put({ reply: newest, door: null, failed: false, next: null, round: now.round + Number(other) })
   })
   const { refresh } = order
 
   /** Takes the page away. After signing out, nothing of the company stays on the screen or in this browser. */
   function leave(door: 'out' | 'ended') {
     order.restart()
+    forget()
     if (door === 'out') {
       company = null
       for (const place of [here, last, person, inside]) place.set(null)
@@ -236,9 +266,11 @@ function live(draw: (next: (now: Now) => Now) => void) {
   }
   const change = async (send: () => Promise<Reply | Failure>): Promise<Failure | null> => {
     const r = await order.change(send)
+    // It can have changed one of them, which was open.
+    if (now.reply?.view.older?.here.length) older.clear()
     return r === 'signed-out' || r === 'left' ? turnedAway() : typeof r === 'string' ? r : r.problem ?? null
   }
-  const post = (path: string, init: RequestInit, seconds?: number) => change(() => call(company, path, { method: 'POST', ...init }, seconds))
+  const post = (path: string, init: RequestInit, seconds?: number) => change(() => call(company, path, { method: 'POST', ...init, headers: { ...init.headers, 'x-jobs': open() } }, seconds))
 
   /** Another day began in the company since the last answer. */
   const newDay = () => !!now.reply && dayOf(Date.now() - ahead, now.reply.view.zone) !== now.reply.today
@@ -287,7 +319,7 @@ function live(draw: (next: (now: Now) => Now) => void) {
       // A picture cannot send a header.
       photo: (id: string) => `/api/photo?id=${id}&company=${company}`,
       addFile: (file: File, where: Omit<SendOptions, 'company'>) => {
-        const { done, stop } = sendFile(file, { ...where, company: company! })
+        const { done, stop } = sendFile(file, { ...where, company: company!, jobs: open() })
         return { done: change(() => done), stop }
       },
       fileUrl: (id: string) => fileUrl(id, company!),
@@ -297,8 +329,19 @@ function live(draw: (next: (now: Now) => Now) => void) {
         if (r === 'signed-out' || r === 'left') { const why = await turnedAway(); return why === 'offline' ? 'noExport' as const : why }
         return typeof r === 'string' ? 'noExport' as const : r.fits ? { url, name: r.name } : 'bigExport' as const
       },
+      need: async (id: string) => {
+        if (jobIn(address()).job !== id) needed = [id, ...needed.filter((x) => x !== id)].slice(0, 5)
+        // A change that was sent before this can take the place of the first reading, and its answer does not have the job.
+        for (const _ of [1, 2]) {
+          const r = await refresh(carried.split(',').includes(id))
+          if (r || newest?.view.orders.some((o) => o.id === id)) return r === 'left' ? 'signed-out' : r
+        }
+        return null
+      },
+      older,
       switchCompany: (id: string) => {
         company = id
+        forget()
         here.set(id)
         last.set(id)
         order.restart()

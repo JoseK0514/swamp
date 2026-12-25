@@ -4,7 +4,7 @@ import { nowFor } from '../src/domain/time.ts'
 import type { Now, Person, Problem, Result, State } from '../src/domain/types.ts'
 import { viewFor } from '../src/domain/view.ts'
 import { bodyOf, enter, guard, left, Refused, reply, sameSite, type Session } from './api.ts'
-import { load, locked, save } from './data.ts'
+import { loadFor, loadNamed, locked, save } from './data.ts'
 import { BadInput, id, readFile } from './input.ts'
 import { roomOf } from './room.ts'
 import type { Storage, Upload } from './storage.ts'
@@ -34,9 +34,9 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
     const key = (file: string) => `${company}/${file}`
     const at = clock()
     const yesterday = new Date(at - DAY).toISOString()
-    const change = (rule: (s: State, me: Person, now: Now, room: Room) => Result) =>
+    const change = (read: (db: pg.PoolClient) => Promise<State>, rule: (s: State, me: Person, now: Now, room: Room) => Result) =>
       locked(pool, company, async (db) => {
-        const before = await load(db, company)
+        const before = await read(db)
         const me = caller.me(before) ?? left()
         const result = rule(before, me, nowFor(before, at), await roomOf(db, company, storage !== null, at))
         if (result.ok) await save(db, company, before, result.state)
@@ -50,7 +50,7 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
     if (request.method === 'GET') {
       if (asked === null) return { on: storage !== null }
       const file = read(id, asked)
-      const state = await load(pool, company)
+      const state = await loadNamed(pool, company, [file])
       const seen = viewFor(state, caller.me(state) ?? left(), caller).files.find((f) => f.id === file)
       if (!seen) throw new Refused(404, 'file')
       if (!storage) throw new Refused(503, 'storage')
@@ -64,14 +64,14 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
     if (request.method === 'POST') {
       const wanted = read(readFile, await bodyOf(request))
       await clearUnfinished(pool, storage, company, yesterday)
-      const { state, problem } = await change((s, me, now, room) => startFile(s, me, wanted, now, room))
+      const { state, problem } = await change((db) => loadNamed(db, company, [wanted.id, wanted.job ?? '']), (s, me, now, room) => startFile(s, me, wanted, now, room))
       if (problem) return { upload: null, problem } satisfies Started
       const file = state.files.find((f) => f.id === wanted.id)!
       return { upload: file.ready ? null : await storage.uploadUrl(key(file.id), file.type, file.size) } satisfies Started
     }
 
     const file = read(id, asked)
-    const state = await load(pool, company)
+    const state = await loadFor(pool, caller, at, [file])
     const me = caller.me(state) ?? left()
     const row = state.files.find((f) => f.id === file && f.by === me.id)
     // An old one may be on its way out.
@@ -82,6 +82,6 @@ export const createFileApi = (pool: pg.Pool, auth: Session, storage: Storage | n
       if (size !== null && size !== row.size) await storage.remove(key(file))
       if (size !== row.size) throw new Refused(409, 'missing')
     }
-    const done = await change((s, who, now) => finishFile(s, who, file, now))
+    const done = await change((db) => loadFor(db, caller, at, [file]), (s, who, now) => finishFile(s, who, file, now))
     return reply(at, done.state, done.me, caller, done.problem)
   })

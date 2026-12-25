@@ -1,7 +1,7 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
 import { estimateState, finishedOf, invoiceState, paidOf, type Billing } from './domain/money'
 import { linkOf, type LinkState } from './domain/paper'
-import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
+import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, State, Task, Visit } from './domain/types'
 import { dayOf, zoneOf } from './domain/time'
 import { alone, lateBy, unknownBy, waiting } from './domain/work'
 import type { FileFailure } from './files'
@@ -138,8 +138,9 @@ export function useLabels() {
   }
   const taskDay = (t: Pick<Task, 'done' | 'due'>): Said | null => t.done ? { text: tx(`hecha ${short(t.done)}`, `done ${short(t.done)}`), bad: false }
     : t.due ? { text: t.due === today ? tx('para hoy', 'due today') : t.due < today ? tx(`era para el ${short(t.due)}`, `was due ${short(t.due)}`) : tx(`para el ${short(t.due)}`, `due ${short(t.due)}`), bad: t.due < today } : null
-  const invoiceLine = (i: Invoice): Said => {
-    const { payments, refunds } = view.owner!, state = invoiceState(payments, i, today), back = paidOf(refunds, i.id)
+  /** `from` has its payments: the owner's copy, or the one that brought an older job. */
+  const invoiceLine = (i: Invoice, from: Pick<State, 'payments' | 'refunds'> = view.owner!): Said => {
+    const { payments, refunds } = from, state = invoiceState(payments, i, today), back = paidOf(refunds, i.id)
     if (state === 'closed' || back) return { text: `${invoice[state]}. ${tx(`Pagaron ${usd(paidOf(payments, i.id))}`, `${usd(paidOf(payments, i.id))} paid`)}${back ? tx(`, devueltos ${usd(back)}`, `, ${usd(back)} returned`) : ''}`, bad: false }
     if (state === 'late') return { text: tx(`Venció el ${short(i.due!)}`, `Was due ${short(i.due!)}`), bad: true }
     return { text: (state === 'sent' || state === 'partial') && i.due ? `${invoice[state]}, ${tx('vence', 'due')} ${short(i.due)}` : invoice[state], bad: false }

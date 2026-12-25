@@ -131,9 +131,9 @@ export function moneyOf(s: Pick<State, 'estimates'> & Bills, o: Pick<Order, 'id'
 /** The estimate whose deposit nobody asked for yet. Null once the job has any live invoice, or one that closed with money. */
 export const depositDue = (s: Pick<State, 'estimates' | 'invoices'>, job: string): Estimate | null => (liveOf(s, job).length || closedOf(s, job).length ? null : approvedNow(s, job).filter((e) => e.deposit).at(-1) ?? null)
 
-/** The next number of the year: 2026-001 for an invoice, E2026-001 for an estimate. A voided one keeps its number, so none repeats. */
-export function nextNumber(rows: { number: string | null }[], day: Day, letter = '') {
+/** The next number of the year: 2026-001 for an invoice, E2026-001 for an estimate. A voided one keeps its number, so none repeats. `rest` has the highest ones of the papers that are not in this copy. */
+export function nextNumber(rows: { number: string | null }[], day: Day, letter = '', rest: State['rest'] = undefined) {
   const start = `${letter}${day.slice(0, 4)}-`
-  const used = rows.filter((r) => r.number?.startsWith(start)).map((r) => Number(r.number!.slice(start.length)))
+  const used = [...rows.map((r) => r.number), ...(rest?.numbers ?? [])].filter((n) => n?.startsWith(start)).map((n) => Number(n!.slice(start.length)))
   return `${start}${String(Math.max(0, ...used) + 1).padStart(3, '0')}`
 }

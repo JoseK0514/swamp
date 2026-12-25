@@ -18,6 +18,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 | Which answer shows when several are on their way, and when does an open page read again? | `src/answers.ts`, used by `live` in `src/store.tsx` |
 | What happens to words that somebody typed when the session ends or the phone takes the page away? | `src/ui/typed.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
+| Which jobs does a request read and send, and how do the older ones come? | `loadCurrent` and `loadOlder` in `server/data.ts`, `src/older.ts` and `src/ui/Older.tsx`. `server/older.check.ts` tries it with 5,000 jobs and prints how much is read and sent |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |
 | Where are the photos, and how much space is there? | `server/photos.ts`, `server/room.ts` and `roomState` in `src/domain/files.ts` |
 | How is the daily copy made, and restored? | `server/copies.ts` says when, `server/copy.ts` has the file itself |
@@ -72,6 +73,11 @@ For small service companies anywhere in the United States. The mainland comes fi
 - `moveOrder` moves a card. `begun` says that the work started. A visit from before the approval never sets it. `phaseOf` only reads it.
 - A change to a job writes its own line in `notes`, as a code and values, never a sentence. Lines about money are private.
 - Every table and query names its company. The checks fail when one does not. The tables for sign-in are shared.
+- A request has only the current jobs: open, closed in the last 90 days (`RECENT`), or, for an owner, with something left about money. `load` reads everything and is for copies and downloads, never for a request.
+- An action also loads every job that one of its ids names. A rule that looks at more than one job does not see the older ones, so it takes what it needs from `rest` (`Rest` in `src/domain/types.ts`), as `nextNumber` does. Test it in `server/older.check.ts` with an older job. The SQL of `LEFT` in `server/data.ts` says the same as `src/domain/money.ts`: change both together.
+- A manager and the crew never learn that an old job is here because it is not paid: `viewFor` takes it out (`left`).
+- `x-jobs` says which older jobs a page has open. The one in the address goes by itself, and `need` brings another one. A request without it is from a page before this and gets everything, for this release only.
+- A list of jobs uses `current` and `useOlder`, and a count says whether the older ones are in it.
 - Every change is a named action, checked in `server/input.ts`. New things bring their id, so a retry saves once.
 - The limits of every field are `MAX` in `src/domain/actions.ts`. The forms and `server/input.ts` use the same ones.
 - What an owner adds as a file starts private when its name speaks of money, or when nobody can tell what it is (`startsPrivate` in `src/domain/files.ts`). The server decides it, and the owner changes it in the file's row.

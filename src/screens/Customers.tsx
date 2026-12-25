@@ -3,14 +3,17 @@ import { useState } from 'react'
 import { MAX, may, type PlaceFields } from '../domain/actions'
 import type { Lang, Place, SeenPlace } from '../domain/types'
 import { byNeed, isOpen } from '../domain/work'
+import { current } from '../older'
 import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
 import { phoneOf } from '../phone'
-import { newId, useStore } from '../store'
+import { newId, useStore, With } from '../store'
 import { goTo } from '../ui/back'
 import { Bar, Mail, MapLink, PhoneLink, Quiet, Rows, useSay } from '../ui/bits'
 import { useSettle } from '../ui/flow'
 import { Button, Field, Frame, Over, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
+import { TryAgain, useOlder } from '../ui/Older'
+import { WaitRows } from '../ui/Waiting'
 import { JobRow } from './Jobs'
 
 export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onClose: () => void; onSaved?: (id: string) => void }) {
@@ -56,10 +59,12 @@ export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void
   const { view } = useStore()
   const { tx } = useLang()
   const [doing, setDoing] = useState<'edit' | 'job' | null>(null)
+  const older = useOlder({ place: id }), { list, more, failure, waits } = older
   const place = view.places.find((p) => p.id === id)
   if (!place) return null
   // The open ones first, then the last ones that were finished.
-  const jobs = view.orders.filter((o) => o.place === id).sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || (b.closed ?? '').localeCompare(a.closed ?? '') || byNeed(a, b))
+  const now = current(view, view.orders).filter((o) => o.place === id), was = new Set(older.jobs), left = older.total - (list?.view.orders.length ?? 0)
+  const jobs = [...now, ...was].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || (b.closed ?? '').localeCompare(a.closed ?? '') || byNeed(a, b))
   return <Frame>{doing === 'edit' ? <PlaceSheet place={place} onClose={onClose} /> : doing === 'job' ? <JobSheet place={id} onClose={onClose} /> : (
     <Sheet title={place.name} onClose={onClose} footer={may(view.me, 'savePlace') ? <><Button onClick={() => setDoing('edit')}>{tx('Editar', 'Edit')}</Button>{may(view.me, 'addOrder') && <Button look="main" icon="plus" onClick={() => setDoing('job')}>{tx('Trabajo nuevo', 'New job')}</Button>}</> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}>
       <div className="flex flex-col items-start gap-2">
@@ -77,8 +82,9 @@ export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void
         onClose()
         goTo(a.hash.slice(1))
       }}>
-        <h3 className="mb-2 text-sm font-medium">{tx('Trabajos', 'Jobs')} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h3>
-        {jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <p className="text-sm text-soft">{tx('Ningún trabajo todavía.', 'No jobs yet.')}</p>}
+        <h3 className="mb-2 text-sm font-medium">{tx('Trabajos', 'Jobs')} <span className="font-normal text-soft tabular-nums">{waits || failure ? '' : now.length + older.total || ''}</span></h3>
+        {jobs.length ? <Rows>{jobs.map((o) => (was.has(o) ? <With key={o.id} view={list!.view}><JobRow job={o} /></With> : <JobRow key={o.id} job={o} />))}</Rows> : !waits && !failure && <p className="text-sm text-soft">{tx('Ningún trabajo todavía.', 'No jobs yet.')}</p>}
+        {waits ? <div className={jobs.length ? 'pt-3' : undefined}><WaitRows says={tx('Buscando los anteriores', 'Looking for older jobs')} count={2} /></div> : failure ? <div className="pt-3"><TryAgain failure={failure} more={more} /></div> : left > 0 && <div className="pt-3"><Button onClick={more}>{tx(`Ver ${Math.min(left, 50)} más`, `Show ${Math.min(left, 50)} more`)}</Button></div>}
       </section>
     </Sheet>
   )}</Frame>

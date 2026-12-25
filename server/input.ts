@@ -135,6 +135,9 @@ export const readPaper: Check<PaperRequest> = (v) => {
   if (name === 'open') return { do: 'open', ...object({})(rest) }
   return name === 'answer' ? { do: 'answer', ...object({ id, answer: oneOf('approved', 'changes', 'declined'), name: plain(MAX.who), said: plain(MAX.said), total: money })(rest) } : fail()
 }
+/** Which older jobs: with all of these words (`names`: only in the number, the title and the customer), of a customer, with a person in the crew, with a visit in the week that begins that day, or with a finished invoice. `skip` are the ones that the page already has. */
+export interface OlderQuery { words?: string[]; names?: boolean; place?: string; who?: string; week?: string; paid?: boolean; skip?: number }
+export const readOlder: Check<OlderQuery> = object({ words: maybe(list(text(MAX.title, 1), 12)), names: maybe(yes), place: maybe(id), who: maybe(id), week: maybe(day), paid: maybe(yes), skip: maybe(number(0, 1e6)) })
 /** What a phone says about a file before sending it. src/domain/files.ts decides the rest. */
 export const readFile = object({ id, job: orNull(id), folder, name: fileName, type: text(200), size: number(0, Number.MAX_SAFE_INTEGER), private: yes })
 

@@ -19,6 +19,8 @@ export interface SendOptions {
   /** Without it, the folder decides, and for an owner also the name (startsPrivate). */
   private?: boolean
   company?: string
+  /** The older jobs that the page has open, for `x-jobs`. */
+  jobs?: string
   /** From 0 to 1. */
   onProgress?: (part: number) => void
 }
@@ -30,14 +32,14 @@ export const fileUrl = (id: string, company?: string) => address({ id, company }
 /** No bytes in this time means that the connection is gone. */
 const QUIET = 45_000
 
-async function ask<T>(method: string, url: string, company: string | undefined, body: unknown, stop?: AbortSignal): Promise<T | FileFailure> {
+async function ask<T>(method: string, url: string, { company, jobs }: Pick<SendOptions, 'company' | 'jobs'>, body: unknown, stop?: AbortSignal): Promise<T | FileFailure> {
   const limit = new AbortController()
   const end = () => limit.abort()
   const timer = setTimeout(end, 30_000)
   stop?.addEventListener('abort', end)
   try {
     if (stop?.aborted) return 'stopped'
-    const r = await fetch(url, { method, signal: limit.signal, headers: { ...(company && { 'x-company': company }), ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) })
+    const r = await fetch(url, { method, signal: limit.signal, headers: { ...(company && { 'x-company': company }), 'x-jobs': jobs ?? '', ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) })
     if (r.ok) return (await r.json()) as T
     return r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : r.status === 409 ? 'notSent' : r.status === 503 ? 'noStorage' : 'offline'
   } catch { return stop?.aborted ? 'stopped' : 'offline' } finally {
@@ -75,23 +77,23 @@ export function cleanName(name: string) {
   return clean.length > 200 ? clean.slice(0, 200 - end.length) + end : clean
 }
 
-export function sendFile(file: globalThis.File, { id, job, folder, company, onProgress = () => {}, ...rest }: SendOptions): Sending {
+export function sendFile(file: globalThis.File, { id, job, folder, company, jobs, onProgress = () => {}, ...rest }: SendOptions): Sending {
   const stop = new AbortController()
   let over = false
   const name = cleanName(file.name)
-  const url = fileUrl(id, company)
+  const url = fileUrl(id, company), who = { company, jobs }
 
   async function send(): Promise<Reply | FileFailure> {
     const type = typeOf(name)
     if (!type) return 'fileType'
     if (!file.size || file.size > MAX_FILE) return 'fileSize'
-    const started = await ask<Started>('POST', '/api/file', company, { id, job, folder, name, type, size: file.size, private: rest.private ?? privateByDefault(folder) }, stop.signal)
+    const started = await ask<Started>('POST', '/api/file', who, { id, job, folder, name, type, size: file.size, private: rest.private ?? privateByDefault(folder) }, stop.signal)
     if (typeof started === 'string') return started
     if (started.problem) return started.problem
     const sent = !started.upload || (await put(started.upload, file, stop.signal, onProgress))
     if (stop.signal.aborted) return 'stopped'
     // Asked even after a refusal: a file that arrived while the answer was lost cannot arrive twice.
-    const reply = await ask<Reply>('PUT', url, company, undefined, stop.signal)
+    const reply = await ask<Reply>('PUT', url, who, undefined, stop.signal)
     if (reply === 'notSent' && !sent) return 'offline'
     if (typeof reply !== 'string') onProgress(1)
     return typeof reply === 'string' ? reply : reply.problem ?? reply
@@ -103,7 +105,7 @@ export function sendFile(file: globalThis.File, { id, job, folder, company, onPr
       if (over || stop.signal.aborted) return
       stop.abort()
       // Its place is free at once. Without an answer, the server forgets it in a day.
-      void ask('POST', '/api/work', company, { do: 'removeFile', id })
+      void ask('POST', '/api/work', who, { do: 'removeFile', id })
     },
   }
 }

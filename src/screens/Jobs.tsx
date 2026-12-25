@@ -8,25 +8,29 @@ import { MAX, may, type Action, type Goal } from '../domain/actions'
 import { GROUPS, jobsOf, leftIn, mayOpen, type Only } from '../domain/attention'
 import { checkDay, checkRange } from '../domain/due'
 import { billingOf, moneyOf } from '../domain/money'
-import { runs, type Cause, type CrewOrder, type Visit } from '../domain/types'
+import { RECENT, runs, type Cause, type CrewOrder, type Visit } from '../domain/types'
 import { alone, byNeed, held, isOpen, phaseOf, PHASES, tasksOf, waiting, type Phase } from '../domain/work'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { JobSheet } from '../sheets/JobSheet'
 import { NewButton } from '../sheets/TodoSheet'
-import { useStore } from '../store'
+import { current, wordsOf } from '../older'
+import { useStore, With } from '../store'
 import { Bar, Face, Faces, Quiet, Rows, useAct, useSay } from '../ui/bits'
 import type { Board as BoardOf } from '../ui/Board'
 import { bring, Flow, Grow, settled, useSettle } from '../ui/flow'
 import { Button, Choices, Field, Sheet, Tabs, Tick, useSave, useSeen } from '../ui/kit'
 import { late, Late } from '../ui/Late'
 import { PhaseMark, TaskCount, TaskRing } from '../ui/Mark'
+import { TryAgain, useOlder, useTyped } from '../ui/Older'
 import { BackLink, useKept } from '../ui/place'
-import { WaitBoard } from '../ui/Waiting'
+import { WaitBoard, WaitRows } from '../ui/Waiting'
 
 const GOALS: Goal[] = ['todo', 'working', 'review', 'done']
 export const search = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+/** Every word has to be somewhere, as in the older jobs that the server looks for. */
+const hasWords = (words: string, texts: (string | undefined)[]) => { const all = search(texts.join(' ')); return search(words).split(/\s+/).every((w) => all.includes(w)) }
 
 /** Jobs on their way to another status. Every place that shows one has it there at once. If it is not saved, it goes back. */
 const going = new Map<string, Phase>()
@@ -243,6 +247,19 @@ export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolea
   )
 }
 
+/** Older jobs in their rows, with the button for the next ones. `open` is false until somebody asks for them. */
+function OlderJobs({ older, open = true, onOpen }: { older: ReturnType<typeof useOlder>; open?: boolean; onOpen?: () => void }) {
+  const { tx } = useLang()
+  const { list, jobs, total, more, failure, waits } = older, left = total - (list?.view.orders.length ?? 0)
+  return (
+    <>
+      {list && <With view={list.view}><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows></With>}
+      {!open ? <Button look="quiet" className="-ml-3" onClick={onOpen}>{tx('Ver los anteriores', 'Show older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> : waits ? <WaitRows says={tx('Buscando los anteriores', 'Looking for older jobs')} count={4} /> : failure ? <div className="pt-3"><TryAgain failure={failure} more={more} /></div>
+        : left > 0 && <div className="flex flex-wrap items-center gap-x-4 pt-3"><Button onClick={more}>{tx(`Ver ${Math.min(left, 50)} más`, `Show ${Math.min(left, 50)} more`)}</Button><span className="text-sm text-soft tabular-nums">{tx(`${jobs.length} de ${total}`, `${jobs.length} of ${total}`)}</span></div>}
+    </>
+  )
+}
+
 // The board brings the code for dragging, so a phone, which shows the list, never loads it.
 const Board = late(() => import('../ui/Board').then((m) => m.Board)) as unknown as typeof BoardOf
 const WIDE = matchMedia('(min-width: 64rem)')
@@ -291,9 +308,9 @@ function AllJobs() {
   const board = useWide() && !list
   const [adding, setAdding] = useState(false)
   const [old, setOld] = useKept('old', false)
-  const older = useRef<HTMLHeadingElement>(null)
+  const closedAt = useRef<HTMLHeadingElement>(null)
   const filtered = !!words.trim() || !!who
-  const matches = view.orders.filter((o) => (!who || o.crew.includes(who)) && search([o.number, o.title, view.places.find((p) => p.id === o.place)?.name].join(' ')).includes(search(words.trim())))
+  const matches = current(view, view.orders).filter((o) => (!who || o.crew.includes(who)) && hasWords(words, [o.number, o.title, view.places.find((p) => p.id === o.place)?.name]))
   const on = useGoing(), phaseNow = (o: CrewOrder) => on.get(o.id) ?? phaseOf(o)
   const at = (p: Phase) => matches.filter((o) => phaseNow(o) === p).sort((a, b) => (p === 'done' || p === 'cancelled' ? (b.closed ?? today).localeCompare(a.closed ?? today) : byNeed(a, b)))
   // A finished job stays on the board for 30 days, and until it is paid. The list has all of them.
@@ -305,14 +322,20 @@ function AllJobs() {
   const filter = useRef<HTMLInputElement>(null)
   // The button goes away with the filter. On a phone the field would open its keyboard.
   const clear = () => { setWords(''); setWho(''); if (matchMedia('(pointer: fine)').matches) filter.current?.focus({ preventScroll: true }) }
-  const nothing = !view.orders.length
+  // Older jobs come when somebody opens them, and a filter by words always looks in them too.
+  const some = view.older?.jobs ?? 0, [past, setPast] = useKept('past', false), typed = useTyped(words), said = wordsOf(typed)
+  const older = useOlder((old && past && !words && !board) || said.length ? { ...(said.length && { words: said, names: true }), ...(who && { who }) } : null)
+  const looking = some > 0 && !!words.trim() && (typed !== words || older.waits)
+  const jobsOf = (n: number) => `${n} ${n === 1 ? tx('trabajo', 'job') : tx('trabajos', 'jobs')}`, olderOf = (n: number, alone?: boolean) => (n === 1 ? tx(alone ? '1 trabajo anterior' : '1 anterior', alone ? '1 older job' : '1 older one') : tx(`${n} ${alone ? 'trabajos ' : ''}anteriores`, `${n} older ${alone ? 'jobs' : 'ones'}`))
+  const found = looking ? `${matches.length ? `${jobsOf(matches.length)}. ` : ''}${tx('Buscando en los anteriores', 'Looking in older jobs')}` : older.total ? (matches.length ? `${jobsOf(matches.length)} ${tx('y', 'and')} ${olderOf(older.total)}` : olderOf(older.total, true)) : some && !older.list ? `${jobsOf(matches.length)}${tx(', sin contar los anteriores', ', not counting older ones')}` : matches.length ? jobsOf(matches.length) : tx('Ningún trabajo coincide.', 'No job matches.')
+  const nothing = !view.orders.length && !some
   // The crew cannot do anything yet with a job that waits for its approval, so it comes last for them, as on Today.
   const groups = (all ? PHASES : [...PHASES].sort((a, b) => Number(a === 'quote') - Number(b === 'quote'))).map((p) => ({ p, jobs: at(p) })).filter((g) => g.jobs.length)
   const closed = (p: Phase) => p === 'done' || p === 'cancelled'
-  const seeOld = () => { setTurned(true); setList(true); setOld(true) }
+  const seeOld = () => { setTurned(true); setList(true); setOld(true); setPast(true) }
   // Only when somebody asks for them, and not when the page opens with them.
   const showed = useRef(old)
-  useEffect(() => { if (old && !showed.current) { older.current?.focus({ preventScroll: true }); settled(() => older.current && bring(older.current.parentElement!)) } showed.current = old }, [old])
+  useEffect(() => { if (old && !showed.current) { closedAt.current?.focus({ preventScroll: true }); settled(() => closedAt.current && bring(closedAt.current.parentElement!)) } showed.current = old }, [old])
   const workers = all ? view.people.filter((p) => view.orders.some((o) => o.crew.includes(p.id))) : []
   return (
     <div data-page className="flex min-h-full flex-col">
@@ -324,18 +347,19 @@ function AllJobs() {
         <label className="w-full sm:w-72"><span className="mb-1.5 block text-sm font-medium min-[19rem]:sr-only">{tx('Filtrar por trabajo o cliente', 'Filter by job or customer')}</span><span className="relative block"><FunnelSimpleIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-soft" /><Input ref={filter} type="search" className="pl-9 placeholder-shown:pr-1 max-[19rem]:placeholder:text-transparent" placeholder={tx('Filtrar por trabajo o cliente', 'Filter by job or customer')} value={words} onChange={(e) => setWords(e.target.value)} /></span></label>
         {workers.length > 1 && <fieldset className="max-sm:-ml-2 max-lg:mt-2"><legend className="sr-only">{tx('Persona', 'Person')}</legend><div className="flex flex-wrap items-center gap-1">{workers.map((p) => <button key={p.id} type="button" aria-pressed={who === p.id} aria-label={p.name} onClick={() => setWho(who === p.id ? '' : p.id)} className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm aria-pressed:bg-brand-wash aria-pressed:outline-2 aria-pressed:-outline-offset-2 aria-pressed:outline-brand hover:bg-muted focus-visible:outline-offset-2 pointer-coarse:h-11"><Face id={p.id} />{p.name.split(' ')[0]}</button>)}</div></fieldset>}
         {/* On a wide screen it goes beside the filter. On a narrow one it opens its own line. */}
-        <div className="max-lg:w-full"><Grow className="max-lg:pt-2">{filtered && <div className="flex flex-wrap items-center gap-x-2"><p role="status" className="text-sm text-soft">{(matches.length ? `${matches.length} ${matches.length === 1 ? tx('trabajo', 'job') : tx('trabajos', 'jobs')}` : tx('Ningún trabajo coincide.', 'No job matches.'))}</p><Button look="quiet" size="sm" onClick={clear}>{tx('Quitar filtro', 'Clear filter')}</Button></div>}</Grow></div>
+        <div className="max-lg:w-full"><Grow className="max-lg:pt-2">{filtered && <div className="flex flex-wrap items-center gap-x-2"><p role="status" className="text-sm text-soft">{found}</p><Button look="quiet" size="sm" onClick={clear}>{tx('Quitar filtro', 'Clear filter')}</Button></div>}</Grow></div>
       </div>}
       {nothing ? (
         <div className="grid grow place-content-center justify-items-center gap-4 px-6 py-20 text-center"><PhaseMark phase="working" className="size-12 text-brand" /><div><h2 className="text-base">{mayAdd ? tx('Crea tu primer trabajo', 'Create your first job') : tx('Todavía no tienes trabajos', 'You have no jobs yet')}</h2><p className="mt-1 max-w-sm text-soft">{mayAdd ? tx('Escribe qué hay que hacer y dónde. Lo demás puede esperar.', 'Write what needs doing and where. The rest can wait.') : tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</p></div>{mayAdd && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</div>
       ) : (
         <>
-          {board ? <div key="board" className={cn('flex min-h-0 grow flex-col', turned && 'arrive')}><Late wait={WaitBoard}><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
+          {board ? <div key="board" className={cn('flex min-h-0 grow flex-col', turned && 'arrive')}><Late wait={WaitBoard}><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && (some > 0 || !at(p).every(recent)) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
           : <div key="list" className={cn('px-4 pt-5 pb-8 md:px-6', turned && 'arrive')}>
             <Flow className="space-y-6">
-            {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === groups.find((g) => closed(g.p))?.p ? older : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
+            {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === groups.find((g) => closed(g.p))?.p ? closedAt : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
+            {some > 0 && (words ? looking || older.total > 0 || older.failure : old) && <section key="older"><h2 ref={groups.some((g) => closed(g.p)) ? undefined : closedAt} tabIndex={-1} className="flex items-center gap-2 text-sm outline-none">{tx('Trabajos anteriores', 'Older jobs')}<span className="font-normal text-soft tabular-nums">{words || who ? older.total || '' : some}</span></h2><p className="mb-2 text-xs text-soft">{view.owner ? tx(`Se cerraron hace más de ${RECENT} días y no les falta nada.`, `Closed more than ${RECENT} days ago, with nothing left to do.`) : tx(`Se cerraron hace más de ${RECENT} días.`, `Closed more than ${RECENT} days ago.`)}</p><OlderJobs older={older} open={past || !!words} onOpen={() => setPast(true)} /></section>}
             </Flow>
-            <Grow className="pt-6">{!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{all ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}</Grow>
+            <Grow className="pt-6">{!old && !words && (some > 0 || groups.some((g) => closed(g.p))) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{all ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}</Grow>
           </div>}
         </>
       )}

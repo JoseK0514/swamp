@@ -25,7 +25,9 @@ import { Icon as Named } from '../../ui/Icon'
 import { Ask, Button, Field, Sheet, useSave } from '../../ui/kit'
 import { PhaseMark, TaskCount } from '../../ui/Mark'
 import { BackLink } from '../../ui/place'
+import { TryAgain, useOlderJob } from '../../ui/Older'
 import { ShareButton } from '../../ui/Share'
+import { WaitJob } from '../../ui/Waiting'
 import { along, cameFrom, HoldSheet, MoveMenu, Urgent, useGoing, useMove, useResume } from '../Jobs'
 import { CustomerSheet } from '../Customers'
 import { Activity } from './Activity'
@@ -238,9 +240,10 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
     if (view.owner?.invoices.some((i) => i.id === paper && i.job === id)) setInvoice({ id: paper })
   }, [paper])
   const [some] = useState(() => (runs(view.me) ? cameFrom() : null))
-  const job = view.orders.find((o) => o.id === id)
+  const job = view.orders.find((o) => o.id === id), older = useOlderJob(id, !job)
   const all = runs(view.me), one = alone(view)
   const back = <Base asChild variant="ghost" className="-ml-3 text-soft"><BackLink to={some ? `jobs-${some}` : 'jobs'}><Named name="back" />{some ? only[some] : all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</BackLink></Base>
+  if (!job && older) return older === 'wait' ? <WaitJob says={tx('Abriendo el trabajo', 'Opening the job')} /> : <><Bar title={back} /><div className="px-4 py-6 md:px-6"><TryAgain {...older} /></div></>
   if (!job) return <><Bar title={back} /><div className="mx-auto max-w-md px-6 py-20 text-center"><h1>{tx('Este trabajo no está aquí', 'This job isn’t here')}</h1><p className="mt-2 text-soft">{tx('Lo cancelaron, o ya no estás en el equipo.', 'Someone cancelled it, or you’re no longer on its crew.')}</p></div></>
   const place = view.places.find((p) => p.id === job.place)!
   const now = phaseOf(job)
