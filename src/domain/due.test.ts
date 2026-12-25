@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { wordsFor } from '../words.ts'
 import { act, may, type Action } from './actions.ts'
-import { clashes, clashesOf, dueList, jobsOf, leftIn, lineOf, mayOpen, needsOf, nextStep, nextVisit, scheduleOf, shownOf, snagOf, startRows, todayOf } from './attention.ts'
+import { clashes, clashesAhead, clashesOf, dueList, jobsOf, leftIn, lineOf, mayOpen, needsOf, nextStep, nextVisit, scheduleOf, shownOf, snagOf, startRows, todayOf } from './attention.ts'
 import { asksWhy, checkDay, checkRange } from './due.ts'
 import { examples, seed } from './seed.ts'
 import { addDays, nowFor } from './time.ts'
@@ -207,6 +207,24 @@ describe('a clash', () => {
     expect([w.clashAt(c, 'v'), w.clashAt(c, 'w')]).toEqual(['Ben also has Job b, 1:00 to 2:00 AM on Sun, Jan 10', 'Ben also has Job a, 11:00 PM to 2:00 AM on Sat, Jan 9'])
     expect(es.clashAt(c, 'v')).toMatch(/^Ben también tiene Job b, 1:00.*a\.\s?m\. del dom, 10 ene$/)
     expect(w.needLine(c).about).toBe('Job a, 11:00 PM to 2:00 AM. Job b, 1:00 to 2:00 AM on Sun, Jan 10')
+  })
+  it('of any day to come is there for the visits themselves, while Today and the next step look at seven days', () => {
+    // The Sunday that closes one week and the Monday of the next, twelve weeks from now.
+    const sun = '2027-04-04', mon = '2027-04-05', night = { time: '23:00', minutes: 180 }, one = { time: '01:00', minutes: 60 }
+    const s = world({ orders: [job('a'), job('b', { place: 'p2' })], visits: [visit('v', 'a', sun, night), visit('w', 'b', mon, one), visit('x', 'a', '2027-01-16', { time: '10:00' }), visit('y', 'b', '2027-01-16', { time: '10:00' })] })
+    for (const me of [ana, max]) {
+      const v = viewFor(s, me)
+      expect(clashesAhead(v, FRI)).toMatchObject([{ visits: ['x', 'y'] }, { visits: ['v', 'w'], days: [sun, mon] }])
+      expect([needsOf(v, FRI).filter((n) => n.why === 'clash'), clashesOf(v, 'a', FRI), nextStep(v, v.orders[0], FRI)!.step]).toEqual([[], [], { do: 'start' }])
+      // One day later those of January are near enough, and what passed is over.
+      expect([clashesOf(v, 'a', SAT).length, clashesAhead(v, mon).length, clashesAhead(v, '2027-04-06').length]).toEqual([1, 1, 0])
+    }
+    expect(clashesAhead(viewFor(s, ben), FRI)).toEqual([])
+  })
+  it('finds every pair among many visits, and only those', () => {
+    const days = Array.from({ length: 300 }, (_, i) => addDays(FRI, i)), orders = Array.from({ length: 20 }, (_, i) => job(`j${i}`, { place: i % 2 ? 'p1' : 'p2' }))
+    const s = world({ orders, visits: days.flatMap((d) => orders.map((o, i) => visit(`${o.id} ${d}`, o.id, d, { time: `${String(i).padStart(2, '0')}:00`, minutes: i === 4 ? 90 : 60 }))) })
+    expect(clashesAhead(viewFor(s, ana), FRI).map((c) => c.visits)).toEqual(days.map((d) => [`j4 ${d}`, `j5 ${d}`]))
   })
   it('is never one line with others, and says it in Spanish', () => {
     const s = world({ orders: [job('a'), job('b', { place: 'p2' })], visits: ['08:00', '10:00', '12:00'].flatMap((time, i) => [visit(`v${i}`, 'a', SAT, { time, people: ['ben', 'eva'] }), visit(`w${i}`, 'b', SAT, { time, people: ['ben', 'eva'] })]) })
@@ -817,6 +835,23 @@ describe('the lines about prices, by link and by hand', () => {
     // What an owner or a manager writes is not news for them, and a comment that is gone is not either.
     expect(needs(run(start, max, FRI, { do: 'comment', id: 'c', job: 'a', text: 'Go at 9', private: false }), FRI)).toEqual(needs(start, FRI))
     expect(needs(run(asked, ben, FRI, { do: 'removeComment', id: 'c2' }), FRI)[0]).toBe('Ben wrote: “I am here”')
+  })
+  it('counts as read only the comments that were on the screen, and only of that job', () => {
+    const say = (id: string, of = 'a'): Action => ({ do: 'comment', id, job: of, text: `Words ${id}`, private: false })
+    const s = run(run(world({ orders: [job('a', { crew: ['ben'] }), job('b', { crew: ['ben'] })] }), ben, FRI, say('c1'), say('c2'), say('c3'), say('d1', 'b')), ana, FRI, { do: 'comment', id: 'own', job: 'a', text: 'Only owners', private: true })
+    const unread = (state: State) => state.notes.filter((n) => n.unseen).map((n) => n.id), read = (...notes: string[]): Action => ({ do: 'seeComments', id: 'a', notes })
+    for (const me of [ana, max]) {
+      expect(unread(run(s, me, FRI, read('c3')))).toEqual(['c1', 'c2', 'd1'])
+      // Today goes on with the last one that nobody read.
+      expect(needsOf(viewFor(run(s, me, FRI, read('c3')), me), FRI).flatMap((n) => (n.why === 'comment' ? [n.note] : []))).toEqual(expect.arrayContaining(['c2', 'd1']))
+      expect(unread(run(s, me, FRI, read('c1', 'c3'), read('c1')))).toEqual(['c2', 'd1'])
+      // One of another job, one that is gone, and none.
+      for (const a of [read('d1'), read('gone'), read('own'), read()]) expect(run(s, me, FRI, a).notes).toEqual(s.notes)
+      // A page from before this does not say which ones.
+      expect(unread(run(s, me, FRI, { do: 'seeComments', id: 'a' }))).toEqual(['d1'])
+    }
+    expect(problem(s, ben, FRI, read('c1'))).toBe('notAllowed')
+    expect(viewFor(run(s, max, FRI, read('c3')), ben).notes.some((n) => n.unseen)).toBe(false)
   })
   it('says when the customer got a reminder of a late invoice', () => {
     const says = (shared: string | null) => needs(world({ orders: [job('a', { stage: 'done', closed: '2026-12-01' })], invoices: [{ id: 'i', job: 'a', number: '2027-001', what: '', amount: 50, taxRate: null, sent: '2026-12-01', due: '2027-01-04', void: false, ...BILL }], links: [{ id: 'l', key: 'k', estimate: null, invoice: 'i', shared, opened: null, off: false }] }), FRI)

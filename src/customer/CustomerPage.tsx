@@ -87,7 +87,11 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
   }, [step])
   useEffect(() => { if (problem) show() }, [problem])
   useEffect(() => {
-    if (now === 'done') { said.current?.focus({ preventScroll: true }); return show() }
+    if (now === 'done') {
+      said.current?.focus({ preventScroll: true })
+      // An approval adds a line to the paper. It starts to open in the next picture, and only then `settled` can wait for it.
+      return void requestAnimationFrame(() => requestAnimationFrame(show))
+    }
     if (!now) return
     // Their answer did not count, and the reason is over the paper.
     scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
@@ -180,7 +184,7 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
                 <div key="done" className="arrive flex items-start gap-x-4 gap-y-3 py-3 max-[19rem]:flex-wrap">
                   <Done big />
                   <div className="min-w-0 space-y-3">
-                    <p ref={said} tabIndex={-1} className="outline-none"><span className="block text-title font-semibold tracking-[-0.02em]">{arrived}</span> <span className="mt-1 block text-base">{news}</span></p>
+                    <p ref={said} tabIndex={-1}><span className="block text-title font-semibold tracking-[-0.02em]">{arrived}</span> <span className="mt-1 block text-base">{news}</span></p>
                     {state === 'approved' && b.deposit && <p>{w.depositComes(b.deposit)}</p>}
                     <p>{w.page.mistake}</p>
                     {call}

@@ -96,8 +96,8 @@ export type Action =
   /** This person opened a visit that had changed. */
   | { do: 'seeVisit'; id: string }
   | { do: 'comment'; id: string; job: string; text: string; private: boolean }
-  /** Somebody who runs the work read what the crew wrote in this job. */
-  | { do: 'seeComments'; id: string }
+  /** Somebody who runs the work read these comments of the crew in this job. Without `notes` it is a page from before this, and counts all of them. */
+  | { do: 'seeComments'; id: string; notes?: string[] }
   | { do: 'removeComment'; id: string }
   | { do: 'removeFile'; id: string }
   /** Every phone of this person needs a new link. It changes nothing here: the server ends the sessions (server/sessions.ts). Their own, and for an owner those of anybody in the company. */
@@ -488,7 +488,10 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const row: Note = { id: a.id, job: a.job, by: me.id, at: now.at, kind: 'comment', text: a.text, data: null, private: a.private, unseen: me.role === 'crew' }
       return yes({ notes: [...s.notes, row] })
     }
-    case 'seeComments': return yes(s.notes.some((n) => n.job === a.id && n.unseen) ? { notes: s.notes.map((n) => (n.job === a.id && n.unseen ? { ...n, unseen: false } : n)) } : {})
+    case 'seeComments': {
+      const read = (n: Note) => n.unseen && n.job === a.id && (!a.notes || a.notes.includes(n.id))
+      return yes(s.notes.some(read) ? { notes: s.notes.map((n) => (read(n) ? { ...n, unseen: false } : n)) } : {})
+    }
     case 'removeComment': {
       const n = find(s.notes, a.id)
       if (!n) return yes({})

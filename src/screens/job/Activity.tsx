@@ -15,6 +15,7 @@ import { Places } from '../../ui/flow'
 import { Ask, Button, Tabs } from '../../ui/kit'
 import { PhaseMark } from '../../ui/Mark'
 import { useKept } from '../../ui/place'
+import { EVERY, filled, reader, screenNow } from '../../ui/read'
 import { asSaved } from '../../ui/typed'
 
 // Comments and history in one line of time. The structure is Activity Feed, 21st.dev/@felipemenezes098/components/comment-thread-3.
@@ -23,17 +24,9 @@ const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIc
 
 /** `fresh`: it was written while somebody looks. */
 function Line({ note, fresh }: { note: Note; fresh: boolean }) {
-  const { view, send } = useStore()
+  const { view } = useStore()
   /** It stays marked while they look, also once it counts as read. */
-  const [isNew] = useState(note.unseen), at = useRef<HTMLLIElement>(null)
-  // Read means that it was on the screen for a moment. Opening the job is not enough: this list is far down on a phone.
-  useEffect(() => {
-    if (!note.unseen) return
-    let wait = 0
-    const seen = new IntersectionObserver(([x]) => { clearTimeout(wait); if (x.isIntersecting) wait = window.setTimeout(() => void send({ do: 'seeComments', id: note.job }), 1000) }, { threshold: 0.6 })
-    seen.observe(at.current!)
-    return () => { clearTimeout(wait); seen.disconnect() }
-  }, [note.unseen])
+  const [isNew] = useState(note.unseen)
   const { tx } = useLang()
   const { event, when, byWhom } = useLabels()
   const [asking, setAsking] = useState(false)
@@ -49,7 +42,7 @@ function Line({ note, fresh }: { note: Note; fresh: boolean }) {
     )
   }
   return (
-    <li ref={at} id={`note-${note.id}`} className={cn('group relative flex scroll-my-6 gap-3 pb-5 data-sliding:bg-transparent', fresh && 'arrive')}>
+    <li id={`note-${note.id}`} className={cn('group relative flex scroll-my-6 gap-3 pb-5 data-sliding:bg-transparent', fresh && 'arrive')}>
       <Face id={note.by ?? ''} className="z-1 size-7 ring-4 ring-white" />
       <div className="min-w-0 grow">
         <p className="flex min-h-7 items-center gap-2 text-sm max-[19rem]:flex-wrap"><span className="font-medium max-[19rem]:basis-full">{name}</span>{isNew && <span className="text-xs font-medium text-brand">{tx('Sin leer', 'Unread')}</span>}<time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx(`Borrar el comentario de ${name}, ${when(note.at)}`, `Delete the comment by ${name}, ${when(note.at)}`)} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
@@ -59,6 +52,23 @@ function Line({ note, fresh }: { note: Note; fresh: boolean }) {
       {asking && <Ask title={tx('Borrar el comentario', 'Delete the comment')} yes={tx('Borrar comentario', 'Delete comment')} action={{ do: 'removeComment', id: note.id }} onClose={() => setAsking(false)}><span className="line-clamp-4 whitespace-pre-line">{note.text}</span></Ask>}
     </li>
   )
+}
+
+/** Read means that it was on the screen for a moment. Opening the job is not enough: this list is far down on a phone. */
+function useRead(job: string, notes: Note[]) {
+  const { send } = useStore()
+  const unread = useRef<string[]>([])
+  unread.current = notes.filter((n) => n.unseen).map((n) => n.id)
+  const some = unread.current.length > 0
+  useEffect(() => {
+    if (!some) return
+    const read = reader(async (notes) => !(await send({ do: 'seeComments', id: job, notes })))
+    const look = () => { const screen = screenNow(); read.look(performance.now(), screen ? unread.current.filter((id) => { const line = document.getElementById(`note-${id}`); return line && filled(line.getBoundingClientRect(), screen) }) : []) }
+    const turned = () => { look(); if (document.visibilityState === 'hidden') read.end() }
+    const timer = setInterval(look, EVERY)
+    document.addEventListener('visibilitychange', turned)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', turned); read.end() }
+  }, [some, job])
 }
 
 interface Draft { text: string; secret: boolean; id: string; /** It was sent once, and the answer may be lost. */ tried: boolean }
@@ -84,6 +94,7 @@ export function Activity({ job }: { job: string }) {
   useEffect(() => { if (posted) done(id) }, [posted, id])
   const [only, setOnly] = useKept<'all' | 'comments'>('activity', 'all')
   const notes = notesOf(view, job).filter((n) => only === 'all' || n.kind === 'comment').reverse()
+  useRead(job, notes)
   const list = useRef<HTMLOListElement>(null), box = useRef<HTMLFormElement>(null)
   // An empty box is a new comment, and what the switch says is how it starts.
   useEffect(() => { if (!text) asSaved(box.current!) }, [id])

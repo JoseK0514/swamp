@@ -275,7 +275,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
     }
   }
   const sharing = owner && step?.do === 'share' ? { link: linkOf(owner, step.paper), paper: paperOf(owner, { [step.kind]: step.paper }, today) } : null
-  // It goes where its button is: up here when the main one fixes it, and otherwise with its visit.
+  // It goes where its button is: up here when the main one fixes it, and otherwise with its visit. The main one looks at the next seven days, and each visit at any day.
   const clash = fixed ? undefined : clashesOf(view, id, today)[0], twice = clash && step?.do === 'plan' && step.visit && clash.visits.includes(step.visit) ? { ...clash, visit: step.visit } : undefined
   const also = () => (next?.also === 'back' ? setOpen('back') : start())
   const reporting = step?.do === 'report', planning = step?.do === 'plan'

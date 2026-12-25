@@ -120,13 +120,14 @@ export function Today() {
       <Grow>{money && <a href="#money" className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg px-4 py-3 text-sm -outline-offset-2 hover:bg-muted"><span><span className="font-medium tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</a>}</Grow>
     </>
   })()
+  const clashes = needs.filter((n) => n.why === 'clash')
   const schedule = <Part title={tx('Agenda de hoy', 'Today’s schedule')} count={now.length || undefined}>
-    <Grow>{now.length || next ? <Rows>{now.map((v) => <VisitRow key={v.id} visit={v} onReport={() => setReport(v)} />)}{next && <VisitRow key={next.id} visit={next} next />}</Rows>
+    <Grow>{now.length || next ? <Rows>{now.map((v) => <VisitRow clashes={clashes} key={v.id} visit={v} onReport={() => setReport(v)} />)}{next && <VisitRow clashes={clashes} key={next.id} visit={next} next />}</Rows>
       : <Quiet>{due ? tx('Nadie tiene visitas hoy. Planea una desde un trabajo.', 'No one has a visit today. Plan one from a job.') : tx('No tienes visitas hoy.', 'You have no visits today.')}</Quiet>}</Grow>
   </Part>
   // These parts are there only while they have something, and the ones under them make room.
-  const unwritten = <Grow>{missing.length > 0 && <Part title={tx('Faltan informes', 'Missing reports')} count={missing.length}><Rows>{missing.map((v) => <VisitRow key={v.id} visit={v} dated onReport={() => setReport(v)} />)}</Rows></Part>}</Grow>
-  const news = <Grow>{changed.length > 0 && <Part title={tx('Visitas que cambiaron', 'Changed visits')} count={changed.length}><Rows>{changed.map((v) => <VisitRow key={v.id} visit={v} dated />)}</Rows></Part>}</Grow>
+  const unwritten = <Grow>{missing.length > 0 && <Part title={tx('Faltan informes', 'Missing reports')} count={missing.length}><Rows>{missing.map((v) => <VisitRow clashes={clashes} key={v.id} visit={v} dated onReport={() => setReport(v)} />)}</Rows></Part>}</Grow>
+  const news = <Grow>{changed.length > 0 && <Part title={tx('Visitas que cambiaron', 'Changed visits')} count={changed.length}><Rows>{changed.map((v) => <VisitRow clashes={clashes} key={v.id} visit={v} dated />)}</Rows></Part>}</Grow>
   const list = tasks.length > 0 && <Rows>{tasks.map((t) => <MyTask key={t.id} task={t} onFinish={() => setFinished((ids) => [...ids, t.id])} onOpen={() => setTodo(t)} />)}</Rows>
   // Before the first job there are three things to do, and an empty list would be a fourth.
   const todos = runs(view.me) && (list || !start) && <Part title={tx('Mis pendientes', 'My to-dos')} count={mine.length || undefined} action={<AddTodo />}><Grow>{list || <Quiet>{tx('No tienes pendientes.', 'You have no to-dos.')}</Quiet>}</Grow></Part>

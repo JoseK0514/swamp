@@ -1,9 +1,9 @@
 import { ArrowClockwiseIcon, CalendarPlusIcon, CheckIcon, DotsThreeIcon, PencilSimpleIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { may } from '../../domain/actions'
-import { clashesOf } from '../../domain/attention'
+import { clashesAhead, type Clash } from '../../domain/attention'
 import { runs, type CrewOrder, type Visit } from '../../domain/types'
 import { isOpen, visitsOf } from '../../domain/work'
 import { useLabels } from '../../labels'
@@ -52,11 +52,11 @@ function Photo({ src, alt, onOpen, onFailed }: { src: string; alt: string; onOpe
 /** The overlap that the top of the page says, and the visit that its button changes. */
 export interface Said { key: string; visit: string }
 
-function VisitEntry({ visit, fixed, changed, said, onReport }: { said?: Said; visit: Visit; fixed: boolean; changed: string | null; onReport: () => void }) {
+function VisitEntry({ visit, clashes, fixed, changed, said, onReport }: { said?: Said; visit: Visit; clashes: Clash[]; fixed: boolean; changed: string | null; onReport: () => void }) {
   const { view, today, photo } = useStore()
   const { tx } = useLang()
   const { full, words } = useLabels()
-  const clash = visit.report === null ? clashesOf(view, visit.job, today).find((c) => c.visits.includes(visit.id) && c.key !== said?.key) : undefined, fixes = !!clash && !fixed && said?.visit !== visit.id
+  const clash = visit.report === null ? clashes.find((c) => c.visits.includes(visit.id) && c.key !== said?.key) : undefined, fixes = !!clash && !fixed && said?.visit !== visit.id
   const [open, setOpen] = useState<'plan' | 'remove' | null>(null)
   const [shown, setShown] = useState<{ id: string; /** Its width for each unit of height. */ shape: number } | null>(null)
   const [lost, setLost] = useState<string[]>([])
@@ -105,13 +105,13 @@ function VisitEntry({ visit, fixed, changed, said, onReport }: { said?: Said; vi
 
 /** The visits of a job, the newest first. `here` is today's visit without a report, and `reporting`: the main button already writes one. */
 export function Visits({ job, here, reporting, said, onReport, onPlan }: { said?: Said; job: CrewOrder; here?: Visit; reporting: boolean; onReport: (visit?: Visit) => void; onPlan: () => void }) {
-  const { view } = useStore()
+  const { view, today } = useStore()
   const { tx } = useLang()
-  const changed = useChanges(job.id)
+  const changed = useChanges(job.id), clashes = useMemo(() => clashesAhead(view, today), [view, today])
   const all = runs(view.me), fixed = !isOpen(job), visits = visitsOf(view, job.id).reverse()
   return (
     <Part title={tx('Visitas', 'Visits')} count={visits.length || undefined} action={!fixed && <span className="flex flex-wrap justify-end">{!here && !reporting && <Button look="quiet" size="sm" icon="camera" className="sm:hidden" onClick={() => onReport(here)}>{tx('Informe', 'Report')}</Button>}{all && <Button look="quiet" size="sm" icon="plus" onClick={onPlan}>{tx('Planear', 'Plan')}</Button>}</span>}>
-      <Grow>{visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} said={said} visit={v} fixed={fixed} changed={changed(v)} onReport={() => onReport(v)} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : all ? tx('Planea la primera visita y saldrá en la agenda.', 'Plan the first visit and it will be on the schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}</Grow>
+      <Grow>{visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} said={said} visit={v} clashes={clashes} fixed={fixed} changed={changed(v)} onReport={() => onReport(v)} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : all ? tx('Planea la primera visita y saldrá en la agenda.', 'Plan the first visit and it will be on the schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}</Grow>
     </Part>
   )
 }

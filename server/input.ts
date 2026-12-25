@@ -121,7 +121,7 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
     return a.report || a.photos?.length || typeof a.from === 'string' ? a : fail()
   },
   seeVisit: object(only),
-  seeComments: object(only),
+  seeComments: object({ id, notes: maybe(list(id, seen)) }),
   comment: object({ id, job: id, text: text(MAX.comment, 1), private: yes }),
   removeComment: object(only),
   editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),

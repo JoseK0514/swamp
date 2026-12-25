@@ -1,10 +1,10 @@
-import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CircleNotchIcon, CurrencyDollarIcon, DevicesIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { AddressBookIcon, ArrowClockwiseIcon, CalendarBlankIcon, CaretDownIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CircleNotchIcon, CurrencyDollarIcon, DevicesIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { toast } from 'sonner'
 import signature from './assets/nevora-field.svg'
 import { Button as Base } from '@/components/ui/button'
 import { useCommandState } from 'cmdk'
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Toaster, useFloor } from '@/components/ui/sonner'
@@ -23,11 +23,13 @@ import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
 import { editsTodo, TodoSheet } from './sheets/TodoSheet'
 import { SignIn, SignInOver } from './SignIn'
-import { current, wordsOf } from './older'
+import { current, leftOf, wordsOf } from './older'
+import { foundLine } from './words'
 import { DEMO, DemoStore, jobIn, LiveStore, useStore } from './store'
 import { Face, useSay } from './ui/bits'
 import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
+import { asksToFind, MAC } from './ui/keys'
 import { Ask, Button, Sheet } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
 import { useOlder, useTyped } from './ui/Older'
@@ -64,17 +66,39 @@ const finds = (words: string, texts: string[]) => {
   const all = search(texts.join(' ')), digits = all.replace(/\D/g, '')
   return search(words).split(/\s+/).every((w) => all.includes(w) || (/^[\d().+-]{4,}$/.test(w) && digits.includes(w.replace(/\D/g, ''))))
 }
-/** Says how many there are to whoever cannot see the list. */
-function Found({ looking }: { looking: boolean }) {
+/** The row that brings the next older jobs, or asks for them again. It is not one of the results: with `forceMount` the list does not count it. */
+const MORE = 'more older'
+/** Says how many there are to whoever cannot see the list. `rows` are the ones that it counts and are not results. */
+function Found({ says, rows, ...rest }: { says: string | null; rows: number; left: number; more: string }) {
   const { tx } = useLang()
-  const typed = useCommandState((s) => s.search.trim()), count = useCommandState((s) => s.filtered.count)
-  return <p role="status" className="sr-only">{!typed || looking ? '' : !count ? tx('Nada coincide.', 'Nothing matches.') : count === 1 ? tx('1 resultado', '1 result') : tx(`${count} resultados`, `${count} results`)}</p>
+  const typed = useCommandState((s) => s.search.trim()), count = useCommandState((s) => s.filtered.count) - rows
+  return <p role="status" className="sr-only">{!typed ? '' : says ?? foundLine(tx, { count, ...rest })}</p>
+}
+/** Nothing is in the list. */
+function None({ rows, children }: { rows: number; children: string }) {
+  return useCommandState((s) => s.filtered.count) > rows ? null : <p aria-hidden="true" className="py-6 text-center text-sm">{children}</p>
+}
+/** Older jobs that somebody asked for. `had` are the ones that were there, and `on` says if the arrows were still on that row when the answer came. */
+interface Asked { had: string[]; on: boolean }
+/** The first one that comes takes the place of the row that asked, also for the arrows, so they go on from there and not from the top. */
+function Arrived({ asked, jobs }: { asked: RefObject<Asked | null>; jobs: string[] }) {
+  // It looks again each time that the list counts, because a row is there only after that.
+  useCommandState((s) => s.filtered.count)
+  useEffect(() => {
+    const first = asked.current?.on && jobs.find((id) => !asked.current!.had.includes(id)), row = first && document.querySelector(`[cmdk-item][data-value="older ${first}"]`)
+    if (!row) return
+    asked.current = null
+    // As a mouse does it. The list has no other way that also tells a screen reader.
+    row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    row.scrollIntoView({ block: 'nearest' })
+  })
+  return null
 }
 interface Finds { onClose: () => void; onCustomer: (id: string) => void; onTodo: (t: Task) => void }
 function Find({ onClose, onCustomer, onTodo }: Finds) {
   const { view } = useStore()
   const { tx } = useLang()
-  const { words: said } = useLabels()
+  const { words: said, problem } = useLabels()
   const place = (id?: string) => view.places.find((p) => p.id === id)
   const job = (id: string | null) => view.orders.find((o) => o.id === id)
   const go = (id: string) => { onClose(); goTo(`job-${id}`) }
@@ -82,22 +106,48 @@ function Find({ onClose, onCustomer, onTodo }: Finds) {
   // The older jobs come a moment later, after everything else, so nothing that is already there moves.
   const [typed, setTyped] = useState(''), still = useTyped(typed), asked = still.trim().length > 1 ? wordsOf(still) : []
   const older = useOlder(asked.length ? { words: asked } : null), was = older.list?.view, looking = !!view.older?.jobs && typed.trim().length > 1 && (typed !== still || older.waits)
+  // While somebody types, what is there is about the words from before. So it offers no more of them.
+  const left = looking ? 0 : leftOf(older.list), why = looking || !older.failure ? '' : older.failure === 'offline' ? tx('Sin conexión para buscar en los trabajos anteriores.', 'No connection to look in older jobs.') : problem[older.failure]
+  const query = asked.join(' '), [asking, setAsking] = useState<string | null>(null), busy = asking === query, list = useRef<HTMLDivElement>(null), wait = useRef<Asked | null>(null), last = useRef(query)
+  last.current = query
+  const next = async () => {
+    if (busy) return
+    setAsking(query)
+    const mine: Asked = { had: older.jobs.map((o) => o.id), on: false }, failed = await older.more()
+    mine.on = !failed && last.current === query && list.current?.querySelector('[aria-selected=true]')?.getAttribute('data-value') === MORE
+    if (mine.on) wait.current = mine
+    setAsking((now) => (now === query ? null : now))
+  }
+  // Its reason takes one more line than the button.
+  useEffect(() => { if (why && !busy) list.current?.querySelector(`[data-value="${MORE}"][aria-selected=true]`)?.scrollIntoView({ block: 'nearest' }) }, [why, busy])
   // The phone goes under the name when both do not fit.
   const words = (big: string, small?: string, phone?: string) => <span className="flex min-w-0 grow flex-wrap justify-between gap-x-3"><span className="min-w-[min(100%,8rem)] flex-1 wrap-anywhere"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>{phone && <span className="tabular-nums">{phone}</span>}</span>
+  const rows = was ? older.jobs.map((o) => { const p = was.places.find((x) => x.id === o.place), texts = [o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? ''], files = was.files.filter((f) => f.job === o.id).map((f) => f.name); return <CommandItem key={o.id} value={`older ${o.id}`} keywords={[...texts, ...files]} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, [p?.name, !finds(still.trim(), texts) && files.find((f) => finds(still.trim(), [...texts, f]))].filter(Boolean).join('. '))}</CommandItem> }) : []
+  const goes = !looking && (busy || left > 0 || !!why), alone = goes && !rows.length, few = Math.min(left, 50)
   return (
-    <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
+    <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)} onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }}>
       {/* With large text the field is too short for these words, so they are over it. */}
       <p aria-hidden="true" className="px-3 pt-3 text-sm text-soft min-[26rem]:hidden">{tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')}</p>
-      <CommandInput value={typed} onValueChange={setTyped} placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
-      <Found looking={looking} />
-      <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
-        <CommandEmpty aria-hidden="true">{looking ? tx('Buscando en los trabajos anteriores', 'Looking in older jobs') : older.failure ? tx('Nada coincide. Sin conexión para buscar en los anteriores.', 'Nothing matches. No connection to look in older jobs.') : tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
+      {/* The list takes Ctrl K as one row up. In a field of a Mac it deletes until the end of the line. */}
+      <CommandInput value={typed} onValueChange={setTyped} onKeyDown={(e) => { if (e.ctrlKey && e.key.toLowerCase() === 'k' && !asksToFind(e.nativeEvent)) e.stopPropagation() }} placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
+      <Found rows={Number(alone)} left={left} more={why || (view.older?.jobs && typed.trim().length === 1 ? tx('Escribe más para buscar en los trabajos anteriores.', 'Type more to look in older jobs.') : '')} says={looking ? '' : busy ? tx('Buscando más trabajos anteriores.', 'Looking for more older jobs.') : null} />
+      <Arrived asked={wait} jobs={older.jobs.map((o) => o.id)} />
+      {/* The next jobs come under the finger or the key that asked for them. A second tap, or Enter held down, must not open one. */}
+      <CommandList ref={list} onClickCapture={(e) => { if (e.detail > 1) e.stopPropagation() }} label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
+        <None rows={Number(alone)}>{looking || busy ? tx('Buscando en los trabajos anteriores', 'Looking in older jobs') : tx('Nada coincide.', 'Nothing matches.')}</None>
         <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>
         <CommandGroup heading={tx('Trabajos', 'Jobs')}>{current(view, view.orders).map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
         {/* Only the ones that this person may see are in their copy. Whoever cannot change it finds it on Today. */}
         <CommandGroup heading={tx('Pendientes', 'To-dos')}>{view.tasks.filter((t) => !t.job && !t.done).map((t) => <CommandItem key={t.id} value={`todo ${t.id}`} keywords={[t.what, said.name(t.who)]} onSelect={() => { onClose(); if (editsTodo(view.me, t)) onTodo(t); else goTo('today') }} className={row}><CheckSquareIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(t.what, [said.name(t.who), said.dayOf(t)?.text].filter(Boolean).join('. '))}</CommandItem>)}</CommandGroup>
         <CommandGroup heading={tx('Archivos', 'Files')}>{view.files.flatMap((f) => { const o = job(f.job); return o ? [<CommandItem key={f.id} value={`file ${f.id}`} keywords={[f.name]} onSelect={() => go(o.id)} className={row}><FileIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(f.name, o.title)}</CommandItem>] : [] })}</CommandGroup>
-        {was && older.jobs.length > 0 && <CommandGroup heading={older.total > older.jobs.length ? tx(`Trabajos anteriores, ${older.jobs.length} de ${older.total}`, `Older jobs, ${older.jobs.length} of ${older.total}`) : tx('Trabajos anteriores', 'Older jobs')}>{older.jobs.map((o) => { const p = was.places.find((x) => x.id === o.place), texts = [o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? ''], files = was.files.filter((f) => f.job === o.id).map((f) => f.name); return <CommandItem key={o.id} value={`older ${o.id}`} keywords={[...texts, ...files]} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, [p?.name, !finds(still.trim(), texts) && files.find((f) => finds(still.trim(), [...texts, f]))].filter(Boolean).join('. '))}</CommandItem> })}</CommandGroup>}
+        {(rows.length > 0 || alone) && <CommandGroup heading={older.total > older.jobs.length ? tx(`Trabajos anteriores, ${older.jobs.length} de ${older.total}`, `Older jobs, ${older.jobs.length} of ${older.total}`) : tx('Trabajos anteriores', 'Older jobs')}>
+          {rows}
+          {/* It keeps the focus in the field. Alone in its group it counts for the list, or the list would hide it. */}
+          {goes && <CommandItem key={alone ? 'alone' : 'next'} value={MORE} forceMount={!alone} keywords={[typed]} aria-busy={busy || undefined} onMouseDown={(e) => e.preventDefault()} onSelect={() => void next()} className={row}>
+            {busy ? <CircleNotchIcon aria-hidden="true" className="mt-0.5 size-4 animate-spin text-soft" /> : why ? <ArrowClockwiseIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" /> : <CaretDownIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />}
+            {busy ? words(tx('Buscando más', 'Looking for more')) : why ? words(tx('Intentar otra vez', 'Try again'), why) : words(few === 1 ? tx('Ver 1 trabajo anterior más', 'Show 1 more older job') : tx(`Ver ${few} trabajos anteriores más`, `Show ${few} more older jobs`))}
+          </CommandItem>}
+        </CommandGroup>}
       </CommandList>
     </Command>
   )
@@ -226,7 +276,7 @@ function Pages() {
     at?.focus({ preventScroll: true })
   }, [now])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); /* A key held down repeats itself. Over an open sheet it would leave the page and what is written there. */ if (!e.repeat) setFinding((on) => !on && !document.querySelector('[role=dialog][data-state=open]')) } }
+    const key = (e: KeyboardEvent) => { if (asksToFind(e)) { e.preventDefault(); /* A key held down repeats itself. Over an open sheet it would leave the page and what is written there. */ if (!e.repeat) setFinding((on) => !on && !document.querySelector('[role=dialog][data-state=open]')) } }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
@@ -250,7 +300,7 @@ function Pages() {
         <div className={FRAME.top}><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" className={LARGE} aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
         <div className={FRAME.side}>
           <Company />
-          <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
+          <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{MAC ? '⌘' : 'Ctrl '}K</kbd></button>
           <nav aria-label={tx('Secciones', 'Sections')} className="flex flex-col gap-0.5">
             {places.map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-ink/75 hover:bg-ink/5 aria-[current]:bg-ink/7 aria-[current]:text-ink"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className={`shrink-0 size-[1.125rem] ${here === to ? 'text-brand' : ''}`} />{name}</a>)}
           </nav>

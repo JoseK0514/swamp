@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { seed } from './domain/seed'
 import type { State, View } from './domain/types'
 import { pack, unpack, viewFor } from './domain/view'
-import { current, olderJobs, wordsOf, type OlderQuery } from './older'
+import { current, leftOf, olderJobs, wordsOf, type OlderQuery } from './older'
+import { foundLine } from './words'
 
 const s = seed('2026-06-15'), at = { company: 'main', companies: [] }
 const as = (id: string, state = s) => viewFor(state, state.people.find((p) => p.id === id)!, at)
@@ -58,5 +59,30 @@ describe('the older jobs that the page asked for', () => {
     expect(wordsOf('')).toEqual([])
     expect(wordsOf('a '.repeat(500))).toHaveLength(12)
     expect(() => encodeURIComponent(wordsOf('😀'.repeat(300)).join())).not.toThrow()
+  })
+})
+
+describe('what the search says to whoever cannot see it', () => {
+  const says = (it: Partial<Parameters<typeof foundLine>[1]>, lang: 'en' | 'es' = 'en') => foundLine((es, en) => (lang === 'es' ? es : en), { count: 0, left: 0, more: '', ...it })
+  it('counts also the older jobs that are not in the list yet', () => {
+    expect([says({}), says({ count: 1 }), says({ count: 53 })]).toEqual(['Nothing matches.', '1 result', '53 results'])
+    // Totals of 51, 100 and 163, with 50 and then 100 of them here.
+    expect([[50, 1], [50, 50], [50, 113], [100, 63]].map(([count, left]) => says({ count, left }))).toEqual(['51 results, 50 in the list', '100 results, 50 in the list', '163 results, 50 in the list', '163 results, 100 in the list'])
+    expect([says({ count: 50, left: 1 }, 'es'), says({ count: 1 }, 'es')]).toEqual(['51 resultados, 50 en la lista', '1 resultado'])
+  })
+  it('never leaves out why some are missing', () => {
+    expect([says({ count: 3, more: 'No connection.' }), says({ more: 'No connection.' }), says({ count: 50, left: 9, more: 'No connection.' })]).toEqual(['3 results. No connection.', 'Nothing matches. No connection.', '59 results, 50 in the list. No connection.'])
+  })
+})
+describe('page after page', () => {
+  it('brings 51, 100, 151 and 5,000 with no repeated one, and then there are none left', async () => {
+    for (const total of [51, 100, 151, 5000]) {
+      const rows = Array.from({ length: total }, (_, i) => ({ ...s.orders[0], id: `o${i}` })), older = olderJobs<'offline'>(async (q) => ({ view: as('dana', { ...s, orders: rows.slice(q.skip ?? 0, (q.skip ?? 0) + 50) }), total }))
+      const query = { words: ['roof'] }, left: number[] = []
+      do { await older.more(query); left.push(leftOf(older.get(query))) } while (left.at(-1))
+      expect(left).toHaveLength(Math.ceil(total / 50))
+      expect(older.get(query)!.view.orders.map((o) => o.id)).toEqual(rows.map((o) => o.id))
+    }
+    expect(leftOf(undefined)).toBe(0)
   })
 })
