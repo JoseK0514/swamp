@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Done, Grow } from './flow'
 import { Button } from './form'
+import { asksToFind } from './keys'
 import { WaitApp, WaitBoard, WaitCustomerPage, WaitFrame, WaitJob, WaitPage, WaitPaper, WaitRows } from './Waiting'
 
 const html = (type: ComponentType<any>, props = {}, ...children: unknown[]) => renderToStaticMarkup(h(type, props, ...(children as [])))
@@ -40,3 +41,17 @@ it('a closed box has nothing inside, unless its fields stay in the form', () => 
   expect(html(Grow, { open: false, keep: true }, 'field')).toContain('field')
 })
 it('the mark is only a picture, because the words say it', () => expect(html(Done, { big: true })).toContain('aria-hidden="true"'))
+describe('the keys of the search', () => {
+  const key = (more: object, at: object | null = null) => ({ key: 'k', ctrlKey: false, metaKey: false, target: at, ...more }) as unknown as KeyboardEvent
+  const places = [null, { tagName: 'BODY' }, { tagName: 'BUTTON' }], fields = [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'P', isContentEditable: true }]
+  it('are ⌘K everywhere, and Ctrl K everywhere on another computer', () => {
+    for (const at of [...places, ...fields]) {
+      expect([asksToFind(key({ metaKey: true }, at), true), asksToFind(key({ ctrlKey: true }, at), false), asksToFind(key({ ctrlKey: true, key: 'K' }, at), false)]).toEqual([true, true, true])
+      expect([asksToFind(key({}, at), true), asksToFind(key({}, at), false), asksToFind(key({ ctrlKey: true, key: 'j' }, at), false)]).toEqual([false, false, false])
+    }
+  })
+  it('leave Ctrl K alone in a field of a Mac, where it deletes until the end of the line', () => {
+    for (const at of places) expect(asksToFind(key({ ctrlKey: true }, at), true)).toBe(true)
+    for (const at of fields) expect(asksToFind(key({ ctrlKey: true }, at), true)).toBe(false)
+  })
+})

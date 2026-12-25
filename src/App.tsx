@@ -28,6 +28,7 @@ import { DEMO, DemoStore, jobIn, LiveStore, useStore } from './store'
 import { Face, useSay } from './ui/bits'
 import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
+import { asksToFind, MAC } from './ui/keys'
 import { Ask, Button, Sheet } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
 import { useOlder, useTyped } from './ui/Older'
@@ -88,7 +89,8 @@ function Find({ onClose, onCustomer, onTodo }: Finds) {
     <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
       {/* With large text the field is too short for these words, so they are over it. */}
       <p aria-hidden="true" className="px-3 pt-3 text-sm text-soft min-[26rem]:hidden">{tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')}</p>
-      <CommandInput value={typed} onValueChange={setTyped} placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
+      {/* The list takes Ctrl K as one row up. In a field of a Mac it deletes until the end of the line. */}
+      <CommandInput value={typed} onValueChange={setTyped} onKeyDown={(e) => { if (e.ctrlKey && e.key.toLowerCase() === 'k' && !asksToFind(e.nativeEvent)) e.stopPropagation() }} placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
       <Found looking={looking} />
       <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
         <CommandEmpty aria-hidden="true">{looking ? tx('Buscando en los trabajos anteriores', 'Looking in older jobs') : older.failure ? tx('Nada coincide. Sin conexión para buscar en los anteriores.', 'Nothing matches. No connection to look in older jobs.') : tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
@@ -226,7 +228,7 @@ function Pages() {
     at?.focus({ preventScroll: true })
   }, [now])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); /* A key held down repeats itself. Over an open sheet it would leave the page and what is written there. */ if (!e.repeat) setFinding((on) => !on && !document.querySelector('[role=dialog][data-state=open]')) } }
+    const key = (e: KeyboardEvent) => { if (asksToFind(e)) { e.preventDefault(); /* A key held down repeats itself. Over an open sheet it would leave the page and what is written there. */ if (!e.repeat) setFinding((on) => !on && !document.querySelector('[role=dialog][data-state=open]')) } }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
@@ -250,7 +252,7 @@ function Pages() {
         <div className={FRAME.top}><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" className={LARGE} aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
         <div className={FRAME.side}>
           <Company />
-          <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
+          <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{MAC ? '⌘' : 'Ctrl '}K</kbd></button>
           <nav aria-label={tx('Secciones', 'Sections')} className="flex flex-col gap-0.5">
             {places.map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-ink/75 hover:bg-ink/5 aria-[current]:bg-ink/7 aria-[current]:text-ink"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className={`shrink-0 size-[1.125rem] ${here === to ? 'text-brand' : ''}`} />{name}</a>)}
           </nav>
