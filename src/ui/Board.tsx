@@ -146,7 +146,7 @@ export function Board<C extends Card>({ label, columns, draw, onMove, onOpen }: 
             const aim = (over === col.id && lift?.from !== col.id && !col.locked) || held?.at === at
             return (
               <section key={col.id} ref={(el) => { if (el) places.current.set(col.id, el); else places.current.delete(col.id) }} aria-label={col.name} className={cn('flex min-w-44 flex-1 flex-col rounded-lg bg-canvas p-2 outline-2 -outline-offset-2 outline-transparent transition-[background-color,outline-color] duration-quick', aim && 'bg-brand-wash outline-brand')}>
-                <h2 className="sticky top-(--bar) z-10 -mx-1 flex h-8 shrink-0 items-center gap-2 bg-inherit px-2.5 text-sm">{col.mark}{col.name}<span className="font-normal text-soft tabular-nums">{col.cards.length}</span></h2>
+                <h2 className="top-(--bar) z-10 min-[76.5rem]:sticky -mx-1 flex h-8 shrink-0 items-center gap-2 bg-inherit px-2.5 text-sm">{col.mark}{col.name}<span className="font-normal text-soft tabular-nums">{col.cards.length}</span></h2>
                 <ul className="mt-1 flex grow flex-col gap-2">
                   {over === col.id && lift && lift.from !== col.id && !col.locked && <motion.li layout aria-hidden="true" style={{ height: lift.height }} className="rounded-md border border-dashed border-brand/50" />}
                   {col.cards.map((card) => (
