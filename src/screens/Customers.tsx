@@ -6,6 +6,7 @@ import { byNeed, isOpen } from '../domain/work'
 import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
+import { goTo } from '../ui/back'
 import { Bar, Mail, MapLink, PhoneLink, Quiet, Rows, useSay } from '../ui/bits'
 import { useSettle } from '../ui/flow'
 import { Button, Field, Frame, Over, Select, Sheet, Tick, useSave } from '../ui/kit'
@@ -58,7 +59,14 @@ export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void
         <MapLink place={place} />
         {!place.contact && !place.phone && !place.email && !place.address && !place.town && <p className="text-soft">{tx('Sin teléfono ni dirección.', 'No phone or address yet.')}</p>}
       </div>
-      <section onClick={(e) => { if ((e.target as Element).closest('a')) onClose() }}>
+      <section onClick={(e) => {
+        const a = (e.target as Element).closest('a')
+        if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return
+        // Closing first would take the step back over the new address.
+        e.preventDefault()
+        onClose()
+        goTo(a.hash.slice(1))
+      }}>
         <h3 className="mb-2 text-sm font-medium">{tx('Trabajos', 'Jobs')} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h3>
         {jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <p className="text-sm text-soft">{tx('Ningún trabajo todavía.', 'No jobs yet.')}</p>}
       </section>

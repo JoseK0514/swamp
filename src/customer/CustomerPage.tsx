@@ -188,7 +188,7 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
                 </div>
               ) : step && s ? (
                 <form key={step} onSubmit={answer} className="arrive py-3">
-                  <OnBack leave={() => setStep(null)} stays={() => sending.current} />
+                  <OnBack leave={() => { if (!sending.current) setStep(null) }} stays={() => sending.current} />
                   <Opened title={s.title}>
                     <div className="space-y-2"><p>{s.words}</p>{s.deposit && <p>{s.deposit}</p>}</div>
                     <Field label={s.field} value={typed[step]} onChange={(e) => setTyped({ ...typed, [step]: e.target.value })}
