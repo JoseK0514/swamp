@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import signature from './assets/nevora-field.svg'
 import { Button as Base } from '@/components/ui/button'
+import { useCommandState } from 'cmdk'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -61,6 +62,12 @@ const finds = (words: string, texts: string[]) => {
   const all = search(texts.join(' ')), digits = all.replace(/\D/g, '')
   return search(words).split(/\s+/).every((w) => all.includes(w) || (/^[\d().+-]{4,}$/.test(w) && digits.includes(w.replace(/\D/g, ''))))
 }
+/** Says how many there are to whoever cannot see the list. */
+function Found() {
+  const { tx } = useLang()
+  const typed = useCommandState((s) => s.search.trim()), count = useCommandState((s) => s.filtered.count)
+  return <p role="status" className="sr-only">{!typed ? '' : !count ? tx('Nada coincide.', 'Nothing matches.') : count === 1 ? tx('1 resultado', '1 result') : tx(`${count} resultados`, `${count} results`)}</p>
+}
 /** Finds a customer, a job, an open to-do or a file from any screen, with ⌘K or Ctrl K. */
 function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose: () => void; onCustomer: (id: string) => void; onTodo: (t: Task) => void }) {
   const { view } = useStore()
@@ -71,7 +78,7 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
   const go = (id: string) => { onClose(); goTo(`job-${id}`) }
   const row = 'items-start gap-3 py-2.5'
   // The phone goes under the name when both do not fit.
-  const words = (big: string, small?: string, phone?: string) => <span className="flex min-w-0 grow flex-wrap justify-between gap-x-3"><span className="min-w-[min(100%,8rem)] flex-1"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>{phone && <span className="tabular-nums">{phone}</span>}</span>
+  const words = (big: string, small?: string, phone?: string) => <span className="flex min-w-0 grow flex-wrap justify-between gap-x-3"><span className="min-w-[min(100%,8rem)] flex-1 wrap-anywhere"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>{phone && <span className="tabular-nums">{phone}</span>}</span>
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
       {open && <OnBack leave={onClose} />}
@@ -81,8 +88,9 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
           {/* With large text the field is too short for these words, so they are over it. */}
           <p aria-hidden="true" className="px-3 pt-3 text-sm text-soft min-[26rem]:hidden">{tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')}</p>
           <CommandInput placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
+          <Found />
           <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
-            <CommandEmpty>{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
+            <CommandEmpty aria-hidden="true">{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
             <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>
             <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
             {/* Only the ones that this person may see are in their copy. Whoever cannot change it finds it on Today. */}

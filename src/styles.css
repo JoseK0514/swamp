@@ -89,7 +89,8 @@
   html { color-scheme: light; -webkit-text-size-adjust: 100%; }
   /* What gets the focus stays out from under the bar of the screen and the one of the phone. ui/bits.tsx measures the first. */
   html, #main { scroll-padding-block: calc(var(--bar, 3.5rem) + 1rem) 6rem; }
-  body { @apply bg-canvas font-sans text-[0.9375rem]/[1.375rem] text-ink; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+  /* A long name goes on in the next line, also in a row or a button. */
+  body { overflow-wrap: break-word; @apply bg-canvas font-sans text-[0.9375rem]/[1.375rem] text-ink; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
   h1 { @apply text-title font-semibold; letter-spacing: -0.02em; text-wrap: balance; }
   h2 { @apply text-[0.9375rem] font-semibold; letter-spacing: -0.005em; }
   h1, h2, h3, p, dd { overflow-wrap: anywhere; }

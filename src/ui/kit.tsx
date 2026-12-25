@@ -108,8 +108,8 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
   return (
     <form ref={whole} className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto rounded-[inherit]" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2.5 pr-3 pl-5">
-        <DialogTitle className="text-base leading-6">{title}</DialogTitle>
-        <Button look="quiet" icon="close" aria-label={tx('Cerrar', 'Close')} onClick={() => inside.leave()} />
+        <DialogTitle className="min-w-0 text-base leading-6 wrap-anywhere">{title}</DialogTitle>
+        <Button look="quiet" icon="close" className="shrink-0" aria-label={tx('Cerrar', 'Close')} onClick={() => inside.leave()} />
       </header>
       {/* With large text the buttons take several rows. The fields keep some room, and then the whole form scrolls. */}
       <div ref={body} className={cn('min-h-24 grow overflow-y-auto overscroll-contain px-5 py-5', second && 'arrive')}>

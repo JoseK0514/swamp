@@ -35,7 +35,7 @@ export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit
         {alone(view) === null && <span className="text-xs text-soft"><Names ids={visit.people} /></span>}
       </p>
       {changed && <p className="font-medium">{changed}</p>}
-      <a href={`#job-${job.id}`} className={cn('mt-1 flex items-start justify-between gap-2 outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand', small ? 'after:rounded-md' : 'text-[0.9375rem]', !done && 'font-semibold')}><span className="min-w-0">{job.title}</span><CaretRightIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" /></a>
+      <a href={`#job-${job.id}`} className={cn('mt-1 flex items-start justify-between gap-2 outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand', small ? 'after:rounded-md' : 'text-[0.9375rem]', !done && 'font-semibold')}><span className="min-w-0 wrap-anywhere">{job.title}</span><CaretRightIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" /></a>
       {!!late && <p className="font-medium text-bad">{daysLate(late)}</p>}
       {clash && <p className="flex items-start gap-1.5"><WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{words.clashAt(clash, visit.id)}</span></p>}
       {!done && <Hold job={job} />}

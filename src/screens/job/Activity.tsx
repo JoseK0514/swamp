@@ -41,7 +41,7 @@ function Line({ note, fresh }: { note: Note; fresh: boolean }) {
     <li className={cn('group relative flex gap-3 pb-5 data-sliding:bg-transparent', fresh && 'arrive')}>
       <Face id={note.by ?? ''} className="z-1 size-7 ring-4 ring-white" />
       <div className="min-w-0 grow">
-        <p className="flex min-h-7 items-center gap-2 text-sm max-[19rem]:flex-wrap"><span className="font-medium max-[19rem]:basis-full">{name}</span><time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx('Borrar comentario', 'Delete comment')} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
+        <p className="flex min-h-7 items-center gap-2 text-sm max-[19rem]:flex-wrap"><span className="font-medium max-[19rem]:basis-full">{name}</span><time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx(`Borrar el comentario de ${name}, ${when(note.at)}`, `Delete the comment by ${name}, ${when(note.at)}`)} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
         {note.private && <p className="flex items-center gap-1 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{mine}</p>}
         <p className="text-sm whitespace-pre-line">{note.text}</p>
       </div>

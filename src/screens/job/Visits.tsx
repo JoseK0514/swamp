@@ -65,19 +65,20 @@ function VisitEntry({ visit, fixed, changed, said, onReport }: { said?: Said; vi
   const mayWrite = !fixed && visit.day <= today && (view.owner || !visit.by || visit.by === view.me.id)
   const planned = visit.report === null
   const mayPlan = planned && may(view.me, 'planVisit'), mayRemove = !!view.owner || mayPlan
+  const moment = `${visit.day === today ? tx('Hoy', 'Today') : full(visit.day)}${visit.time ? `, ${words.hours({ time: visit.time, minutes: visit.minutes })}` : ''}`
   const close = () => setOpen(null)
   return (
     <div ref={at} className="px-4 py-3">
       <div className="flex items-start gap-2">
         {!planned && <CheckIcon aria-hidden="true" weight="bold" className="mt-0.5 size-4 shrink-0 text-brand" />}
         <div className="min-w-0 grow">
-          <p className="text-sm"><span className={cn('inline-block first-letter:uppercase', planned ? 'font-medium' : 'text-soft')}>{visit.day === today ? tx('Hoy', 'Today') : full(visit.day)}{visit.time && `, ${words.hours({ time: visit.time, minutes: visit.minutes })}`}</span>{planned && (fixed ? <span className="ml-2 text-xs text-soft">{tx('Sin informe', 'No report')}</span> : visit.day < today && <span className="ml-2 text-xs font-medium text-bad">{tx('Falta el informe', 'Report missing')}</span>)}</p>
+          <p className="text-sm"><span className={cn('inline-block first-letter:uppercase', planned ? 'font-medium' : 'text-soft')}>{moment}</span>{planned && (fixed ? <span className="ml-2 text-xs text-soft">{tx('Sin informe', 'No report')}</span> : visit.day < today && <span className="ml-2 text-xs font-medium text-bad">{tx('Falta el informe', 'Report missing')}</span>)}</p>
           {visit.people.length > 0 && <p className="text-xs text-soft"><Names ids={visit.people} /></p>}
           {changed && <p className="mt-1 text-sm">{changed}</p>}
           {clash && <p className="mt-1 flex items-start gap-1.5 text-sm"><WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{words.clashAt(clash, visit.id)}</span></p>}
         </div>
         {(mayRemove || (mayWrite && !planned)) && !fixed && <DropdownMenu>
-          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon-sm" className="-mt-1 -mr-2 text-soft" aria-label={tx('Opciones de la visita', 'Visit options')}><DotsThreeIcon weight="bold" /></Base></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon-sm" className="-mt-1 -mr-2 text-soft" aria-label={tx(`Opciones de la visita: ${moment}`, `Options for the visit: ${moment}`)}><DotsThreeIcon weight="bold" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {mayWrite && <DropdownMenuItem onSelect={onReport}><PencilSimpleIcon />{planned ? tx('Escribir informe', 'Write report') : tx('Corregir informe o añadir fotos', 'Edit report or add photos')}</DropdownMenuItem>}
             {mayPlan && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Cambiar visita', 'Change visit')}</DropdownMenuItem>}

@@ -140,6 +140,8 @@ function Sent({ e, fresh, onClose, answering = false, onReprice, onDeposit }: { 
   const reprices = live && newest && (state === 'changes' || state === 'declined' || state === 'expired')
   const shares = live && state === 'pending' && !open
   const [form, setForm] = useState<AnswerForm>({ answer: '', day: today, who: '', said: '', due: order.due ?? '' }), [old] = useState(order.due)
+  /** Opens the fields. Asking for a change needs its words. */
+  const write = (answer: AnswerForm['answer']) => { setForm({ ...form, answer }); setOpen(true) }
   const submit = () => { if (form.answer) void reply(form.answer, { day: form.day, who: form.who.trim(), said: form.answer === 'approved' ? '' : form.said.trim(), ...(form.answer === 'approved' && (form.due || null) !== old && { due: form.due || null }) }) }
   return (
     <><Sheet
@@ -165,8 +167,8 @@ function Sent({ e, fresh, onClose, answering = false, onReprice, onDeposit }: { 
       </>}>
         <Grow>{waits && !open && <section ref={answers} tabIndex={-1} aria-labelledby="answers" className="outline-none">
           <h3 id="answers" className="mb-2 font-semibold">{tx('¿Qué dijo el cliente?', 'What did the customer say?')}</h3>
-          <div className="grid grid-cols-2 gap-2 max-[19rem]:grid-cols-1 *:h-auto *:min-h-9 *:whitespace-normal pointer-coarse:*:min-h-11"><Button onClick={() => reply('approved')}>{tx('Aprobado', 'Approved')}</Button><Button onClick={() => reply('declined')}>{tx('No aprobado', 'Declined')}</Button></div>
-          <Button look="quiet" size="sm" className="mt-1 -ml-3 h-auto text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={() => setOpen(true)}>{tx('Otro día u otra persona', 'Another day or person')}</Button>
+          <div className="grid grid-cols-2 gap-2 max-[19rem]:grid-cols-1 *:h-auto *:min-h-9 *:whitespace-normal pointer-coarse:*:min-h-11"><Button onClick={() => reply('approved')}>{tx('Aprobado', 'Approved')}</Button><Button onClick={() => reply('declined')}>{tx('No aprobado', 'Declined')}</Button><Button className="col-span-full" onClick={() => write('changes')}>{tx('Pidió un cambio', 'Asked for a change')}</Button></div>
+          <Button look="quiet" size="sm" className="mt-1 -ml-3 h-auto text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={() => write('')}>{tx('Otro día u otra persona', 'Another day or person')}</Button>
         </section>}</Grow>
         <Grow show>{waits && open && <AnswerFields e={e} form={form} set={setForm} was={old} />}</Grow>
       </Finished>
@@ -178,7 +180,7 @@ function Sent({ e, fresh, onClose, answering = false, onReprice, onDeposit }: { 
 }
 
 interface AnswerForm { answer: 'approved' | 'changes' | 'declined' | ''; day: string; who: string; said: string; due: string }
-/** What the customer said on another day, or who said it. */
+/** What they want to change, or an answer of another day or person. */
 function AnswerFields({ e, form, set, was }: { e: Estimate; form: AnswerForm; set: (form: AnswerForm) => void; was: string | null }) {
   const { view, today } = useStore()
   const { tx } = useLang()

@@ -90,7 +90,7 @@ function PlaceRow({ place: p, onOpen }: { place: SeenPlace; onOpen: () => void }
   return (
     <div ref={at} className="relative flex items-center gap-3 px-4 py-3 hover:bg-muted/60">
       <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-6">
-        <div className="min-w-0 text-sm"><button type="button" onClick={onOpen} className="text-left text-[0.9375rem] font-medium outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand">{p.name}</button>{!p.active && <span className="text-soft"> ({tx('oculto', 'hidden')})</span>}{p.contact && <span className="block text-soft">{p.contact}</span>}</div>
+        <div className="min-w-0 text-sm"><button type="button" onClick={onOpen} className="max-w-full text-left text-[0.9375rem] font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand">{p.name}</button>{!p.active && <span className="text-soft"> ({tx('oculto', 'hidden')})</span>}{p.contact && <span className="block wrap-anywhere text-soft">{p.contact}</span>}</div>
         <span className="text-sm whitespace-nowrap"><PhoneLink place={p} /></span>
       </div>
       <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />

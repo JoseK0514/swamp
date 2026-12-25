@@ -212,7 +212,7 @@ function JobCard({ job }: { job: CrewOrder }) {
   return (
     <div ref={at} aria-busy={busy || undefined} className="flex flex-col gap-2 rounded-[inherit] p-3 transition-opacity aria-busy:opacity-70">
       <div className="flex min-h-5 items-center justify-between gap-2 pr-6 text-xs text-soft"><span className="truncate">{view.places.find((p) => p.id === job.place)?.name}</span></div>
-      <a href={`#job-${job.id}`} draggable={false} className="block text-sm/5 font-medium outline-none after:absolute after:inset-0">{job.title}</a>
+      <a href={`#job-${job.id}`} draggable={false} className="block text-sm/5 font-medium wrap-anywhere outline-none after:absolute after:inset-0">{job.title}</a>
       <Hold job={job} />
       {waiting(job) && <span className="text-xs text-ink">{waitsFor(job)}</span>}
       <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs"><Urgent job={job} /><Due job={job} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <span className="text-soft"><TaskRing done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}{job.stage === 'done' && <Billing id={job.id} />}<span className="ml-auto"><Crew job={job} /></span></div>
@@ -232,7 +232,7 @@ export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolea
       <span className="min-w-[min(9rem,100%)] flex-1">
         {/* The whole row opens the job, and the link says only the job and its customer. */}
         <a href={`#job-${job.id}`} className="block outline-none after:absolute after:inset-0">
-          <span className="block text-sm font-medium">{job.title}</span>
+          <span className="block text-sm font-medium wrap-anywhere">{job.title}</span>
           <span className="block truncate text-xs text-soft max-[19rem]:whitespace-normal">{view.places.find((p) => p.id === job.place)?.name}</span>
         </a>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-soft empty:hidden">{status && <span className="inline-flex items-center gap-1.5 text-ink"><PhaseMark phase={now} className="size-3.5" />{phase[now]}</span>}<Urgent job={job} />{waiting(job) && <span>{waitsFor(job)}</span>}<Due job={job} icon={false} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} />}{planned && <span>{planned}</span>}{job.stage === 'done' && <Billing id={job.id} />}</span>

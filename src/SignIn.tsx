@@ -21,20 +21,25 @@ function useLink() {
   const { tx } = useLang()
   const [email, setEmail] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
+  /** Where the link went. The field can change before the answer comes. */
+  const [asked, setAsked] = useState('')
   /** How many answers came. The same problem again is said again. */
   const [times, setTimes] = useState(0), [busy, setBusy] = useState(false)
   const said = (a: Answer) => { setAnswer(a); setTimes((n) => n + 1) }
   const send = async () => {
     if (busy) return
+    const to = email.trim()
     setBusy(true)
-    said(await ask('/sign-in/magic-link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email.trim() }) }))
+    setAnswer(null)
+    setAsked(to)
+    said(await ask('/sign-in/magic-link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: to }) }))
     setBusy(false)
   }
   const trouble = { ok: '', refused: tx('Ese enlace ya se usó o venció. Pide otro.', 'That link was used or has expired. Ask for another.'), offline: tx('Sin conexión. Inténtalo otra vez.', 'No connection. Try again.'), busy: tx('Demasiados intentos. Espera un minuto.', 'Too many attempts. Wait a minute.') }
   return {
     answer, setAnswer, said, times, busy, send, trouble,
     field: <Field label={tx('Tu correo', 'Your email')} type="email" autoComplete="email" maxLength={200} required missing={tx('Escribe tu correo.', 'Enter your email.')} value={email} onChange={(e) => setEmail(e.target.value)} />,
-    sent: tx(`Si ${email.trim()} tiene acceso, el enlace va en camino. Dura 10 minutos y sirve una sola vez. Si no llega, busca en el correo no deseado o prueba con otro correo.`, `If ${email.trim()} has access, the link is on its way. It lasts 10 minutes and works once. If it doesn’t arrive, check your spam folder or try another email.`),
+    sent: tx(`Si ${asked} tiene acceso, el enlace va en camino. Dura 10 minutos y sirve una sola vez. Si no llega, busca en el correo no deseado o prueba con otro correo.`, `If ${asked} has access, the link is on its way. It lasts 10 minutes and works once. If it doesn’t arrive, check your spam folder or try another email.`),
   }
 }
 
@@ -76,6 +81,7 @@ export function SignIn({ onDone, ended }: { onDone: () => Promise<void>; /** The
     return () => removeEventListener('hashchange', arrive)
   }, [])
   const enter = async () => {
+    setAnswer(null)
     const a = await ask(`/magic-link/verify?token=${encodeURIComponent(token!)}`)
     if (a === 'refused') { setToken(undefined); history.replaceState(null, '', location.pathname) }
     if (a !== 'ok') return said(a)
