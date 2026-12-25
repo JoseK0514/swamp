@@ -1,10 +1,11 @@
-import { MapPinIcon, PhoneIcon } from '@phosphor-icons/react'
+import { NavigationArrowIcon, PhoneIcon } from '@phosphor-icons/react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Action } from '../domain/actions'
-import type { SeenPlace } from '../domain/types'
+import { addDays } from '../domain/time'
+import type { Day, SeenPlace, Visit } from '../domain/types'
 import { addressOf, useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
@@ -42,13 +43,25 @@ export function Names({ ids }: { ids: string[] }) {
   return <>{ids.map((id) => view.people.find((p) => p.id === id)?.name.split(' ')[0] ?? tx('alguien', 'someone')).join(', ')}</>
 }
 
-/** Opens the map. Without a street or a city there is nothing to open. */
-export const MapLink = ({ place, short, className }: { place: SeenPlace; short?: boolean; className?: string }) => (place.address || place.town) ? (
-  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5', className)}><MapPinIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{short ? place.address || place.town : addressOf(place)}</span></a>
-) : null
+/** Opens the way there from wherever the phone is. Without a street or a city there is nothing to open. */
+export function MapLink({ place, short, className }: { place: SeenPlace; short?: boolean; className?: string }) {
+  const { tx } = useLang()
+  if (!place.address && !place.town) return null
+  return <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5', className)}><NavigationArrowIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{tx('Cómo llegar', 'Directions')}: {short ? place.address || place.town : addressOf(place)}</span></a>
+}
 export const PhoneLink = ({ place, className }: { place: SeenPlace; className?: string }) => place.phone ? (
   <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-2.5', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
 ) : null
+
+/** How many photos of a report have not arrived. After a week nobody waits for them. */
+export const comingOf = (v: Pick<Visit, 'day' | 'coming'>, today: Day) => (addDays(v.day, 7) >= today ? v.coming.length : 0)
+/** What a report says. With photos it can have no words. */
+export function ReportWords({ visit }: { visit: Visit }) {
+  const { view, today } = useStore()
+  const { tx } = useLang()
+  if (visit.report) return visit.report
+  return <span className="text-soft">{view.photos.some((p) => p.visit === visit.id) || comingOf(visit, today) ? tx('Solo fotos', 'Photos only') : tx('Sin texto ni fotos', 'No words or photos')}</span>
+}
 
 export const Hint = ({ text, children }: { text: string; children: ReactNode }) => <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>
 

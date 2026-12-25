@@ -9,7 +9,7 @@ import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { ReportSheet } from '../sheets/VisitSheets'
 import { useStore } from '../store'
-import { Bar, MapLink, Names, PhoneLink, Quiet, Rows } from '../ui/bits'
+import { Bar, MapLink, Names, PhoneLink, Quiet, ReportWords, Rows } from '../ui/bits'
 import { Button } from '../ui/kit'
 import { Hold } from './Jobs'
 
@@ -17,7 +17,7 @@ import { Hold } from './Jobs'
 export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit; dated?: boolean; next?: boolean; small?: boolean; onReport?: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const { hour, short, late: daysLate, words } = useLabels()
+  const { short, late: daysLate, words } = useLabels()
   const job = view.orders.find((o) => o.id === visit.job)!
   const place = view.places.find((p) => p.id === job.place)
   const done = visit.report !== null
@@ -28,7 +28,7 @@ export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit
   return (
     <div className={cn('relative text-sm', small ? cn('rounded-md border border-transparent p-2.5', done ? 'bg-muted' : 'bg-white shadow-card hover:shadow-lift') : 'px-4 py-3.5 hover:bg-muted/60')}>
       <p className="flex flex-wrap items-center justify-between gap-x-3">
-        <span className={cn('inline-flex items-center gap-1.5 tabular-nums', done ? 'text-soft' : 'font-medium')}>{done && <CheckCircleIcon aria-hidden="true" weight="fill" className="size-4 text-brand" />}{next ? words.nextVisitLine(visit) : <>{dated && `${short(visit.day)}, `}{visit.time ? hour(visit.time) : tx('Sin hora', 'Any time')}</>}</span>
+        <span className={cn('inline-flex items-center gap-1.5 text-balance tabular-nums', done ? 'text-soft' : 'font-medium')}>{done && <CheckCircleIcon aria-hidden="true" weight="fill" className="size-4 text-brand" />}{[next ? words.nextVisitLine({ ...visit, time: null }) : dated && short(visit.day), visit.time ? words.hours({ time: visit.time, minutes: visit.minutes }) : !next && tx('Sin hora', 'Any time')].filter(Boolean).join(', ')}</span>
         {alone(view) === null && <span className="text-xs text-soft"><Names ids={visit.people} /></span>}
       </p>
       {changed && <p className="font-medium">{changed}</p>}
@@ -38,7 +38,7 @@ export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit
       {!done && <Hold job={job} />}
       {place && <p className="text-soft">{place.name}</p>}
       {!done && !off && place && <p className="flex flex-wrap gap-x-5"><MapLink place={place} short={small} /><PhoneLink place={place} /></p>}
-      {done ? <p className={cn('mt-1.5', small && 'line-clamp-4')}><span className="block text-xs font-medium text-soft">{tx('Informe', 'Report')}</span>{visit.report}</p> : !off && visit.plan && <p className="mt-1.5">{visit.plan}</p>}
+      {done ? <p className={cn('mt-1.5', small && 'line-clamp-4')}><span className="block text-xs font-medium text-soft">{tx('Informe', 'Report')}</span><ReportWords visit={visit} /></p> : !off && visit.plan && <p className="mt-1.5">{visit.plan}</p>}
       {!done && !off && waiting(job) && <p className="mt-1.5">{tx('Solo para ver y medir. El cliente no ha aprobado el trabajo.', 'Look and measure only. The customer hasn’t approved the job.')}</p>}
       {missing && !dated && <p className="mt-1.5 font-medium text-bad">{tx('Falta el informe', 'Report missing')}</p>}
       {onReport && !done && !off && visit.day <= today && isOpen(job) && <Button size="sm" className="relative z-1 mt-2.5" onClick={onReport}>{tx('Escribir informe', 'Write report')}</Button>}
