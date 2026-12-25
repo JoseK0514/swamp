@@ -18,6 +18,8 @@ export const DEMO = import.meta.env.MODE === 'demo'
 interface Store {
   today: Day
   view: View
+  /** The newest copy at once. After an answer, `view` waits for the next drawing. */
+  latest: () => View
   /** Null when it was saved. */
   send: (action: Action) => Promise<Failure | null>
   addPhoto: (visit: string, id: string, picture: Blob) => Promise<Failure | null>
@@ -79,6 +81,7 @@ export function DemoStore({ children }: { children: ReactNode }) {
   const store: Store = {
     today: now().today, papers, asCustomer,
     view: viewFor(state(), person, { company, companies }),
+    latest: () => viewFor(state(), person, { company, companies }),
     send: async (action) => {
       // The example refuses the same words and amounts that the server does.
       try { readAction(JSON.parse(JSON.stringify(action))) } catch { return 'input' }
@@ -128,7 +131,9 @@ async function call(company: string | null, path: string, init?: RequestInit, se
 }
 
 export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => void) => ReactNode; waiting: (failed: boolean, retry: () => void) => ReactNode }) {
-  const [reply, setReply] = useState<Reply | null>(null)
+  const [reply, draw] = useState<Reply | null>(null)
+  const newest = useRef<Reply | null>(null)
+  const setReply = useCallback((r: Reply | null) => { newest.current = r; draw(r) }, [])
   const [out, setOut] = useState(false)
   const [failed, setFailed] = useState(false)
   /** Counts requests, so a slow old answer never replaces a newer one or signs anybody out. */
@@ -139,13 +144,13 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
   const company = useRef(remembered.get())
 
   const receive = useCallback(<F extends string>(mine: number, r: Reply | F): F | Problem | null => {
-    const newest = mine === turn.current
-    if (r === 'signed-out' && newest) { setOut(true); setReply(null) }
+    const last = mine === turn.current
+    if (r === 'signed-out' && last) { setOut(true); setReply(null) }
     if (typeof r === 'string') return r
     // An upload can end after somebody went to another company.
-    if (newest && (company.current ?? r.view.companyId) === r.view.companyId) { company.current = r.view.companyId; setReply(r) }
+    if (last && (company.current ?? r.view.companyId) === r.view.companyId) { company.current = r.view.companyId; setReply(r) }
     return r.problem ?? null
-  }, [])
+  }, [setReply])
   const refresh = useCallback(async () => {
     if (changes.current.going) return void (changes.current.again = true)
     const mine = ++turn.current
@@ -188,6 +193,8 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
   }, [receive, refresh, turnedAway])
 
   const rest = useMemo(() => ({
+    // Nothing on a page asks before there is a first answer.
+    latest: () => newest.current!.view,
     send: (action: Action) => change('/api/work', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }),
     addPhoto: async (visit: string, id: string, picture: Blob) => {
       const failure = await change(`/api/photo?id=${id}&visit=${visit}`, { headers: { 'content-type': 'image/jpeg' }, body: picture }, 60)
@@ -219,7 +226,7 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
       const r = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
       if (r?.ok) { turn.current++; company.current = null; remembered.set(null); setReply(null); setOut(true) }
     },
-  }), [receive, refresh, change, turnedAway])
+  }), [receive, refresh, change, turnedAway, setReply])
 
   if (out) return door(() => { setOut(false); void refresh() })
   if (!reply) return waiting(failed, () => void refresh())

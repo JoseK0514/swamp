@@ -10,7 +10,7 @@ import { PlaceSheet } from '../screens/Customers'
 import { newId, useStore } from '../store'
 import { goTo } from '../ui/back'
 import { Amount, Button, Choices, Field, People, Select, Sheet, Tick, useSave } from '../ui/kit'
-import { Clash } from './VisitSheets'
+import { Clash, When } from './VisitSheets'
 
 /** The number after the highest one, with the same letters: A-1056 gives A-1057. The first job is 1001. */
 function nextJob(orders: Pick<Order, 'number'>[]) {
@@ -58,7 +58,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
   const [quote, setQuote] = useState(order?.quote ?? false)
   const [tasks, setTasks] = useState('')
   const [ids] = useState(() => new Map<number, string>())
-  const [visit, setVisit] = useState(() => ({ id: newId(), day: '', time: '' }))
+  const [visit, setVisit] = useState(() => ({ id: newId(), day: '', time: '', minutes: null as number | null }))
   const [addingPlace, setAddingPlace] = useState(false)
   const [more, setMore] = useState(!!order)
   const put = (change: Partial<OrderFields>) => set({ ...f, ...change })
@@ -73,7 +73,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
     const actions: Action[] = [
       // A new job can be there already, when its answer was lost. The rule takes the last words.
       order ? { do: 'editOrder', id, set: changed } : { do: 'addOrder', id, order: { limit: null, note: '', ...clean, quote, due: due || null }, tasks: lines.map((what, i) => ({ id: ids.get(i)!, what })) },
-      ...(visit.day ? [{ do: 'planVisit' as const, id: visit.id, visit: { job: id, day: visit.day, time: visit.time || null, people: f.crew, plan: '' } }] : []),
+      ...(visit.day ? [{ do: 'planVisit' as const, id: visit.id, visit: { job: id, day: visit.day, time: visit.time || null, minutes: visit.minutes, people: f.crew, plan: '' } }] : []),
     ]
     if (!await save(...actions)) return
     onClose()
@@ -97,10 +97,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
         {order && <WhoGoes job={id} was={was.crew} crew={f.crew} />}
         {!order && <fieldset>
           <legend className="mb-2.5 text-sm font-medium">{tx('Primera visita', 'First visit')} <span className="font-normal text-soft">{tx('opcional', 'optional')}</span></legend>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-5 gap-y-4">
-            <Field label={tx('Día', 'Day')} type="date" required={!!visit.time} wrong={!!visit.day && visit.day < today && problem.past} value={visit.day} onChange={(e) => setVisit({ ...visit, day: e.target.value })} />
-            <Field label={tx('Hora', 'Time')} type="time" value={visit.time} onChange={(e) => setVisit({ ...visit, time: e.target.value })} />
-          </div>
+          <When inOptional value={visit} onChange={(when) => setVisit({ ...visit, ...when })} required={!!visit.time} wrong={!!visit.day && visit.day < today && problem.past} />
         </fieldset>}
         {!order && <Clash visit={{ ...visit, job: id, people: f.crew }} place={f.place} />}
         <Collapsible open={more} onOpenChange={setMore}>

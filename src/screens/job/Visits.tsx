@@ -11,7 +11,7 @@ import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
 import { PlanSheet } from '../../sheets/VisitSheets'
 import { useStore } from '../../store'
-import { Names, Part, Rows } from '../../ui/bits'
+import { comingOf, Names, Part, ReportWords, Rows } from '../../ui/bits'
 import { Ask, Button, Sheet } from '../../ui/kit'
 
 /** What this person still believed about a visit that changed. Opening the job is learning of it, and its line stays until they leave. */
@@ -39,11 +39,11 @@ function useChanges(job: string) {
 function VisitEntry({ visit, fixed, changed, onReport }: { visit: Visit; fixed: boolean; changed: string | null; onReport: () => void }) {
   const { view, today, photo } = useStore()
   const { tx } = useLang()
-  const { full, hour, words } = useLabels()
+  const { full, words } = useLabels()
   const clash = visit.report === null ? clashesOf(view, visit.job, today).find((c) => c.visits.includes(visit.id)) : undefined
   const [open, setOpen] = useState<'plan' | 'remove' | null>(null)
   const [shown, setShown] = useState<string | null>(null)
-  const photos = view.photos.filter((p) => p.visit === visit.id)
+  const photos = view.photos.filter((p) => p.visit === visit.id), coming = comingOf(visit, today)
   const mayWrite = !fixed && visit.day <= today && (view.owner || !visit.by || visit.by === view.me.id)
   const planned = visit.report === null
   const mayPlan = planned && may(view.me, 'planVisit'), mayRemove = !!view.owner || mayPlan
@@ -53,7 +53,7 @@ function VisitEntry({ visit, fixed, changed, onReport }: { visit: Visit; fixed: 
       <div className="flex items-start gap-2">
         {!planned && <CheckIcon aria-hidden="true" weight="bold" className="mt-0.5 size-4 shrink-0 text-brand" />}
         <div className="min-w-0 grow">
-          <p className="text-sm"><span className={cn('inline-block first-letter:uppercase', planned ? 'font-medium' : 'text-soft')}>{visit.day === today ? tx('Hoy', 'Today') : full(visit.day)}{visit.time && `, ${hour(visit.time)}`}</span>{planned && (fixed ? <span className="ml-2 text-xs text-soft">{tx('Sin informe', 'No report')}</span> : visit.day < today && <span className="ml-2 text-xs font-medium text-bad">{tx('Falta el informe', 'Report missing')}</span>)}</p>
+          <p className="text-sm"><span className={cn('inline-block first-letter:uppercase', planned ? 'font-medium' : 'text-soft')}>{visit.day === today ? tx('Hoy', 'Today') : full(visit.day)}{visit.time && `, ${words.hours({ time: visit.time, minutes: visit.minutes })}`}</span>{planned && (fixed ? <span className="ml-2 text-xs text-soft">{tx('Sin informe', 'No report')}</span> : visit.day < today && <span className="ml-2 text-xs font-medium text-bad">{tx('Falta el informe', 'Report missing')}</span>)}</p>
           {visit.people.length > 0 && <p className="text-xs text-soft"><Names ids={visit.people} /></p>}
           {changed && <p className="mt-1 text-sm">{changed}</p>}
           {clash && <p className="mt-1 flex items-start gap-1.5 text-sm"><WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{words.clashAt(clash, visit.id)}</span></p>}
@@ -68,9 +68,10 @@ function VisitEntry({ visit, fixed, changed, onReport }: { visit: Visit; fixed: 
         </DropdownMenu>}
       </div>
       {visit.report !== null && <p className="mt-2 text-xs font-medium text-soft">{tx('Informe', 'Report')}</p>}
-      {(visit.report ?? visit.plan) && <p className={cn('text-sm whitespace-pre-line', planned && 'mt-1')}>{visit.report ?? visit.plan}</p>}
-      {!planned && !photos.length && <p className="mt-1 text-xs text-soft">{tx('Sin fotos', 'No photos')}</p>}
+      {planned ? visit.plan && <p className="mt-1 text-sm whitespace-pre-line">{visit.plan}</p> : <p className="text-sm whitespace-pre-line"><ReportWords visit={visit} /></p>}
+      {!planned && visit.report && !photos.length && !coming && <p className="mt-1 text-xs text-soft">{tx('Sin fotos', 'No photos')}</p>}
       {photos.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2">{photos.map((p, i) => <button key={p.id} type="button" onClick={() => setShown(p.id)}><img src={photo(p.id)} loading="lazy" alt={tx(`Foto ${i + 1} de la visita`, `Visit photo ${i + 1}`)} className="aspect-square w-full rounded-md object-cover outline outline-1 -outline-offset-1 outline-black/10" /></button>)}</div>}
+      {coming > 0 && <p className="mt-2 text-sm">{coming === 1 ? tx('Falta 1 foto por llegar.', '1 photo still to arrive.') : tx(`Faltan ${coming} fotos por llegar.`, `${coming} photos still to arrive.`)}</p>}
       {(clash || (planned && mayWrite)) && <div className="mt-2.5 flex flex-wrap gap-2">
         {planned && mayWrite && <Button size="sm" onClick={onReport}>{tx('Escribir informe', 'Write report')}</Button>}
         {clash && !fixed && <Button size="sm" onClick={() => setOpen('plan')}>{tx('Cambiar visita', 'Change visit')}</Button>}
