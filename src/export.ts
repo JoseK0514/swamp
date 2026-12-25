@@ -1,5 +1,5 @@
 import { balanceOf, estimateState, invoiceState, moneyOf, paidOf, sum, taxOf, totalOf, toPayOf } from './domain/money.ts'
-import type { Day, Lang, State } from './domain/types.ts'
+import type { Day, Lang, Paper, State } from './domain/types.ts'
 import { phaseOf } from './domain/work.ts'
 import { zip } from './domain/zip.ts'
 import { statesFor } from './states.ts'
@@ -30,7 +30,9 @@ export function exportFiles(s: State, year: string | null, today: Day, lang: Lan
   const estimates = by(s.estimates, (e) => e.job), billed = by(s.invoices, (i) => i.job), paid = by(s.payments, (p) => p.invoice), returned = by(s.refunds, (p) => p.invoice)
   const billsOf = (job: string) => { const own = billed.get(job) ?? []; return { estimates: estimates.get(job) ?? [], invoices: own, payments: own.flatMap((i) => paid.get(i.id) ?? []), refunds: own.flatMap((i) => returned.get(i.id) ?? []) } }
   const jobOf = (id: string) => { const o = jobs.get(id)!; return [places.get(o.place)?.name ?? '', o.number, o.title] }
-  const customer = tx('Cliente', 'Customer'), job = [customer, tx('Número del trabajo', 'Job number'), tx('Trabajo', 'Job')], date = tx('Fecha', 'Date'), what = tx('Descripción', 'Description'), status = tx('Estado', 'Status')
+  /** A finished paper keeps the customer and the job of its day, as its address and its tax. The last column of its list has the customer of today. */
+  const asPaper = (r: { job: string; paper: Paper | null }) => (r.paper ? [r.paper.customer, r.paper.job.number, r.paper.job.title] : jobOf(r.job))
+  const customer = tx('Cliente', 'Customer'), customerNow = tx('Cliente ahora', 'Customer now'), job = [customer, tx('Número del trabajo', 'Job number'), tx('Trabajo', 'Job')], date = tx('Fecha', 'Date'), what = tx('Descripción', 'Description'), status = tx('Estado', 'Status')
   const before = tx('Precio sin impuesto', 'Price before tax'), taxName = tx('Nombre del impuesto', 'Tax name'), rate = tx('Porcentaje del impuesto', 'Tax rate, %'), tax = tx('Impuesto', 'Tax'), total = 'Total'
   const paidNow = tx('Pagado hasta hoy', 'Paid to date'), returnedNow = tx('Devuelto hasta hoy', 'Returned to date'), balance = tx('Por pagar', 'Balance')
   // With the word in front, no spreadsheet reads 2026-001 as January.
@@ -46,17 +48,17 @@ export function exportFiles(s: State, year: string | null, today: Day, lang: Lan
       [...s.places].sort((a, b) => a.name.localeCompare(b.name)).map((p) => [p.name, p.contact, p.phone, p.email, p.address, p.town, `${p.state} ${p.zip}`.trim(), p.active ? tx('Sí', 'Yes') : 'No'])],
     [tx('trabajos', 'jobs'), [...job, status, date, tx('Fecha límite', 'Due date'), tx('Cierre', 'Closed'), tx('Precio aprobado', 'Approved price'), paidNow, returnedNow, balance],
       s.orders.filter((o) => inside(o.issued)).sort((a, b) => a.issued.localeCompare(b.issued)).map((o) => { const m = moneyOf(billsOf(o.id), o); return [...jobOf(o.id), words.phase[phaseOf(o)], o.issued, o.due, o.closed, m.price, m.paid, m.returned, m.owed] })],
-    [tx('estimados', 'estimates'), [tx('Estimado', 'Estimate'), date, tx('Válido hasta', 'Valid until'), ...job, what, before, tax, total, tx('Depósito', 'Deposit'), status, tx('Fecha de la respuesta', 'Answer date'), tx('Quién respondió', 'Who answered')],
-      s.estimates.filter((e) => e.sent && inside(e.sent)).sort((a, b) => a.sent!.localeCompare(b.sent!) || a.number!.localeCompare(b.number!)).map((e) => [e.number, e.sent, e.until, ...jobOf(e.job), e.what, e.amount, taxOf(e), totalOf(e), e.deposit, words.estimate[estimateState(estimates.get(e.job)!, e, today)], e.answered, e.who])],
-    [tx('facturas', 'invoices'), [invoiceName, date, tx('Vence', 'Due'), tx('Tipo', 'Type'), ...job, what, before, tax, total, tx('Ya pagado en otra factura', 'Already paid on another invoice'), paidNow, tx('Ya no se pide', 'No longer asked for'), balance, returnedNow, status, tx('Cerrada el', 'Closed on')],
+    [tx('estimados', 'estimates'), [tx('Estimado', 'Estimate'), date, tx('Válido hasta', 'Valid until'), ...job, what, before, tax, total, tx('Depósito', 'Deposit'), status, tx('Fecha de la respuesta', 'Answer date'), tx('Quién respondió', 'Who answered'), customerNow],
+      s.estimates.filter((e) => e.sent && inside(e.sent)).sort((a, b) => a.sent!.localeCompare(b.sent!) || a.number!.localeCompare(b.number!)).map((e) => [e.number, e.sent, e.until, ...asPaper(e), e.what, e.amount, taxOf(e), totalOf(e), e.deposit, words.estimate[estimateState(estimates.get(e.job)!, e, today)], e.answered, e.who, jobOf(e.job)[0]])],
+    [tx('facturas', 'invoices'), [invoiceName, date, tx('Vence', 'Due'), tx('Tipo', 'Type'), ...job, what, before, tax, total, tx('Ya pagado en otra factura', 'Already paid on another invoice'), paidNow, tx('Ya no se pide', 'No longer asked for'), balance, returnedNow, status, tx('Cerrada el', 'Closed on'), customerNow],
       finished.map((i) => { const all = paid.get(i.id) ?? [], left = balanceOf(all, i), credits = sum([totalOf(i), -toPayOf(i)])
-        return [named(i.number), i.sent, i.due, i.kind === 'deposit' ? tx('Depósito', 'Deposit') : tx('Trabajo', 'Work'), ...jobOf(i.job), i.what, i.amount, taxOf(i), totalOf(i), credits, paidOf(all, i.id), sum([toPayOf(i), -paidOf(all, i.id), -left]), left, moneyBack(i.id), stateOf(i), i.closed] })],
+        return [named(i.number), i.sent, i.due, i.kind === 'deposit' ? tx('Depósito', 'Deposit') : tx('Trabajo', 'Work'), ...asPaper(i), i.what, i.amount, taxOf(i), totalOf(i), credits, paidOf(all, i.id), sum([toPayOf(i), -paidOf(all, i.id), -left]), left, moneyBack(i.id), stateOf(i), i.closed, jobOf(i.job)[0]] })],
     // A deposit has no tax and is not work, so it is only in the invoices.
-    [tx('impuesto', 'tax'), [invoiceName, date, customer, tx('Dirección en la factura', 'Address on the invoice'), taxName, rate, before, tax, total, paidNow, returnedNow, status],
-      finished.filter((i) => i.kind === 'work').map((i) => [named(i.number), i.sent, jobOf(i.job)[0], (i.paper?.address ?? '').replace(/\n/g, ', '), i.paper?.tax?.name ?? '', taxRate(i.paper ? i.paper.tax?.rate ?? null : i.taxRate), i.amount, taxOf(i), totalOf(i), moneyIn(i.id), moneyBack(i.id), stateOf(i)])],
+    [tx('impuesto', 'tax'), [invoiceName, date, customer, tx('Dirección en la factura', 'Address on the invoice'), taxName, rate, before, tax, total, paidNow, returnedNow, status, customerNow],
+      finished.filter((i) => i.kind === 'work').map((i) => [named(i.number), i.sent, asPaper(i)[0], (i.paper?.address ?? '').replace(/\n/g, ', '), i.paper?.tax?.name ?? '', taxRate(i.paper ? i.paper.tax?.rate ?? null : i.taxRate), i.amount, taxOf(i), totalOf(i), moneyIn(i.id), moneyBack(i.id), stateOf(i), jobOf(i.job)[0]])],
     // What went back has a minus, so the column adds up to what the company collected.
-    [tx('pagos-y-devoluciones', 'payments-and-refunds'), [date, tx('Tipo', 'Type'), invoiceName, ...job, tx('Cantidad', 'Amount'), tx('Cómo', 'How')],
-      moves.map((p) => { const i = invoices.get(p.invoice)!; return [p.day, p.back ? tx('Devolución', 'Refund') : tx('Pago', 'Payment'), named(i.number), ...jobOf(i.job), p.back ? -p.amount : p.amount, p.how] })],
+    [tx('pagos-y-devoluciones', 'payments-and-refunds'), [date, tx('Tipo', 'Type'), invoiceName, ...job, tx('Cantidad', 'Amount'), tx('Cómo', 'How'), customerNow],
+      moves.map((p) => { const i = invoices.get(p.invoice)!; return [p.day, p.back ? tx('Devolución', 'Refund') : tx('Pago', 'Payment'), named(i.number), ...asPaper(i), p.back ? -p.amount : p.amount, p.how, jobOf(i.job)[0]] })],
   ]
   return files.map(([name, head, rows]) => ({ name: `${name}.csv`, text: csv([head, ...rows]) }))
 }

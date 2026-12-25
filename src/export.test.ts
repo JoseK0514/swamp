@@ -88,6 +88,51 @@ describe('the lists of an owner', () => {
     expect(text).not.toMatch(/SECRETO|98765|null|undefined|NaN|"(o|i|e)\d+"/)
     expect(list(secret, 'facturas', null, 'es').length).toBe(s.invoices.filter((i) => i.sent).length)
   })
+  it('of papers keep the customer and the job of their day, with the customer of today in the last column', () => {
+    const s = busy(), at = (o: State, place: string) => o.places.find((p) => p.id === place)!, job = (o: State, id: string) => o.orders.find((x) => x.id === id)!
+    const rename = (place: string, name: string): Action => ({ do: 'savePlace', id: place, place: { ...at(s, place), name, address: '99 Moved Ave', town: 'Lawrence', state: 'KS', zip: '66044' } })
+    // The bakery has the ramp with its refund, and the café has an estimate, a deposit and an invoice that subtracts it.
+    const now = run(s, rename('faro', 'Renamed Bakery'), rename('brisa', '=Café Two'), { do: 'editOrder', id: 'o9', set: { number: 'Z-9', title: 'Another ramp' } }, { do: 'editOrder', id: 'o3', set: { number: 'Z-3', title: 'Another wall' } })
+    expect([job(now, 'o9').number, job(now, 'o3').title]).toEqual(['Z-9', 'Another wall'])
+    const words = {
+      en: { papers: ['estimates', 'invoices', 'tax', 'payments-and-refunds'], customer: 'Customer', last: 'Customer now', jobs: 'jobs', customers: 'customers', number: 'Job number', title: 'Job', address: 'Address on the invoice', invoice: 'Invoice' },
+      es: { papers: ['estimados', 'facturas', 'impuesto', 'pagos-y-devoluciones'], customer: 'Cliente', last: 'Cliente ahora', jobs: 'trabajos', customers: 'clientes', number: 'Número del trabajo', title: 'Trabajo', address: 'Dirección en la factura', invoice: 'Factura' },
+    }
+    for (const lang of ['en', 'es'] as const) {
+      const w = words[lang], without = (rows: Record<string, string>[]) => rows.map(({ [w.last]: _, ...r }) => r)
+      for (const name of w.papers) {
+        const before = list(s, name, null, lang), after = list(now, name, null, lang)
+        expect(after.length, name).toBeGreaterThan(0)
+        for (const r of after) expect(Object.keys(r).at(-1), name).toBe(w.last)
+        // Nothing else moves: no name, amount, day or word.
+        expect(without(after), name).toEqual(without(before))
+        expect(before.map((r) => r[w.last]), name).toEqual(before.map((r) => r[w.customer]))
+        const newName: Record<string, string> = { 'Sample Bakery': 'Renamed Bakery', 'Test Kitchen Café': "'=Café Two" }
+        expect(after.map((r) => r[w.last]), name).toEqual(before.map((r) => newName[r[w.customer]] ?? r[w.customer]))
+        expect(after.some((r) => r[w.last] !== r[w.customer]), name).toBe(true)
+      }
+      const ramp = (name: string) => list(now, name, null, lang).filter((r) => r[w.invoice] === `${w.invoice} 2026-013`)
+      expect(ramp(w.papers[1])).toMatchObject([{ [w.customer]: 'Sample Bakery', [w.number]: 'A-1029', [w.title]: 'Fix entrance ramp', [w.last]: 'Renamed Bakery' }])
+      expect(ramp(w.papers[2])).toMatchObject([{ [w.customer]: 'Sample Bakery', [w.address]: '14 Example St, Kansas City, MO 64108', [w.last]: 'Renamed Bakery' }])
+      // A payment and a refund say what their invoice says.
+      expect(ramp(w.papers[3])).toMatchObject([1, 2].map(() => ({ [w.customer]: 'Sample Bakery', [w.number]: 'A-1029', [w.title]: 'Fix entrance ramp', [w.last]: 'Renamed Bakery' })))
+      expect(list(now, w.papers[0], null, lang)[0]).toMatchObject({ [w.customer]: 'Test Kitchen Café', [w.number]: 'A-1051', [w.title]: 'Paint front wall and sign' })
+      // These two are about today.
+      expect(list(now, w.jobs, null, lang).find((r) => r[w.number] === 'Z-9')).toMatchObject({ [w.customer]: 'Renamed Bakery', [w.title]: 'Another ramp' })
+      expect(list(now, w.customers, null, lang).map((r) => r[w.customer])).toContain('Renamed Bakery')
+      for (const name of [w.jobs, w.customers]) expect(Object.keys(list(now, name, null, lang)[0])).not.toContain(w.last)
+    }
+  })
+  it('keep an empty number of a paper, and use the job of today only without a paper', () => {
+    const s = busy(), edit = (paper: (p: NonNullable<State['invoices'][number]['paper']>) => typeof p | null): State => ({ ...s, places: s.places.map((p) => (p.id === 'faro' ? { ...p, name: 'Renamed Bakery' } : p)), invoices: s.invoices.map((i) => (i.id === 'i3' ? { ...i, paper: paper(i.paper!) } : i)) })
+    const row = (of: State, name: string) => list(of, name).find((r) => r.Invoice === 'Invoice 2026-013')
+    const empty = edit((p) => ({ ...p, job: { ...p.job, number: '' } })), none = edit(() => null)
+    for (const name of ['invoices', 'payments-and-refunds']) {
+      expect(row(empty, name), name).toMatchObject({ Customer: 'Sample Bakery', 'Job number': '' })
+      expect(row(none, name), name).toMatchObject({ Customer: 'Renamed Bakery', 'Job number': 'A-1029', Job: 'Fix entrance ramp', 'Customer now': 'Renamed Bakery' })
+    }
+    expect(row(none, 'tax')).toMatchObject({ Customer: 'Renamed Bakery', 'Customer now': 'Renamed Bakery' })
+  })
   it('never have a formula, and keep zeros, commas, quotes, new lines and accents', () => {
     const words = ['=1+1', '+1 816-555-0114', '-5', '@SUM(A1)', '\t=1', ' =1+1', '\uff1d1', '\r=1', '0042', '12-1', '1/2', '2026-001', '12345678901234567890', '3e5'], safe = ['816-555-0114', '(816) 555-0114', '5% off', 'O’Neil, "Bob"\nsecond line', 'Peña y Núñez', '1 Example St', '0']
     const s = seed(TODAY), base = s.places[0], filled: State = { ...s, places: [...words, ...safe].map((contact, i) => ({ ...base, id: `c${i}`, name: `Name ${String(i).padStart(2, '0')}`, contact })).concat(s.places) }
