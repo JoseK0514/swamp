@@ -134,3 +134,20 @@ it('does the same with an action', async () => {
   expect(wrong.slice(0, 3)).toEqual([])
   expect(did).toBeGreaterThan(100)
 }, 600_000)
+it('keeps a done job whose later invoice subtracts a payment that went away', async () => {
+  const day = '2025-03-03', later = Date.parse('2026-06-15T18:00:00.000Z')
+  let s: State = { ...EMPTY, settings: [{ id: 'main', company: 'C', ...DEFAULTS, zone: 'America/New_York' }], people, places: [{ id: 'p0', name: 'p0', town: '', state: '', zip: '', address: '', contact: '', phone: '', active: true, email: null, lang: 'en' }] }
+  const go = (a: Action) => { const r = act(s, people[0], a, { today: day, at: `${day}T18:00:00.000Z` }); if (!r.ok) throw new Error(`${a.do}: ${r.problem}`); s = r.state }
+  const bill = (id: string) => { const { asked, toAsk } = moneyOf(s, s.orders[0]), invoice = { job: 'j', kind: 'work' as const, what: 'w', amount: 1000, taxRate: null }; go({ do: 'sendInvoice', id, invoice, day, due: day, total: draftToPay(s, invoice), from: null, seen: { asked, toAsk } }) }
+  go({ do: 'addOrder', id: 'j', order: { number: '1', place: 'p0', title: 'T', about: '', issued: day, crew: [], urgent: false, limit: null, note: '', quote: false, due: null }, tasks: [] })
+  go({ do: 'sendEstimate', id: 'e', estimate: { job: 'j', what: 'w', amount: 1000, taxRate: null, until: null, deposit: null, replaces: null }, day, total: 1000, from: null })
+  go({ do: 'answerEstimate', id: 'e', answer: 'approved', day, who: 'w' })
+  bill('i'); go({ do: 'addPayment', id: 'a', payment: { invoice: 'i', day, amount: 400, how: '' } }); go({ do: 'closeOrder', id: 'j', seen: { paid: 400, owed: 600 } })
+  go({ do: 'moveOrder', id: 'j', to: 'working', day }); bill('n'); go({ do: 'addPayment', id: 'b', payment: { invoice: 'n', day, amount: 600, how: '' } }); go({ do: 'moveOrder', id: 'j', to: 'done', day })
+  const here = async (id: string) => { await fillMany(pool, id, s); return (await loadCurrent(pool, id, later, [])).orders.map((o) => o.id) }
+  expect([moneyOf(s, s.orders[0]).left, await here('paid')]).toEqual([0, []])
+  go({ do: 'removePayment', id: 'a' })
+  expect([moneyOf(s, s.orders[0]).left, await here('missing')]).toEqual([400, ['j']])
+  go({ do: 'settleOrder', id: 'j', settled: true })
+  expect(await here('settled')).toEqual([])
+})

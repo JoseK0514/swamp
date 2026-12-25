@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { draftToPay, moneyOf } from '../src/domain/money.ts'
 import pg from 'pg'
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { MAX, type Action } from '../src/domain/actions.ts'
@@ -56,6 +57,19 @@ describe('saving', () => {
     expect((await send(elena, finishInvoice(left, today)(await load(pool)))).problem).toBeUndefined()
     const numbers = (await load(pool)).invoices.filter((i) => i.id.startsWith('d')).map((i) => i.number)
     expect(numbers.sort()).toEqual(['2026-014', '2026-015'])
+  })
+  it('never writes over a draft that another owner saved in the meantime, also when both send at once', async () => {
+    const draft = (what: string) => ({ job: 'o7', kind: 'work' as const, what, amount: 100, taxRate: null }), save = (what: string, was: string[]): Action => ({ do: 'saveDraft', id: 'd1', invoice: draft(what), was: was.length ? was.map(draft) : [null] })
+    expect((await send(elena, save('One', []))).problem).toBeUndefined()
+    const both = await Promise.all([send(elena, save('Two', ['One'])), send(elena, save('Three', ['One']))])
+    expect(both.map((a) => a.problem).sort()).toEqual(['changed', undefined])
+    const kept = both[0].problem ? 'Three' : 'Two', other = both[0].problem ? 'Two' : 'Three', s = await load(pool), money = moneyOf(s, s.orders.find((o) => o.id === 'o7')!)
+    const finish = (what: string, was: string[]): Action => ({ do: 'sendInvoice', id: 'd1', invoice: draft(what), day: today, due: today, total: draftToPay(s, draft(what)), from: 100, seen: { asked: money.asked, toAsk: money.toAsk }, was: was.map(draft) })
+    for (const a of [finish(other, ['One', other]), { do: 'dropDraft', id: 'd1', was: ['One', other].map(draft) } as Action]) expect((await send(elena, a)).problem).toBe('changed')
+    expect((await load(pool)).invoices.find((i) => i.id === 'd1')).toMatchObject({ what: kept, sent: null })
+    // The same request twice, as after a lost answer, and then one with other words.
+    expect([(await send(elena, finish(kept, [kept]))).problem, (await send(elena, finish(kept, [kept]))).problem, (await send(elena, finish(other, [kept]))).problem]).toEqual([undefined, undefined, 'changed'])
+    expect((await post(elena, { ...save('x', []), was: [{ what: 'half' }] })).status).toBe(400)
   })
   it('never lets two estimates of one job wait at once: the last one takes the place of the other', async () => {
     for (const id of ['x1', 'x2']) await send(elena, { do: 'saveEstimate', id, estimate: { job: 'o12', what: 'Prueba', amount: 10, taxRate: null } })
