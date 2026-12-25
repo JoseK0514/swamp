@@ -50,7 +50,7 @@ describe('the older jobs that the page asked for', () => {
     expect(older.get({})!.view.orders).toHaveLength(2)
   })
   it('leaves an older job that is open out of the lists of now', () => {
-    expect(current({ older: { jobs: 9, here: [a], number: '' } }, s.orders).map((o) => o.id)).not.toContain(a)
+    expect(current({ older: { jobs: 9, here: [a], number: '', who: [] } }, s.orders).map((o) => o.id)).not.toContain(a)
     expect(current({}, s.orders)).toBe(s.orders)
   })
   it('sends only words that the server takes', () => {

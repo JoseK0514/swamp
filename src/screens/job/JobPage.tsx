@@ -230,15 +230,16 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
   const [estimate, setEstimate] = useState<{ id: string; fields?: boolean } | null>(null)
   /** `deposit`: a new one asks for the deposit of this estimate. */
   const [invoice, setInvoice] = useState<{ id: string; fields?: boolean; deposit?: string } | null>(null)
-  // Only an owner has papers. For the others that address opens the job.
+  // Only an owner has papers. For the others that address opens the job. An older job comes a moment later, with its papers.
+  const ready = view.orders.some((o) => o.id === id)
   useEffect(() => {
-    if (!paper) return
+    if (!paper || !ready) return
     // It opens once. Afterwards this is the address of the job, also for Back.
     history.replaceState(history.state, '', `#job-${id}`)
     if (view.notes.some((n) => n.id === paper && n.job === id)) requestAnimationFrame(() => { const line = document.getElementById(`note-${paper}`); if (line) bring(line) })
     if (view.owner?.estimates.some((e) => e.id === paper && e.job === id)) setEstimate({ id: paper })
     if (view.owner?.invoices.some((i) => i.id === paper && i.job === id)) setInvoice({ id: paper })
-  }, [paper])
+  }, [paper, ready])
   const [some] = useState(() => (runs(view.me) ? cameFrom() : null))
   const job = view.orders.find((o) => o.id === id), older = useOlderJob(id, !job)
   const all = runs(view.me), one = alone(view)

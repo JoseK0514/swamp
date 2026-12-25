@@ -17,14 +17,17 @@ export function useOlder(query: OlderQuery | null) {
   const got = asked ? older.get(asked) : undefined
   if (key && got) last.current = { key, list: got }
   const list = got ?? (last.current?.key === key ? last.current?.list : undefined)
-  const [, draw] = useState(0)
+  const [, draw] = useState(0), [lost, lose] = useState(0), now = useRef(key)
+  now.current = key
   const more = async () => {
     const failure = await older.more(asked!)
     setFailed(failure && { key: key!, failure })
     draw((n) => n + 1)
+    // A change made this answer old before it came. Only what is still on the screen asks once more.
+    if (!failure && now.current === key && !older.get(asked!)) lose((n) => n + 1)
   }
   const wrong = failed?.key === key ? failed : null
-  useEffect(() => { if (key && !got && !wrong) void more() }, [key, !got])
+  useEffect(() => { if (key && !got && !wrong) void more() }, [key, !got, lost])
   // One that somebody opened again is with the others.
   const here = new Set(view.orders.map((o) => o.id)), again = (id: string) => here.has(id) && !view.older?.here.includes(id)
   const jobs = list?.view.orders.filter((o) => !again(o.id)).sort((a, b) => (b.closed ?? '').localeCompare(a.closed ?? '')) ?? []

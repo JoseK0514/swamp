@@ -35,6 +35,7 @@ export function olderJobs<F extends string>(ask: (query: OlderQuery) => Promise<
       if (got.size > 30) got.delete(got.keys().next().value!)
       return null
     },
+    some: () => got.size > 0,
     clear: () => { era++; got.clear() },
   }
 }

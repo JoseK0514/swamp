@@ -336,7 +336,7 @@ function AllJobs() {
   // Only when somebody asks for them, and not when the page opens with them.
   const showed = useRef(old)
   useEffect(() => { if (old && !showed.current) { closedAt.current?.focus({ preventScroll: true }); settled(() => closedAt.current && bring(closedAt.current.parentElement!)) } showed.current = old }, [old])
-  const workers = all ? view.people.filter((p) => view.orders.some((o) => o.crew.includes(p.id))) : []
+  const workers = all ? view.people.filter((p) => view.older?.who.includes(p.id) || view.orders.some((o) => o.crew.includes(p.id))) : []
   return (
     <div data-page className="flex min-h-full flex-col">
       <Bar title={<h1>{all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</h1>}>

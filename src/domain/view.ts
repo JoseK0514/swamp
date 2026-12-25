@@ -58,7 +58,7 @@ function olderOf(orders: Order[], rest: NonNullable<State['rest']>, person: Pers
   const were = orders.filter((o) => asked.includes(o.id) && !(owner && left.includes(o.id)))
   // One that somebody just opened again is not old any more.
   const here = were.filter((o) => !isOpen(o)).map((o) => o.id)
-  return { jobs: (owner ? older.owner : runs(person) ? older.manager : older.crew[person.id] ?? 0) - were.length + here.length, here, number: runs(person) ? job : '' }
+  return { jobs: (owner ? older.owner : runs(person) ? older.manager : older.crew[person.id] ?? 0) - were.length + here.length, here, number: runs(person) ? job : '', who: runs(person) ? Object.keys(older.crew).sort() : [] }
 }
 
 type Twice = Pick<State, 'places' | 'tasks' | 'visits' | 'photos' | 'notes' | 'files'>

@@ -207,8 +207,8 @@ export interface View {
   files: File[]
   /** Everything, prices included. Null for everybody who is not an owner. */
   owner: State | null
-  /** How many jobs of this person are older and not in these lists, and the ones of them that are here because this page asked. `number` is the highest number of a job, only for whoever adds them. Missing when everything is here. */
-  older?: { jobs: number; here: string[]; number: string }
+  /** How many jobs of this person are older and not in these lists, and the ones of them that are here because this page asked. `number` is the highest number of a job and `who` are the people in the crew of the older ones, only for whoever runs the jobs. Missing when everything is here. */
+  older?: { jobs: number; here: string[]; number: string; who: string[] }
 }
 
 export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full' | 'choose' | 'total' | 'highDeposit' | 'badDates' | 'again' | 'credited' | 'depositOpen' | 'stillOwed' | 'overRefund' | 'refunded'

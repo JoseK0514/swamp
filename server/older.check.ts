@@ -65,7 +65,7 @@ describe('a company with 5,000 jobs', () => {
     expect(must.filter((o) => !here.has(o.id))).toEqual([])
     expect(view.orders.length - must.length).toBeLessThan(5)
     expect(view.orders.length).toBeLessThan(300)
-    expect(view.older).toEqual({ jobs: 5000 - view.orders.length, here: [], number: 'A-5999' })
+    expect(view.older).toEqual({ jobs: 5000 - view.orders.length, here: [], number: 'A-5999', who: ['cruz'] })
   })
   it('gives an owner, a manager and the crew the same Today, Schedule and totals as with everything', async () => {
     for (const email of [olga, max, cruz]) {
@@ -187,8 +187,14 @@ describe('what the others never learn', () => {
     }
   })
   it('sends them no price, no total and nothing about how the rest is counted', async () => {
-    for (const email of [max, cruz]) for (const text of [(await page(email, ['j7'])).text, JSON.stringify(await older(email, { paid: true })), JSON.stringify(await older(email, { place: 'p3' }))])
+    for (const email of [max, cruz]) for (const text of [(await page(email, ['j7'])).text, JSON.stringify(await older(email, {})), JSON.stringify(await older(email, { place: 'p3' }))])
       for (const word of ['"rest"', '"amount"', '"limit"', '"settled"', '"paper"', '"invoices"', '"estimates"', '"payments"', '"left"', '"bills"', 'Permit 0.pdf', 'Permit 6.pdf']) expect(text, word).not.toContain(word)
+  })
+  it('does not tell them which old jobs were billed, not even by how many there are', async () => {
+    for (const email of [max, cruz]) for (const query of [{ paid: true }, { paid: true, words: ['A-1007'] }]) {
+      const r = await ask(email, { 'x-jobs': '', 'x-older': encodeURIComponent(JSON.stringify(query)) })
+      expect([r.status, await r.json()]).toEqual([400, { error: 'input' }])
+    }
   })
   it('does not find a private file for them, not even by saying that there is one', async () => {
     expect((await older(olga, { words: ['permit', '1006.pdf'] })).total).toBe(1)
@@ -198,7 +204,7 @@ describe('what the others never learn', () => {
   it('gives the crew only their own older jobs, however they ask', async () => {
     const { view } = await page(kim, ['j7', 'j0'])
     expect([view.orders, view.notes, view.visits, view.files, view.photos, view.places]).toEqual([[], [], [], [], [], []])
-    expect(view.older).toEqual({ jobs: 0, here: [], number: '' })
+    expect(view.older).toEqual({ jobs: 0, here: [], number: '', who: [] })
     for (const query of [{}, { place: 'p3' }, { who: 'cruz' }, { words: ['A-1007'] }, { week: all.visits.find((v) => v.job === 'j7')!.day }]) {
       const r = await older(kim, query)
       expect([r.total, r.view.orders, r.view.places, r.view.visits]).toEqual([0, [], [], []])

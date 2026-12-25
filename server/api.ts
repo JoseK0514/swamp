@@ -86,6 +86,8 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
         let asked
         try { asked = readOlder(JSON.parse(decodeURIComponent(older))) } catch { throw new Refused(400, 'input') }
         const me = caller.me(await loadNamed(pool, caller.company, [])) ?? left()
+        // How many there are would already say which ones were billed.
+        if (asked.paid && me.role !== 'owner') throw new Refused(400, 'input')
         const { state, total } = await loadOlder(pool, caller.company, at, me, asked)
         return { view: pack(viewFor(state, me, caller)), total }
       }

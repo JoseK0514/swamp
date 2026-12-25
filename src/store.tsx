@@ -205,6 +205,7 @@ function live(draw: (next: (now: Now) => Now) => void) {
     if (r === 'signed-out' || r === 'left') { void refresh(); return 'signed-out' }
     return r
   })
+  const names = (v?: View) => v && JSON.stringify([v.places, v.people])
   /** Ids mean something else for the next person, or in the next company. */
   const forget = () => { needed = []; older.clear() }
   /** How far the clock of this phone is from the one of the server. */
@@ -230,8 +231,8 @@ function live(draw: (next: (now: Now) => Now) => void) {
     if (typeof r === 'string') return put({ failed: r === 'offline' })
     const view = unpack(r.view), { companyId, me } = view, who = `${companyId} ${me.id}`, before = person.get(), other = before !== null && before !== who && now.next !== companyId
     if (other) { forgetPlaces(); forget() }
-    // Some became old, or somebody opened one again.
-    else if (now.reply?.view.older?.jobs !== view.older?.jobs) older.clear()
+    // Some became old, somebody opened one again, or a customer or a person has another name.
+    else if (now.reply?.view.older?.jobs !== view.older?.jobs || (older.some() && names(now.reply?.view) !== names(view))) older.clear()
     person.set(who)
     belongTo(who)
     const kept = readKept()
@@ -266,8 +267,11 @@ function live(draw: (next: (now: Now) => Now) => void) {
   }
   const change = async (send: () => Promise<Reply | Failure>): Promise<Failure | null> => {
     const r = await order.change(send)
-    // It can have changed one of them, which was open.
-    if (now.reply?.view.older?.here.length) older.clear()
+    if (typeof r !== 'string') {
+      older.clear()
+      // It can have changed one that was open. Only a reading says if it is still one of the older ones.
+      if (now.reply?.view.older?.here.length) void refresh()
+    }
     return r === 'signed-out' || r === 'left' ? turnedAway() : typeof r === 'string' ? r : r.problem ?? null
   }
   const post = (path: string, init: RequestInit, seconds?: number) => change(() => call(company, path, { method: 'POST', ...init, headers: { ...init.headers, 'x-jobs': open() } }, seconds))
@@ -357,10 +361,10 @@ function live(draw: (next: (now: Now) => Now) => void) {
       },
       signOutAll: async (): Promise<Failure | null> => {
         const over = (r: Reply | Refusal) => r === 'left' || r === 'signed-out'
-        const r = await call(company, '/api/work', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'signOutPhones', id: newest!.view.me.id } satisfies Action) })
+        const r = await call(company, '/api/work', { method: 'POST', headers: { 'content-type': 'application/json', 'x-jobs': '' }, body: JSON.stringify({ do: 'signOutPhones', id: newest!.view.me.id } satisfies Action) })
         if (typeof r !== 'string' ? r.problem : !over(r)) return typeof r === 'string' ? r as Failure : r.problem!
         // It was done before and its answer got lost, or this company does not have them any more. Only without any company is it done.
-        if (over(r) && !over(await call(null, '/api/work'))) return 'offline'
+        if (over(r) && !over(await call(null, '/api/work', { headers: { 'x-jobs': '' } }))) return 'offline'
         leave('out')
         return null
       },
