@@ -155,6 +155,29 @@ export interface State {
   links: Link[]
   notes: Note[]
   files: File[]
+  /** Only in a copy without the older jobs (server/data.ts). Without it, everything is here. */
+  rest?: Rest
+}
+/** A job stays in every copy for this many days after it closes, and as long as it is open. An owner's copy also keeps the ones with something left to do about money. The others are the older ones. */
+export const RECENT = 90
+/** What the rules and the totals need from the jobs that a copy does not have. */
+export interface Rest {
+  /** The highest number of the estimates and of the invoices of each year, in the whole company. */
+  numbers: string[]
+  /** The highest number of a job in the whole company, or empty. */
+  job: string
+  /** The bytes of the files that are not here. */
+  files: number
+  /** What was collected each year in the payments that are not here. */
+  paid: Record<string, number>
+  /** The finished invoices of the older jobs. */
+  bills: number
+  /** How many jobs are older, for an owner, for a manager and for each person of the crew. */
+  older: { owner: number; manager: number; crew: Record<string, number> }
+  /** Closed for longer than `RECENT`, and here because somebody asked for them. */
+  asked: string[]
+  /** Closed for longer than `RECENT`, and an owner still has something to do or to see there. Nobody else may learn it. */
+  left: string[]
 }
 
 export type CrewOrder = Omit<Order, 'limit' | 'note' | 'settled'>
@@ -178,6 +201,8 @@ export interface View {
   files: File[]
   /** Everything, prices included. Null for everybody who is not an owner. */
   owner: State | null
+  /** How many jobs of this person are older and not in these lists, and the ones of them that are here because this page asked. `number` is the highest number of a job, only for whoever adds them. Missing when everything is here. */
+  older?: { jobs: number; here: string[]; number: string }
 }
 
 export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full' | 'choose' | 'total' | 'highDeposit' | 'badDates' | 'again' | 'credited' | 'depositOpen'

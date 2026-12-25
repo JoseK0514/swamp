@@ -37,7 +37,7 @@ export async function startPostgres() {
     root ? execFileSync('runuser', ['-u', 'postgres', '--', join(bin, name), ...args], { stdio: 'ignore', cwd: '/' }) : execFileSync(join(bin, name), args, { stdio: 'ignore' })
   if (root) chmodSync(folder, 0o777)
   const data = join(folder, 'data')
-  run('initdb', '-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync')
+  run('initdb', '-D', data, '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-sync')
   run('pg_ctl', '-D', data, '-w', '-l', join(folder, 'log'), '-o', `-p ${port} -k ${folder} -c listen_addresses=127.0.0.1 -c fsync=off`, 'start')
   const url = `postgres://postgres@127.0.0.1:${port}/postgres`
   const db = new pg.Client(url)

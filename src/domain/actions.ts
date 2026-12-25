@@ -509,7 +509,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       if ((last && a.day < last.sent!) || (e.until && e.until < a.day)) return no('badDates')
       if (approved.length && (!e.replaces || (e.replaces.length > 0 && !(e.replaces.length === approved.length && approved.every((x) => e.replaces!.includes(x.id)))))) return no('choose')
       if (e.deposit !== null && e.deposit > a.total) return no('highDeposit')
-      const number = nextNumber(s.estimates, a.day, 'E'), replaces = approved.length ? e.replaces! : []
+      const number = nextNumber(s.estimates, a.day, 'E', s.rest), replaces = approved.length ? e.replaces! : []
       const row: Estimate = { ...e, id: a.id, number, sent: a.day, until: e.until ?? addDays(a.day, 30), replaces, answer: null, answered: null, who: '', said: '', linkAt: null, unseen: false, paper: freeze(s, { ...e, replaces }) }
       // It takes the place of the one that waits, which is saved first: the database has one waiting estimate for each job. So the new one goes at the end.
       const estimates = [...drop(s.estimates, a.id).map((x) => (x.job === o.id && x.sent && !x.answer ? { ...x, answer: 'withdrawn' as const, answered: a.day } : x)), row]
@@ -589,7 +589,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       if (a.from !== (old ? totalOf(old) : null) || a.seen.asked !== money.asked || a.seen.toAsk !== money.toAsk || a.total !== draftToPay(s, i)) return no('total')
       if (a.due < a.day) return no('badDates')
       if (i.kind === 'deposit' && a.total > money.toAsk) return no('highDeposit')
-      const number = nextNumber(s.invoices, a.day), row: Invoice = { ...i, id: a.id, number, sent: a.day, due: a.due, void: false, paper: freeze(s, i) }
+      const number = nextNumber(s.invoices, a.day, '', s.rest), row: Invoice = { ...i, id: a.id, number, sent: a.day, due: a.due, void: false, paper: freeze(s, i) }
       return { ok: true, state: note({ ...s, invoices: put(s.invoices, row), orders: unsettle(o.id), links: linkTo(s.links, a.id, { estimate: null, invoice: a.id }) }, me, now, o.id, { code: 'invoice', number, total: totalOf(row), void: false }) }
     }
     case 'voidInvoice': {

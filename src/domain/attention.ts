@@ -333,7 +333,7 @@ export function moneyNow(s: State, today: Day) {
   return {
     owed: sum(live.map((i) => balanceOf(s.payments, i))),
     late: sum(live.filter((i) => invoiceState(s.payments, i, today) === 'late').map((i) => balanceOf(s.payments, i))),
-    collected: sum(s.payments.filter((p) => p.day.startsWith(year)).map((p) => p.amount)),
+    collected: sum([...s.payments.filter((p) => p.day.startsWith(year)).map((p) => p.amount), s.rest?.paid[year] ?? 0]),
     toBill: s.orders.filter((o) => toBill(s, o)).length,
   }
 }
@@ -347,7 +347,7 @@ export const byTime = (a: Visit, b: Visit) => a.day.localeCompare(b.day) || (a.t
 /** The first visit to Today of an owner without jobs. Only the last row matters: it ends this. */
 export type StartRow = { do: 'name' | 'crew' | 'job'; done: boolean }
 export function startRows(v: View): StartRow[] | null {
-  if (!v.owner || v.orders.length) return null
+  if (!v.owner || v.orders.length || v.older?.jobs) return null
   return [{ do: 'name', done: !!v.company.trim() }, { do: 'crew', done: v.people.filter((p) => p.active).length > 1 }, { do: 'job', done: false }]
 }
 
@@ -391,7 +391,7 @@ export function todayOf(v: View, today: Day): Today {
   return {
     start: startRows(v), due: due && { ...due, lines, late: lines.filter((l) => l.state === 'late').length }, needs, visits, next,
     changed: scheduleOf(v, today).filter((x) => x.day > today && x.report === null && !!x.was[me] && x !== next),
-    calm: v.orders.length > 0 && !!due && !due.lines.length && !due.noDate.length && !needs.length,
+    calm: (v.orders.length > 0 || !!v.older?.jobs) && !!due && !due.lines.length && !due.noDate.length && !needs.length,
     money: owed > 0 ? { owed, late } : null,
     scheduleFirst: !all || one,
     missing: all ? [] : unreported(v, today).filter((x) => x.people.includes(me)),

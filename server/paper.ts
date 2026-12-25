@@ -4,7 +4,7 @@ import { answerByLink, paperOf, type PaperReply, type PaperRequest } from '../sr
 import { nowFor } from '../src/domain/time.ts'
 import type { Estimate, State } from '../src/domain/types.ts'
 import { bodyOf, guard, Refused, sameSite } from './api.ts'
-import { findLink, load, loadJob, locked, save } from './data.ts'
+import { findLink, loadJob, loadNamed, locked, save } from './data.ts'
 import { BadInput, readPaper } from './input.ts'
 import type { Mail } from './mail.ts'
 
@@ -67,7 +67,7 @@ export const createPaperApi = (pool: pg.Pool, { site, secret, tell }: Site, cloc
     const { reply, news } = await locked(pool, link.company, async (db) => {
       // An owner may have stopped it while this waited.
       if (!(await findLink(db, key))) gone()
-      const before = await load(db, link.company), now = nowFor(before, at), result = answerByLink(before, link, ask, now)
+      const before = await loadNamed(db, link.company, [link.job, ask.id]), now = nowFor(before, at), result = answerByLink(before, link, ask, now)
       if (!result.ok && result.problem === 'missing') throw new Refused(400, 'input')
       const after = result.ok ? result.state : before
       if (after !== before) await save(db, link.company, before, after)

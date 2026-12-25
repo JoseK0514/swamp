@@ -3,7 +3,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { useState } from 'react'
 import { crewChange, crewWith, MAX, visitsAfter, type Action, type CrewChange, type OrderFields } from '../domain/actions'
 import type { CrewOrder, Order } from '../domain/types'
-import { alone } from '../domain/work'
+import { alone, nextJob } from '../domain/work'
 import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { PlaceSheet } from '../screens/Customers'
@@ -13,12 +13,6 @@ import { goTo } from '../ui/back'
 import { Grow } from '../ui/flow'
 import { Amount, Button, Choices, Field, People, Select, Sheet, Tick, useChanges, useSave } from '../ui/kit'
 import { Clash, When } from './VisitSheets'
-
-/** The number after the highest one, with the same letters: A-1056 gives A-1057. The first job is 1001. */
-function nextJob(orders: Pick<Order, 'number'>[]) {
-  const last = orders.map((o) => o.number.match(/^(.*?)(\d+)$/)).filter((m) => m !== null).sort((a, b) => Number(a[2]) - Number(b[2])).at(-1)
-  return last ? `${last[1]}${String(Number(last[2]) + 1).padStart(last[2].length, '0')}` : '1001'
-}
 
 /** The visits follow the crew. This says how before it is saved. `was` is the crew that this person saw. Somebody else may have changed it since. */
 function WhoGoes({ job, was, crew }: { job: string; was: string[]; crew: string[] }) {
@@ -61,7 +55,7 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
   const say = useSay()
   const { owner } = view, one = alone(view)
   const [id] = useState(() => order?.id ?? newId())
-  const [was] = useState<OrderFields>(() => ({ limit: null, note: '', ...(order ?? { number: nextJob(view.orders), place, title: '', about: '', issued: today, crew: [], urgent: false }) }))
+  const [was] = useState<OrderFields>(() => ({ limit: null, note: '', ...(order ?? { number: nextJob(view), place, title: '', about: '', issued: today, crew: [], urgent: false }) }))
   const [f, set] = useState(was)
   const send = useChanges<Partial<Omit<OrderFields, 'crew'>>>(was), [crews] = useState<CrewChange[]>([])
   const [due, setDue] = useState('')

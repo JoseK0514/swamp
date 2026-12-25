@@ -70,7 +70,7 @@ export function startFile(s: State, me: Person, file: Pick<File, 'id' | 'job' | 
   const type = typeOf(name)
   if (!type) return { ok: false, problem: 'fileType' }
   if (size < 1 || size > MAX_FILE) return { ok: false, problem: 'fileSize' }
-  if (others.reduce((n, f) => n + f.size, size) > MAX_COMPANY) return { ok: false, problem: 'full' }
+  if (others.reduce((n, f) => n + f.size, size + (s.rest?.files ?? 0)) > MAX_COMPANY) return { ok: false, problem: 'full' }
   return { ok: true, state: { ...s, files: [...others, { id, job, folder, name, type, size, by: me.id, at: now.at, private: file.private || (me.role === 'owner' && startsPrivate(name, folder)), ready: false }] } }
 }
 /** The last step, once the file is in its place. Only the person who sent it can finish it. */

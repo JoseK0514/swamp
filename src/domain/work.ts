@@ -1,5 +1,5 @@
 import { daysBetween } from './time.ts'
-import type { CrewOrder, Day, Person, Phase, Task, Visit } from './types.ts'
+import type { CrewOrder, Day, Person, Phase, Task, View, Visit } from './types.ts'
 
 // Where the work stands. It never looks at invoices: a job can be billed and unfinished, or finished and not billed.
 
@@ -64,3 +64,8 @@ export const alone = (s: People): string | null => { const here = s.people.filte
 export const orAlone = (s: People, ids: string[]) => { const one = alone(s); return one && !ids.includes(one) ? [one] : ids }
 /** Who enters the crew of a job when these people go on a visit. */
 export const joining = (s: People, o: Pick<CrewOrder, 'crew'>, people: string[]) => people.filter((id) => !o.crew.includes(id) && isActive(s, id))
+/** The number after the highest one of all the jobs, also the older ones, with the same letters: A-1056 gives A-1057. The first job is 1001. */
+export function nextJob(v: { orders: Pick<CrewOrder, 'number'>[]; older?: View['older'] }) {
+  const last = [...v.orders.map((o) => o.number), v.older?.number ?? ''].map((n) => n.match(/^(.*?)(\d+)$/)).filter((m) => m !== null).sort((a, b) => Number(a[2]) - Number(b[2])).at(-1)
+  return last ? `${last[1]}${String(Number(last[2]) + 1).padStart(last[2].length, '0')}` : '1001'
+}
