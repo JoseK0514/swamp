@@ -15,7 +15,7 @@ const own = (was: Visit['was'], me: string): Visit['was'] => (was[me] ? { [me]: 
 /**
  * What one person may see. The server sends this and nothing else.
  * The copy of a manager and of the crew is written field by field, so a new field stays hidden until somebody adds it here.
- * A manager gets every job. Neither one gets prices, private things, emails or files of the business.
+ * A manager gets every job. Neither one gets prices, papers, private things, emails of people or files of the business. The email and the language of a customer go to a manager and not to the crew.
  */
 export function viewFor(s: State, person: Person, { company, companies }: { company: string; companies: Company[] } = { company: 'main', companies: [] }): View {
   const owner = person.role === 'owner', all = runs(person)
@@ -38,10 +38,10 @@ export function viewFor(s: State, person: Person, { company, companies }: { comp
     companies: companies.map(({ id, name }) => ({ id, name })),
     zone: zoneOf(s),
     people: s.people.filter((p) => all || names.has(p.id)).map(({ id, name, active }) => ({ id, name, active })),
-    places: s.places.filter((p) => all || places.has(p.id)).map(({ id, name, town, state, zip, address, contact, phone, active }) => ({ id, name, town, state, zip, address, contact, phone, active })),
+    places: s.places.filter((p) => all || places.has(p.id)).map(({ id, name, town, state, zip, address, contact, phone, active, email, lang }) => ({ id, name, town, state, zip, address, contact, phone, active, ...(all && { email, lang }) })),
     orders: orders.map(({ id, number, place, title, about, issued, due, first, crew, quote, started, begun, stage, closed, hold, holdWhy, holdCheck, urgent }) => ({ id, number, place, title, about, issued, due, first, crew, quote, started, begun, stage, closed, hold, holdWhy, holdCheck, urgent })),
     tasks: tasks.map(({ id, job, position, what, done, doneBy, who, due, by }) => ({ id, job, position, what, done, doneBy, who, due, by })),
-    visits: visits.map(({ id, job, day, time, people, plan, report, by, was }) => ({ id, job, day, time, people, plan, report, by, was: all ? was : own(was, person.id) })),
+    visits: visits.map(({ id, job, day, time, people, plan, report, by, was, minutes, coming }) => ({ id, job, day, time, people, plan, report, by, was: all ? was : own(was, person.id), minutes, coming })),
     photos: s.photos.filter((p) => seen.has(p.visit)).map(({ id, visit }) => ({ id, visit })),
     notes: notes.map(({ id, job, by, at, kind, text, data, private: hidden }) => ({ id, job, by, at, kind, text, data, private: hidden })),
     files: files.map(({ id, job, folder, name, type, size, by, at, private: hidden, ready }) => ({ id, job, folder, name, type, size, by, at, private: hidden, ready })),

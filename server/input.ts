@@ -1,5 +1,6 @@
 import { MAX, type Action } from '../src/domain/actions.ts'
-import { CAUSES, FOLDERS, ROLES, ZONES } from '../src/domain/types.ts'
+import type { PaperRequest } from '../src/domain/paper.ts'
+import { CAUSES, FOLDERS, LENGTHS, ROLES, ZONES, type Visit } from '../src/domain/types.ts'
 
 // Checks what a phone sends before any rule sees it. Unknown fields are refused, so nothing travels unnoticed.
 
@@ -23,7 +24,7 @@ const number = (min: number, max: number, decimals = 0): Check<number> => (v) =>
   typeof v === 'number' && v >= min && v <= max && Math.abs(v * 10 ** decimals - Math.round(v * 10 ** decimals)) < 1e-6 ? v : fail()
 const money = number(0, MAX.money, 2)
 const yes: Check<boolean> = (v) => (typeof v === 'boolean' ? v : fail())
-const email: Check<string> = (v) => { const e = text(200, 3)(v).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : fail() }
+const email: Check<string> = (v) => { const e = text(MAX.email, 3)(v).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : fail() }
 const oneOf = <T extends string>(...all: T[]): Check<T> => (v) => (all.includes(v as T) ? (v as T) : fail())
 /** A field that may be left out. */
 const maybe = <T>(check: Check<T>): Check<T | undefined> => (v) => (v === undefined ? undefined : check(v))
@@ -43,6 +44,11 @@ const some = <S extends Shape>(shape: S): Check<Partial<Of<S>>> => (v) => read(s
 
 const order = { number: text(MAX.number), place: id, title: text(MAX.title, 1), about: text(MAX.about), issued: day, crew: list(id, 30), urgent: yes, limit: orNull(money), note: text(MAX.about) }
 const bill = { job: id, what: text(MAX.bill, 1), amount: money, taxRate: orNull(number(0, 100, 3)) }
+const cash = number(0.01, MAX.money, 2)
+const kind = oneOf('work', 'deposit')
+/** What `sendEstimate` and `sendInvoice` compare. */
+const seenTotal = { total: money, from: orNull(money) }
+const minutes: Check<Visit['minutes']> = orNull((v) => (LENGTHS.includes(v as (typeof LENGTHS)[number]) ? (v as number) : fail()))
 const only = { id }
 /** The most different things that one form may have sent. */
 const seen = 50
@@ -69,29 +75,43 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),
   removeTask: object(only),
   saveTodo: object({ id, todo, from: maybe(list(todo, seen)) }),
-  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan) }), from: maybe(list(object({ day, time: orNull(time), plan: text(MAX.plan) }), seen)) }),
+  planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan), minutes: maybe(minutes) }), from: maybe(list(object({ day, time: orNull(time), plan: text(MAX.plan), minutes: maybe(minutes) }), seen)) }),
   removeVisit: object(only),
-  saveEstimate: object({ id, estimate: object(bill) }),
+  saveEstimate: object({ id, estimate: object({ ...bill, until: maybe(orNull(day)), deposit: maybe(orNull(cash)), replaces: maybe(orNull(list(id, seen))) }) }),
   dropEstimate: object(only),
-  sendEstimate: object({ id, day }),
-  answerEstimate: object({ id, answer: oneOf('approved', 'declined', 'withdrawn'), day, who: text(MAX.who), due: maybe(orNull(day)) }),
+  sendEstimate: object({ id, estimate: object({ ...bill, until: orNull(day), deposit: orNull(cash), replaces: orNull(list(id, seen)) }), day, ...seenTotal }),
+  answerEstimate: object({ id, answer: oneOf('approved', 'changes', 'declined', 'withdrawn'), day, who: text(MAX.who), said: maybe(text(MAX.said)), due: maybe(orNull(day)) }),
   undoAnswer: object(only),
-  saveDraft: object({ id, invoice: object(bill) }),
+  seeAnswer: object(only),
+  saveDraft: object({ id, invoice: object({ ...bill, kind: maybe(kind) }) }),
   dropDraft: object(only),
-  sendInvoice: object({ id, day }),
+  sendInvoice: object({ id, invoice: object({ ...bill, kind }), day, due: day, ...seenTotal, seen: object({ asked: money, toAsk: money }) }),
   voidInvoice: object(only),
-  addPayment: object({ id, payment: object({ invoice: id, day, amount: number(0.01, MAX.money, 2), how: text(MAX.who) }) }),
+  addPayment: object({ id, payment: object({ invoice: id, day, amount: cash, how: text(MAX.who) }), again: maybe(yes) }),
   removePayment: object(only),
+  makeLink: (v) => { const a = object({ id, estimate: maybe(id), invoice: maybe(id) })(v); return (a.estimate === undefined) === (a.invoice === undefined) ? fail() : a },
+  markShared: object(only),
+  stopLink: object(only),
   savePerson: object({ id, person: object({ name: text(80, 1), email: orNull(email), role: oneOf(...ROLES), active: yes }) }),
-  savePlace: object({ id, place: object({ name: text(120, 1), town: text(80), state, zip, address: text(300), contact: text(120), phone: text(40), active: yes }) }),
-  saveSettings: object({ company: companyName, contact: text(300), zone: oneOf(...ZONES), state, taxName: text(40, 1), taxRate: orNull(number(0, 100, 3)), payDays: number(0, 365) }),
+  savePlace: object({ id, place: object({ name: text(120, 1), town: text(80), state, zip, address: text(300), contact: text(120), phone: text(40), active: yes, email: maybe(orNull(email)), lang: maybe(oneOf('es', 'en')) }) }),
+  saveSettings: object({ company: companyName, contact: text(300), zone: oneOf(...ZONES), state, taxName: text(40, 1), taxRate: orNull(number(0, 100, 3)), payDays: number(0, 365), phone: maybe(text(MAX.phone)), legal: maybe(text(MAX.legal)), howToPay: maybe(text(MAX.howToPay)) }),
   setTask: object({ id, done: yes }),
-  reportVisit: object({ id, job: id, day, people: list(id, 30), report: text(MAX.report, 1), tasks: list(id, MAX.tasks) }),
+  // Without words only when there is a photo, or when this corrects one. src/domain/actions.ts looks at the photos that are already there.
+  reportVisit: (v) => {
+    const a = object({ id, job: id, day, people: list(id, 30), report: text(MAX.report), tasks: list(id, MAX.tasks), finished: maybe(yes), photos: maybe(list(id, MAX.photos)), from: maybe(orNull(text(MAX.report))) })(v)
+    return a.report || a.photos?.length || typeof a.from === 'string' ? a : fail()
+  },
   seeVisit: object(only),
   comment: object({ id, job: id, text: text(MAX.comment, 1), private: yes }),
   removeComment: object(only),
   editFile: object({ id, set: some({ name: fileName, folder, private: yes }) }),
   removeFile: object(only),
+}
+/** What the customer's page sends. src/domain/paper.ts decides the rest. */
+export const readPaper: Check<PaperRequest> = (v) => {
+  const { do: name, ...rest } = (typeof v === 'object' && v ? v : {}) as { do?: unknown }
+  if (name === 'open') return { do: 'open', ...object({})(rest) }
+  return name === 'answer' ? { do: 'answer', ...object({ id, answer: oneOf('approved', 'changes', 'declined'), name: text(MAX.who), said: text(MAX.said), total: money })(rest) } : fail()
 }
 /** What a phone says about a file before sending it. src/domain/files.ts decides the rest. */
 export const readFile = object({ id, job: orNull(id), folder, name: fileName, type: text(200), size: number(0, Number.MAX_SAFE_INTEGER), private: yes })

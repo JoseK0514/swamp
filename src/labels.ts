@@ -1,8 +1,9 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
-import { estimateState, invoiceState, type Billing, type EstimateState, type InvoiceState } from './domain/money'
-import type { CrewOrder, Day, Estimate, Event, Folder, Invoice, Person, Task, Visit } from './domain/types'
+import { estimateState, finishedOf, invoiceState, type Billing, type EstimateState, type InvoiceState } from './domain/money'
+import type { LinkState } from './domain/paper'
+import type { CrewOrder, Day, Estimate, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
 import { dayOf } from './domain/time'
-import { lateBy, unknownBy, waiting, type Phase } from './domain/work'
+import { alone, lateBy, unknownBy, waiting, type Phase } from './domain/work'
 import type { FileFailure } from './files'
 import { useLang } from './lang'
 import { clashesWith } from './sheets/clash'
@@ -34,11 +35,17 @@ export function useLabels() {
   const billing: Record<Billing, string> = { none: '', toBill: tx('Sin facturar', 'Not billed'), owed: tx('Por cobrar', 'Unpaid'), late: tx('Pago vencido', 'Payment overdue'), paid: tx('Pagado', 'Paid') }
   const estimate: Record<EstimateState, string> = {
     draft: tx('Borrador', 'Draft'), pending: tx('Sin respuesta', 'No answer yet'),
-    approved: tx('Aprobado', 'Approved'), declined: tx('No aprobado', 'Declined'), withdrawn: tx('Retirado', 'Withdrawn'),
+    expired: tx('Venció', 'Expired'), replaced: tx('Reemplazado', 'Replaced'),
+    approved: tx('Aprobado', 'Approved'), changes: tx('Pidieron cambios', 'Changes requested'), declined: tx('No aprobado', 'Declined'), withdrawn: tx('Retirado', 'Withdrawn'),
+  }
+  /** Where an estimate without an answer, or an invoice that somebody owes, stands with its customer. Each only when it is true. */
+  const link = (state: LinkState, of: 'estimate' | 'invoice'): string => {
+    const a = of === 'invoice'
+    return state === 'opened' ? tx(a ? 'Abierta' : 'Abierto', 'Opened') : state === 'shared' ? tx(a ? 'Compartida' : 'Compartido', 'Shared') : tx(a ? 'Terminada' : 'Terminado', 'Finished')
   }
   const invoice: Record<InvoiceState, string> = {
     draft: tx('Borrador', 'Draft'), sent: tx('Por cobrar', 'Unpaid'), partial: tx('Por cobrar', 'Unpaid'),
-    late: tx('Vencida', 'Overdue'), paid: tx('Pagada', 'Paid'), void: tx('Anulada', 'Voided'),
+    late: tx('Vencida', 'Overdue'), covered: tx('Cubierta por el depósito', 'Covered by the deposit'), paid: tx('Pagada', 'Paid'), void: tx('Anulada', 'Voided'),
   }
   const misread = tx('Algo está mal escrito o es demasiado largo.', 'Something is mistyped or too long.'), again = tx('Revisa la conexión e inténtalo otra vez.', 'Check your connection and try again.')
   const unsaved = (why: string) => `${tx('No se guardó.', 'Not saved.')} ${why}`
@@ -63,6 +70,13 @@ export function useLabels() {
     checkDay: tx('Escoge un día desde mañana hasta dentro de un año.', 'Choose a day from tomorrow to a year from now.'),
     changed: tx('Otra persona lo cambió mientras tanto. Míralo otra vez antes de cambiarlo.', 'Somebody else changed it in the meantime. Look at it again before you change it.'),
     pending: tx('Ya hay un estimado sin respuesta. Anota esa respuesta primero.', 'Another estimate has no answer yet. Record that answer first.'),
+    total: tx('Algo cambió. Revisa el total otra vez.', 'Something changed. Check the total again.'),
+    choose: tx('Escoge si reemplaza o se suma.', 'Choose if it replaces or adds up.'),
+    highDeposit: tx('El depósito es más de lo que falta por pedir.', 'The deposit is more than what is left to ask for.'),
+    badDates: tx('Esa fecha no puede ser antes de la del papel ni de la del último estimado.', 'That date can’t be before the paper’s or the last estimate’s.'),
+    again: tx('Ya hay un pago igual ese día.', 'There is already an equal payment that day.'),
+    credited: tx('Otra factura ya resta este depósito. Anula esa primero.', 'Another invoice already subtracts this deposit. Void that one first.'),
+    depositOpen: tx('Hay un depósito sin restar. Haz primero la factura del trabajo.', 'A deposit has not been subtracted. Create the invoice for the work first.'),
     offline: unsaved(again),
     left: tx('Ya no trabajas en ese negocio.', 'You no longer work in that business.'),
     'signed-out': tx('Tu sesión venció. Entra otra vez.', 'Your session ended. Sign in again.'),
@@ -94,18 +108,25 @@ export function useLabels() {
       case 'visit': return tx(`escribió el informe de la visita del ${short(e.day)}`, `reported the ${short(e.day)} visit`)
       case 'file': return e.removed ? tx(`borró ${e.name}`, `deleted ${e.name}`) : tx(`añadió ${e.name}`, `added ${e.name}`)
       case 'estimate': return tx(`terminó el estimado ${e.number} por ${usd(e.total)}`, `finished estimate ${e.number} for ${usd(e.total)}`)
-      case 'answer': return e.answer === 'approved' ? tx(`anotó que aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was approved`) : e.answer === 'declined' ? tx(`anotó que no aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was declined`) : e.answer ? tx(`retiró el estimado ${e.number}`, `withdrew estimate ${e.number}`) : tx(`borró la respuesta del estimado ${e.number}`, `cleared the answer to estimate ${e.number}`)
+      case 'answer': if (e.link) return e.answer === 'approved' ? tx(`aprobó ${e.number} por el enlace`, `approved ${e.number} by link`) : e.answer === 'changes' ? tx(`pidió un cambio en ${e.number} por el enlace`, `asked for a change in ${e.number} by link`) : tx(`no aprobó ${e.number} por el enlace`, `declined ${e.number} by link`)
+        if (e.answer === 'changes') return tx(`anotó que pidieron un cambio en ${e.number}`, `recorded that they asked for a change in ${e.number}`)
+        return e.answer === 'approved' ? tx(`anotó que aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was approved`) : e.answer === 'declined' ? tx(`anotó que no aprobaron el estimado ${e.number}`, `recorded that estimate ${e.number} was declined`) : e.answer ? tx(`retiró el estimado ${e.number}`, `withdrew estimate ${e.number}`) : tx(`borró la respuesta del estimado ${e.number}`, `cleared the answer to estimate ${e.number}`)
       case 'invoice': return e.void ? tx(`anuló la factura ${e.number}`, `voided invoice ${e.number}`) : tx(`terminó la factura ${e.number} por ${usd(e.total)}`, `finished invoice ${e.number} for ${usd(e.total)}`)
       case 'payment': return e.removed ? tx(`quitó un pago de ${usd(e.amount)} de la factura ${e.number}`, `removed a ${usd(e.amount)} payment from invoice ${e.number}`) : tx(`anotó un pago de ${usd(e.amount)} a la factura ${e.number}`, `recorded a ${usd(e.amount)} payment on invoice ${e.number}`)
     }
   }
+  /** Who did it, before `event`. The customer has no id, and only an owner learns that it was them: the others get null and read "Moved it to To do". */
+  const byWhom = (n: Note): string | null => n.by ? view.people.find((p) => p.id === n.by)?.name ?? tx('Alguien', 'Someone')
+    : !view.owner ? null : (n.data?.code === 'answer' && n.data.answer === 'approved' && n.data.who) || tx('El cliente', 'The customer')
   /** What a job in Estimate waits for. The crew never learns about the estimates. */
   const waitsFor = (job: Pick<CrewOrder, 'id'>): string => {
     if (!view.owner) return tx('El cliente no lo ha aprobado', 'The customer hasn’t approved it')
-    const all = view.owner.estimates.filter((e) => e.job === job.id), last = all.filter((e) => e.sent).at(-1)
-    if (last && !last.answer) return tx(`Terminado el ${short(last.sent!)}, sin respuesta`, `Finished ${short(last.sent!)}, no answer yet`)
-    if (all.some((e) => !e.sent)) return tx('Falta terminar el estimado', 'Finish the estimate')
-    return last?.answer === 'declined' ? tx(`No aprobado el ${short(last.answered!)}`, `Declined ${short(last.answered!)}`) : tx('Falta el estimado', 'Needs an estimate')
+    const last = finishedOf(view.owner, job.id).at(-1), state = last && estimateState(view.owner.estimates, last, today)
+    if (last && state === 'pending') return tx(`Terminado el ${short(last.sent!)}, sin respuesta`, `Finished ${short(last.sent!)}, no answer yet`)
+    if (view.owner.estimates.some((e) => e.job === job.id && !e.sent)) return tx('Falta terminar el estimado', 'Finish the estimate')
+    if (last && state === 'changes') return tx(`Pidieron un cambio el ${short(last.answered!)}`, `Change requested ${short(last.answered!)}`)
+    if (last && state === 'expired') return tx(`Venció el ${short(last.until!)}`, `Expired ${short(last.until!)}`)
+    return last && state === 'declined' ? tx(`No aprobado el ${short(last.answered!)}`, `Declined ${short(last.answered!)}`) : tx('Falta el estimado', 'Needs an estimate')
   }
   /** When a job is due. Red only while somebody still works on it. Null without a date. */
   const due = (job: CrewOrder): Said | null => {
@@ -120,9 +141,10 @@ export function useLabels() {
   const taskDay = (t: Pick<Task, 'done' | 'due'>): Said | null => t.done ? { text: tx(`hecha ${short(t.done)}`, `done ${short(t.done)}`), bad: false }
     : t.due ? { text: t.due === today ? tx('para hoy', 'due today') : t.due < today ? tx(`era para el ${short(t.due)}`, `was due ${short(t.due)}`) : tx(`para el ${short(t.due)}`, `due ${short(t.due)}`), bad: t.due < today } : null
   const estimateLine = (e: Estimate): string => {
-    const state = estimateState(e)
+    const state = estimateState(view.owner?.estimates ?? [e], e, today)
+    if (state === 'expired') return `${estimate.expired}${tx(' el', '')} ${short(e.until!)}`
     if (state === 'pending') return tx(`Sin respuesta desde el ${short(e.sent!)}`, `No answer since ${short(e.sent!)}`)
-    return state === 'draft' || !e.answered ? estimate[state] : `${estimate[state]}${tx(' el', '')} ${short(e.answered)}`
+    return state === 'draft' || state === 'replaced' || !e.answered ? estimate[state] : `${estimate[state]}${tx(' el', '')} ${short(e.answered)}`
   }
   const invoiceLine = (i: Invoice): Said => {
     const state = invoiceState(view.owner?.payments ?? [], i, today)
@@ -134,6 +156,9 @@ export function useLabels() {
   /** In the form of a visit: who is already somewhere else at that time, and where. `id` is the visit in the form. */
   const alreadyAt = (n: Extract<Need, { why: 'clash' }>, id: string) => {
     const other = words.about(n.jobs[n.visits[0] === id ? 1 : 0]), many = n.people.length > 1
+    const at = words.hours({ time: n.times[n.visits[0] === id ? 1 : 0], minutes: n.minutes[n.visits[0] === id ? 1 : 0] })
+    // Alone, nobody has to say who.
+    if (alone(view) !== null) return tx(`Choca: ${at}, ${other}.`, `Overlaps: ${at}, ${other}.`)
     return tx(`${names(n.people)} ya ${many ? 'tienen' : 'tiene'} otra visita a esa hora: ${other}.`, `${names(n.people)} already ${many ? 'have' : 'has'} another visit at that time: ${other}.`)
   }
   return {
@@ -143,14 +168,14 @@ export function useLabels() {
     /** Before a job goes to be checked or closed: the visits that are still to come. Closed, it leaves the schedule. */
     openVisits: (all: Visit[], closing: boolean) => { const days = words.visitDays(all).replace(/\.$/, ''), many = all.length > 1; return closing ? tx(`${many ? 'Tiene visitas planeadas' : 'Tiene una visita planeada'}: ${days}. ${many ? 'Salen' : 'Sale'} de la agenda.`, `It has ${many ? 'visits' : 'a visit'} planned: ${days}. ${many ? 'They come' : 'It comes'} off the schedule.`) : tx(`${many ? 'Tiene visitas planeadas' : 'Tiene una visita planeada'}: ${days}.`, `It has ${many ? 'visits' : 'a visit'} planned: ${days}.`) },
     /** In the form of a visit, what somebody already has that day: "Free that day" or "7:00 AM, Repair the door". `clash`: at the same time. */
-    dayFor: (id: string, visit: Pick<Visit, 'id' | 'job' | 'day'> & { time: string }): { text: string; clash: boolean } | null => {
+    dayFor: (id: string, visit: Pick<Visit, 'id' | 'job' | 'day'> & { time: string; minutes?: number | null }): { text: string; clash: boolean } | null => {
       if (!visit.day || visit.day < today) return null
       const all = visitsNow(view).filter((v) => v.id !== visit.id && v.day === visit.day && v.report === null && v.people.includes(id)).sort(byTime), clash = clashesWith(view, { ...visit, people: [id] }, today).flatMap((c) => c.visits), same = all.filter((v) => clash.includes(v.id))
-      const said = (v: Visit) => `${v.time ? hour(v.time) : tx('sin hora', 'any time')}, ${view.orders.find((o) => o.id === v.job)!.title}`
-      return same.length ? { text: tx(`Ya tiene otra visita a esa hora: ${said(same[0])}`, `Already has another visit at that time: ${said(same[0])}`), clash: true } : { text: all.length ? tx(`También va: ${all.map(said).join('; ')}`, `Also goes: ${all.map(said).join('; ')}`) : tx('Libre ese día', 'Free that day'), clash: false }
+      const said = (v: Visit) => `${v.time ? words.hours({ time: v.time, minutes: v.minutes }) : tx('sin hora', 'any time')}, ${view.orders.find((o) => o.id === v.job)!.title}`
+      return same.length ? { text: tx(`Choca: ${said(same[0])}`, `Overlaps: ${said(same[0])}`), clash: true } : { text: all.length ? tx(`También va: ${all.map(said).join('; ')}`, `Also goes: ${all.map(said).join('; ')}`) : tx('Libre ese día', 'Free that day'), clash: false }
     },
     openTasks: (n: number) => (n === 1 ? tx('Queda 1 tarea sin terminar.', '1 task is still open.') : tx(`Quedan ${n} tareas sin terminar.`, `${n} tasks are still open.`)),
-    phase, billing, estimate, invoice, problem, reason, folder, names, event, short, late,
+    phase, billing, estimate, invoice, link, problem, reason, folder, names, event, byWhom, short, late,
     /** A moment in the zone of the company: the hour today, the date before. */
     when: (at: string) => (dayOf(Date.parse(at), view.zone) === today ? inZone(at, { hour: 'numeric', minute: '2-digit' }) : inZone(at, { day: 'numeric', month: 'short' })),
     weekday: (day: Day) => `${format(day, { weekday: 'short' })} ${format(day, { day: 'numeric' })}`,

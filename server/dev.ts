@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,8 +7,9 @@ import pg from 'pg'
 import { loadEnv, type Connect, type Plugin } from 'vite'
 import { createPhotoApi, createWorkApi } from './api.ts'
 import { createFileApi } from './files.ts'
+import { createPaperApi } from './paper.ts'
 import { fillExample, startPostgres } from './postgres.ts'
-import { createAuthApi, siteAuth } from './site.ts'
+import { createAuthApi, siteAuth, sitePaper } from './site.ts'
 import { blobStorage, diskStorage } from './storage.ts'
 
 /** Uses DATABASE_URL from .env.local. Without it, starts a temporary database with example data. */
@@ -41,7 +42,7 @@ async function start(mode: string, host: string): Promise<Record<string, Api>> {
   const auth = siteAuth(pool, env)
   const disk = env.DATABASE_URL ? null : temporaryFiles()
   const storage = disk ?? blobStorage(env)
-  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth), file: createFileApi(pool, auth, storage), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
+  return { work: createWorkApi(pool, auth, Date.now, storage), photo: createPhotoApi(pool, auth), file: createFileApi(pool, auth, storage), paper: createPaperApi(pool, sitePaper(env)), auth: createAuthApi(auth), ...(disk && { disk: disk.open }) }
 }
 
 async function answer(api: Api, req: Connect.IncomingMessage, res: ServerResponse) {
@@ -53,19 +54,28 @@ async function answer(api: Api, req: Connect.IncomingMessage, res: ServerRespons
   res.end(Buffer.from(await response.arrayBuffer()))
 }
 
-/** Runs the server inside `npm run dev`. */
+/** The headers that Vercel adds to every page, so `npm run preview` refuses the same things as the real site. */
+const onlineHeaders = () => (JSON.parse(readFileSync('vercel.json', 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }).headers.flatMap((h) => h.headers)
+
+/** Runs the server inside `npm run dev`, and inside `npm run preview` with the built site. */
 export function workApi(): Plugin {
   let apis: Promise<Record<string, Api>> | undefined
   let mode = ''
+  const serve = (middlewares: Connect.Server) => {
+    for (const name of ['work', 'photo', 'file', 'disk', 'paper', 'auth'])
+      middlewares.use(`/api/${name}`, (req, res, next) => {
+        apis ??= start(mode, req.headers.host!)
+        apis.then((all) => (all[name] ? answer(all[name], req, res) : next())).catch(next)
+      })
+  }
   return {
     name: 'work-api',
     configResolved: (config) => { mode = config.mode },
-    configureServer: ({ middlewares }) => {
-      for (const name of ['work', 'photo', 'file', 'disk', 'auth'])
-        middlewares.use(`/api/${name}`, (req, res, next) => {
-          apis ??= start(mode, req.headers.host!)
-          apis.then((all) => (all[name] ? answer(all[name], req, res) : next())).catch(next)
-        })
+    configureServer: ({ middlewares }) => serve(middlewares),
+    configurePreviewServer: ({ middlewares }) => {
+      const headers = onlineHeaders()
+      middlewares.use((_, res, next) => { for (const { key, value } of headers) res.setHeader(key, value); next() })
+      serve(middlewares)
     },
   }
 }

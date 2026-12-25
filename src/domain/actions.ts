@@ -1,9 +1,10 @@
 import { approvalMove, asksWhy, firstAfter, mayCheck, undoes } from './due.ts'
 import { privateByDefault, typeOf } from './files.ts'
-import { balanceOf, nextNumber, totalOf } from './money.ts'
+import { freeze } from './freeze.ts'
+import { approvedNow, balanceOf, draftToPay, estimateState, finishedOf, liveOf, moneyOf, nextNumber, openDeposits, priceOf, sum, toPayOf, totalOf } from './money.ts'
 import { forOwner, note } from './notes.ts'
 import { addDays, zoneOf } from './time.ts'
-import { DEFAULTS, runs, type Cause, type Day, type Estimate, type File, type Invoice, type Note, type Now, type Order, type Payment, type Person, type Phase, type Place, type Problem, type Result, type Settings, type State, type Task, type Visit, type Was } from './types.ts'
+import { runs, type Cause, type Day, type Estimate, type File, type Invoice, type Link, type Note, type Now, type Order, type Payment, type Person, type Phase, type Place, type Problem, type Result, type Settings, type State, type Task, type Visit, type Was } from './types.ts'
 import { seesTask } from './view.ts'
 import { isOpen, joining, orAlone, phaseOf, waiting } from './work.ts'
 
@@ -12,11 +13,17 @@ import { isOpen, joining, orAlone, phaseOf, waiting } from './work.ts'
 // A change to a job also writes its own line in the history, only when something really changed.
 
 /** The longest and largest values. The server refuses more, and the forms stop at the same place. */
-export const MAX = { number: 40, title: 120, about: 4000, money: 9_999_999, hold: 200, task: 200, tasks: 60, plan: 1000, bill: 2000, who: 120, report: 4000, photos: 12, comment: 2000 }
+export const MAX = { number: 40, title: 120, about: 4000, money: 9_999_999, hold: 200, task: 200, tasks: 60, plan: 1000, bill: 2000, who: 120, report: 4000, photos: 12, comment: 2000, phone: 40, email: 200, legal: 1000, howToPay: 500, said: 500 }
 
 export type OrderFields = Pick<Order, 'number' | 'place' | 'title' | 'about' | 'issued' | 'crew' | 'urgent' | 'limit' | 'note'>
 export interface Todo { what: string; who: string; due: Day | null }
-export type Planned = Pick<Visit, 'day' | 'time' | 'plan'>
+/** Without `minutes` its length stays as it is. */
+export type Planned = Pick<Visit, 'day' | 'time' | 'plan'> & Partial<Pick<Visit, 'minutes'>>
+type Bill = 'job' | 'what' | 'amount' | 'taxRate'
+/** What a finished paper is made of. */
+export type EstimateDraft = Pick<Estimate, Bill | 'until' | 'deposit' | 'replaces'>
+export type InvoiceDraft = Pick<Invoice, Bill | 'kind'>
+type Paperwork = 'phone' | 'legal' | 'howToPay'
 export type Action =
   | { do: 'addOrder'; id: string; order: OrderFields & { quote: boolean; due: Day | null }; tasks: { id: string; what: string }[] }
   | { do: 'editOrder'; id: string; set: Partial<OrderFields> }
@@ -37,28 +44,40 @@ export type Action =
   /** `from` as in `setDue`. */
   | { do: 'planVisit'; id: string; visit: Planned & { job: string; /** Null leaves whoever goes now. */ people: string[] | null }; from?: Planned[] }
   | { do: 'removeVisit'; id: string }
-  | { do: 'saveEstimate'; id: string; estimate: Pick<Estimate, 'job' | 'what' | 'amount' | 'taxRate'> }
+  /** A field that is missing stays as it was. */
+  | { do: 'saveEstimate'; id: string; estimate: Pick<Estimate, Bill> & Partial<EstimateDraft> }
   | { do: 'dropEstimate'; id: string }
-  | { do: 'sendEstimate'; id: string; day: Day }
+  /** Saves and finishes in one step, and makes its link, whose id is the one of the paper. `total` is what the screen says. `from` is the total of the draft that the form opened, or null when none was saved. */
+  | { do: 'sendEstimate'; id: string; estimate: EstimateDraft; day: Day; total: number; from: number | null }
   /** `due` is the date of the job from now on, and only an approval uses it. It is the promise, so it becomes the first date too. Without it the job keeps the date that it has, whatever this person's screen says. */
-  | { do: 'answerEstimate'; id: string; answer: NonNullable<Estimate['answer']>; day: Day; who: string; due?: Day | null }
+  | { do: 'answerEstimate'; id: string; answer: NonNullable<Estimate['answer']>; day: Day; who: string; /** What the customer said. A change request needs it. */ said?: string; due?: Day | null }
   | { do: 'undoAnswer'; id: string }
-  | { do: 'saveDraft'; id: string; invoice: Pick<Invoice, 'job' | 'what' | 'amount' | 'taxRate'> }
+  /** An owner opened an answer that came by link. */
+  | { do: 'seeAnswer'; id: string }
+  | { do: 'saveDraft'; id: string; invoice: Pick<Invoice, Bill> & Partial<InvoiceDraft> }
   | { do: 'dropDraft'; id: string }
-  | { do: 'sendInvoice'; id: string; day: Day }
+  /** As `sendEstimate`. `total` is what it asks for, after the deposits. `from` is the total of the saved draft before them. `seen` is `moneyOf` on the screen, so two owners never bill the same work twice. */
+  | { do: 'sendInvoice'; id: string; invoice: InvoiceDraft; day: Day; due: Day; total: number; from: number | null; seen: { asked: number; toAsk: number } }
   | { do: 'voidInvoice'; id: string }
-  | { do: 'addPayment'; id: string; payment: Omit<Payment, 'id'> }
+  /** `again: false` asks about an equal one of that day, and true says that it is another one. */
+  | { do: 'addPayment'; id: string; payment: Omit<Payment, 'id'>; again?: boolean }
   | { do: 'removePayment'; id: string }
+  /** A new address for a finished paper, of an estimate or of an invoice. The one before stops. */
+  | { do: 'makeLink'; id: string; estimate?: string; invoice?: string }
+  /** The id is the one of the link. */
+  | { do: 'markShared'; id: string }
+  | { do: 'stopLink'; id: string }
   | { do: 'savePerson'; id: string; person: Omit<Person, 'id'> }
-  | { do: 'savePlace'; id: string; place: Omit<Place, 'id'> }
-  | ({ do: 'saveSettings' } & Omit<Settings, 'id'>)
+  | { do: 'savePlace'; id: string; place: Omit<Place, 'id' | 'email' | 'lang'> & Partial<Pick<Place, 'email' | 'lang'>> }
+  | ({ do: 'saveSettings' } & Omit<Settings, 'id' | Paperwork> & Partial<Pick<Settings, Paperwork>>)
   | { do: 'editFile'; id: string; set: Partial<Pick<File, 'name' | 'folder' | 'private'>> }
   // The crew may send these too, for the jobs they are on.
   | { do: 'moveOrder'; id: string; to: Goal; day: Day }
   /** Null when the work goes on. */
   | { do: 'setHold'; id: string; hold: { why: Cause; note: string; check: Day | null } | null }
   | { do: 'setTask'; id: string; done: boolean }
-  | { do: 'reportVisit'; id: string; job: string; day: Day; people: string[]; report: string; tasks: string[] }
+  /** `finished` sends the job to be checked. `photos` are the ids of the ones that come after the words, which may be empty then. `from` is null for a first report, which never writes over another one, and the words before for a correction. */
+  | { do: 'reportVisit'; id: string; job: string; day: Day; people: string[]; report: string; tasks: string[]; finished?: boolean; photos?: string[]; from?: string | null }
   /** This person opened a visit that had changed. */
   | { do: 'seeVisit'; id: string }
   | { do: 'comment'; id: string; job: string; text: string; private: boolean }
@@ -80,6 +99,10 @@ const drop = <T extends Row>(rows: T[], id: string) => rows.filter((r) => r.id !
 const find = <T extends Row>(rows: T[], id: string) => rows.find((r) => r.id === id)
 /** Of a job that is not on hold. */
 const FREE = { hold: '', holdWhy: null, holdCheck: null }
+/** Only the fields that came. */
+const given = <T extends object>(set: T) => Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> }
+/** 128 random bits. */
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** Who goes to the visits of a job that are still to come, once its crew changes. An owner or somebody else from outside the crew always stays on theirs. */
@@ -95,7 +118,8 @@ export function visitsAfter(visits: Visit[], o: Pick<Order, 'id' | 'crew'>, crew
   })
 }
 
-export function act(s: State, me: Person, a: Action, now: Now): Result {
+/** `line` is the id for the history line of an answer that came by link. It never comes from an action. */
+export function act(s: State, me: Person, a: Action, now: Now, line?: { id: string }): Result {
   const { today } = now
   if (!may(me, a.do)) return no('notAllowed')
   const yes = (change: Partial<State>): Result => ({ ok: true, state: { ...s, ...change } })
@@ -133,6 +157,10 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
 
   /** There is something to bill again, whatever the owner said before. */
   const unsettle = (id: string) => s.orders.map((o) => (o.id === id && o.settled ? { ...o, settled: null } : o))
+
+  /** The link of a paper that was just finished. */
+  const linkTo = (links: Link[], id: string, paper: { estimate: string | null; invoice: string | null }): Link[] => [...links, { id: find(links, id) ? crypto.randomUUID() : id, key: newKey(), ...paper, shared: null, opened: null, off: false }]
+  const linkOf = (id: string) => find(s.links, id)
 
   switch (a.do) {
     case 'addOrder': {
@@ -251,6 +279,8 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!o) return no('gone')
       if (a.settled === !!o.settled) return yes({})
       if (o.stage !== 'done') return no('locked')
+      // Otherwise the customer paid for work that no invoice names.
+      if (a.settled && openDeposits(s, o.id).length && !liveOf(s, o.id, 'work').length) return no('depositOpen')
       return yes({ orders: put(s.orders, { ...o, settled: a.settled ? today : null }) })
     }
     case 'addTask': {
@@ -290,9 +320,9 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       const people = orAlone(s, a.visit.people ?? old?.people ?? o.crew)
       if (!known(people)) return no('missing')
       if (old && old.report !== null) return no('locked')
-      if (old && a.from && ![a.visit, ...a.from].some((v) => v.day === old.day && v.time === old.time && v.plan === old.plan)) return no('changed')
+      if (old && a.from && ![a.visit, ...a.from].some((v) => v.day === old.day && v.time === old.time && v.plan === old.plan && (v.minutes === undefined || v.minutes === old.minutes))) return no('changed')
       const added = joining(s, o, people)
-      const visit: Visit = { ...a.visit, people, id: a.id, report: null, by: null, was: {} }
+      const visit: Visit = { ...a.visit, people, id: a.id, report: null, by: null, was: {}, minutes: a.visit.time ? a.visit.minutes === undefined ? old?.minutes ?? null : a.visit.minutes : null, coming: [] }
       if (old) visit.was = changed(old, visit, placeOf(find(s.orders, old.job)!), placeOf(o))
       const saved = { ...s, visits: put(s.visits, visit) }
       const off = old && old.job === o.id && visit.day >= today ? old.people.filter((id) => !people.includes(id)) : []
@@ -321,28 +351,42 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       return a.done ? begin(state, o, today) : { ok: true, state }
     }
     case 'reportVisit': {
-      const o = find(s.orders, a.job)
+      const o = find(s.orders, a.job), old = find(s.visits, a.id), written = old && old.report !== null
+      if (o && old && old.job !== a.job) return no('gone')
+      if (o && a.from === null) {
+        // It arrived before, and its answer was lost. Whatever somebody did with it since then stays.
+        if ((written && old.by === me.id) || s.notes.some((n) => n.job === o.id && n.by === me.id && n.data?.code === 'visit' && n.data.visit === a.id)) return yes({})
+      }
       if (!o || !mine(o)) return no('gone')
-      if (!runs(me) && o.stage === 'done') return no('locked')
+      // Both reports matter, so the second one never takes the place of the first.
+      if (a.from === null && written) return no('changed')
+      // The crew can still send the first report of a day before the job was closed. It may arrive late.
+      if (!runs(me) && o.stage === 'done' && (a.from !== null || a.day > o.closed!)) return no('locked')
       if (a.day > today) return no('future')
       // Before the approval a visit is only to look at the job.
       if (waiting(o) && a.tasks.length) return no('waiting')
-      const old = find(s.visits, a.id)
-      if (old && old.job !== a.job) return no('gone')
       // A report belongs to whoever wrote it. The owner can correct any.
       if (me.role !== 'owner' && old?.by && old.by !== me.id) return no('notAllowed')
+      if (typeof a.from === 'string') {
+        if (!old) return no('gone')
+        if (old.report !== a.report && old.report !== a.from) return no('changed')
+      }
+      const photos = a.photos ?? [], saved = s.photos.filter((p) => p.visit === a.id)
+      if (photos.length > MAX.photos || (!a.report && !photos.length && !saved.length && !old?.coming.length)) return no('missing')
       // Anybody of the company, because somebody who went can be off the crew by the time that this is saved.
       if (!a.people.length || !a.people.every((id) => find(s.people, id))) return no('missing')
-      const visit: Visit = { id: a.id, job: a.job, day: a.day, time: old?.time ?? null, plan: old?.plan ?? '', people: a.people, report: a.report, by: old?.by ?? me.id, was: {} }
+      const coming = [...new Set([...(old?.coming ?? []), ...photos])].filter((id) => !find(s.photos, id))
+      const visit: Visit = { id: a.id, job: a.job, day: a.day, time: old?.time ?? null, plan: old?.plan ?? '', people: a.people, report: a.report, by: old?.by ?? me.id, was: {}, minutes: old?.minutes ?? null, coming }
       const doneBy = a.people.includes(me.id) ? me.id : a.people[0]
       const finished = s.tasks.filter((t) => t.job === a.job && a.tasks.includes(t.id) && !t.done)
       let state: State = { ...s, visits: put(s.visits, visit), tasks: s.tasks.map((t) => (finished.includes(t) ? { ...t, done: a.day, doneBy } : t)) }
-      const first = !old || old.report === null
+      const first = !written
       // Correcting the words of a report is not news.
       if (first) state = note(state, me, now, a.job, { code: 'visit', visit: a.id, day: a.day, tasks: finished.map((t) => t.what) })
       else for (const t of finished) state = note(state, me, now, a.job, { code: 'task', what: t.what, done: true })
       // A visit before the approval was only to look, even on the same day and even if somebody corrects its words later.
-      return !waiting(o) && (finished.length || (first && a.day >= (o.started ?? ''))) ? begin(state, o, a.day) : { ok: true, state }
+      const begun = !waiting(o) && (finished.length || (first && a.day >= (o.started ?? ''))) ? begin(state, o, a.day) : yes(state)
+      return begun.ok && a.finished && o.stage === 'open' && !waiting(o) ? act(begun.state, me, { do: 'moveOrder', id: o.id, to: 'review', day: a.day }, now) : begun
     }
     case 'seeVisit': {
       const v = find(s.visits, a.id), o = v && find(s.orders, v.job)
@@ -395,31 +439,48 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
     }
 
     case 'saveEstimate': {
-      const o = find(s.orders, a.estimate.job)
+      const o = find(s.orders, a.estimate.job), old = find(s.estimates, a.id)
       if (!o) return no('gone')
-      if (o.stage === 'cancelled' || find(s.estimates, a.id)?.sent) return no('locked')
-      return yes({ estimates: put(s.estimates, { ...a.estimate, id: a.id, number: null, sent: null, answer: null, answered: null, who: '' }) })
+      if (o.stage === 'cancelled' || old?.sent) return no('locked')
+      const { until = null, deposit = null, replaces = null } = old ?? {}
+      const next: Estimate = { until, deposit, replaces, ...given(a.estimate), id: a.id, number: null, sent: null, answer: null, answered: null, who: '', said: '', linkAt: null, unseen: false, paper: null }
+      if (next.deposit !== null && next.deposit > totalOf(next)) return no('highDeposit')
+      return yes({ estimates: put(s.estimates, next) })
     }
     case 'dropEstimate': return find(s.estimates, a.id)?.sent ? no('locked') : yes({ estimates: drop(s.estimates, a.id) })
     case 'sendEstimate': {
-      const e = find(s.estimates, a.id)
-      if (!e) return no('gone')
-      if (e.sent) return yes({})
+      const old = find(s.estimates, a.id), e = a.estimate
+      if (old?.sent) return totalOf(old) === a.total ? yes({}) : no('total')
+      const o = find(s.orders, e.job)
+      if (!o) return no('gone')
+      if (o.stage === 'cancelled') return no('locked')
       if (a.day > today) return no('future')
-      if (e.amount <= 0) return no('missing')
-      if (find(s.orders, e.job)!.stage === 'cancelled') return no('locked')
-      if (s.estimates.some((x) => x.job === e.job && x.sent && !x.answer)) return no('pending')
-      const number = nextNumber(s.estimates, a.day, 'E')
-      return { ok: true, state: note({ ...s, estimates: put(s.estimates, { ...e, number, sent: a.day }) }, me, now, e.job, { code: 'estimate', number, total: totalOf(e) }) }
+      if (e.amount <= 0 || !e.what) return no('missing')
+      // Somebody else saved this draft in the meantime, or it counted something different.
+      if (a.from !== (old ? totalOf(old) : null) || a.total !== totalOf({ amount: e.amount, taxRate: e.taxRate })) return no('total')
+      const last = finishedOf(s, o.id).at(-1), approved = approvedNow(s, o.id)
+      // The numbers go up with the dates, also around New Year.
+      if ((last && a.day < last.sent!) || (e.until && e.until < a.day)) return no('badDates')
+      if (approved.length && (!e.replaces || (e.replaces.length > 0 && !(e.replaces.length === approved.length && approved.every((x) => e.replaces!.includes(x.id)))))) return no('choose')
+      if (e.deposit !== null && e.deposit > a.total) return no('highDeposit')
+      const number = nextNumber(s.estimates, a.day, 'E'), replaces = approved.length ? e.replaces! : []
+      const row: Estimate = { ...e, id: a.id, number, sent: a.day, until: e.until ?? addDays(a.day, 30), replaces, answer: null, answered: null, who: '', said: '', linkAt: null, unseen: false, paper: freeze(s, { ...e, replaces }) }
+      // It takes the place of the one that waits, which is saved first: the database has one waiting estimate for each job. So the new one goes at the end.
+      const estimates = [...drop(s.estimates, a.id).map((x) => (x.job === o.id && x.sent && !x.answer ? { ...x, answer: 'withdrawn' as const, answered: a.day } : x)), row]
+      return { ok: true, state: note({ ...s, estimates, links: linkTo(s.links, a.id, { estimate: a.id, invoice: null }) }, me, now, o.id, { code: 'estimate', number, total: a.total }) }
     }
     case 'answerEstimate': {
       const e = find(s.estimates, a.id)
       if (!e?.sent) return no('gone')
       if (e.answer) return e.answer === a.answer ? yes({}) : no('locked')
+      if (estimateState(s.estimates, e, today) === 'replaced') return no('locked')
       if (a.day > today) return no('future')
       if (a.day < e.sent) return no('early')
+      const said = a.said ?? '', byLink = !me.id
+      if (a.answer === 'changes' && !said) return no('missing')
       const o = find(s.orders, e.job)!
-      const answered = note({ ...s, estimates: put(s.estimates, { ...e, answer: a.answer, answered: a.day, who: a.who }) }, me, now, e.job, { code: 'answer', number: e.number!, answer: a.answer })
+      const answered = note({ ...s, estimates: put(s.estimates, { ...e, answer: a.answer, answered: a.day, who: a.who, said, linkAt: byLink ? now.at : null, unseen: byLink }) }, me, now, e.job,
+        { code: 'answer', number: e.number!, answer: a.answer, ...(byLink && a.who && { who: a.who }), ...(said && { said }), ...(byLink && { link: true as const }) }, true, line?.id)
       if (a.answer !== 'approved') return { ok: true, state: answered }
       // A finished job has no date to move, but there is more to bill.
       if (!isOpen(o)) return { ok: true, state: { ...answered, orders: unsettle(o.id) } }
@@ -436,19 +497,27 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!e.answer) return yes({})
       const o = find(s.orders, e.job)!
       const others = s.estimates.filter((x) => x.job === e.job && x.id !== e.id)
-      if (o.stage === 'cancelled') return no('locked')
-      if (others.some((x) => x.sent && !x.answer)) return no('pending')
+      // A newer price took its place, or was made knowing this answer.
+      if (o.stage === 'cancelled' || finishedOf(s, e.job).at(-1) !== e) return no('locked')
+      const estimates = put(s.estimates, { ...e, answer: null, answered: null, who: '', said: '', linkAt: null, unseen: false })
+      // The customer already has a deposit to pay that this price allowed.
+      if (e.answer === 'approved' && sum(liveOf(s, e.job, 'deposit').map(totalOf)) > (priceOf({ estimates }, e.job) ?? 0)) return no('locked')
       // The date that came with this approval goes back too.
       const move = approvalMove(s, o, e), notes = note(s, me, now, e.job, { code: 'answer', number: e.number!, answer: null }).notes
       const was = move ? { ...o, due: move.from, first: move.from && o.first } : o
       const back = {
-        estimates: put(s.estimates, { ...e, answer: null, answered: null, who: '' }),
+        estimates,
         orders: put(s.orders, was),
         notes: move ? drop(notes, move.line) : notes,
       }
       // This approval is what started the job, so without it the job waits again. Too late once somebody worked.
       if (e.answer !== 'approved' || !o.quote || o.started !== e.answered || others.some((x) => x.answer === 'approved')) return yes(back)
       return phaseOf(o) === 'todo' ? moved(o, { ...back, orders: put(s.orders, { ...was, ...(move && { first: move.from }), started: null, ...FREE }) }) : no('locked')
+    }
+    case 'seeAnswer': {
+      const e = find(s.estimates, a.id)
+      if (!e) return no('gone')
+      return yes(e.unseen ? { estimates: put(s.estimates, { ...e, unseen: false }) } : {})
     }
 
     case 'saveDraft': {
@@ -457,44 +526,71 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (o.stage === 'cancelled') return no('locked')
       const old = find(s.invoices, a.id)
       if (old && (old.sent || old.void)) return no('locked')
-      return yes({ invoices: put(s.invoices, { ...a.invoice, id: a.id, number: null, sent: null, due: null, void: false }), orders: unsettle(o.id) })
+      const kind = a.invoice.kind ?? old?.kind ?? 'work'
+      return yes({ invoices: put(s.invoices, { ...a.invoice, kind, taxRate: kind === 'deposit' ? null : a.invoice.taxRate, id: a.id, number: null, sent: null, due: null, void: false, paper: null }), orders: unsettle(o.id) })
     }
     case 'dropDraft': return find(s.invoices, a.id)?.sent ? no('locked') : yes({ invoices: drop(s.invoices, a.id) })
     case 'sendInvoice': {
-      const i = find(s.invoices, a.id)
-      if (!i) return no('gone')
-      if (i.sent) return yes({})
+      const old = find(s.invoices, a.id), i = a.invoice.kind === 'deposit' ? { ...a.invoice, taxRate: null } : a.invoice
+      if (old?.sent) return toPayOf(old) === a.total ? yes({}) : no('total')
+      const o = find(s.orders, i.job)
+      if (!o) return no('gone')
+      if (o.stage === 'cancelled') return no('locked')
       if (a.day > today) return no('future')
-      if (i.amount <= 0) return no('missing')
-      const number = nextNumber(s.invoices, a.day)
-      const invoices = put(s.invoices, { ...i, number, sent: a.day, due: addDays(a.day, (s.settings[0] ?? DEFAULTS).payDays) })
-      return { ok: true, state: note({ ...s, invoices }, me, now, i.job, { code: 'invoice', number, total: totalOf(i), void: false }) }
+      if (i.amount <= 0 || !i.what) return no('missing')
+      const money = moneyOf(s, o)
+      if (a.from !== (old ? totalOf(old) : null) || a.seen.asked !== money.asked || a.seen.toAsk !== money.toAsk || a.total !== draftToPay(s, i)) return no('total')
+      if (a.due < a.day) return no('badDates')
+      if (i.kind === 'deposit' && a.total > money.toAsk) return no('highDeposit')
+      const number = nextNumber(s.invoices, a.day), row: Invoice = { ...i, id: a.id, number, sent: a.day, due: a.due, void: false, paper: freeze(s, i) }
+      return { ok: true, state: note({ ...s, invoices: put(s.invoices, row), orders: unsettle(o.id), links: linkTo(s.links, a.id, { estimate: null, invoice: a.id }) }, me, now, o.id, { code: 'invoice', number, total: totalOf(row), void: false }) }
     }
     case 'voidInvoice': {
       const i = find(s.invoices, a.id)
       if (!i?.sent) return no('gone')
       if (i.void) return yes({})
       if (s.payments.some((p) => p.invoice === a.id)) return no('locked')
+      if (liveOf(s, i.job).some((x) => x.paper?.credits.some((c) => c.invoice === a.id))) return no('credited')
       return { ok: true, state: note({
         ...s, invoices: put(s.invoices, { ...i, void: true }), orders: unsettle(i.job),
       }, me, now, i.job, { code: 'invoice', number: i.number!, total: totalOf(i), void: true }) }
     }
     case 'addPayment': {
-      const old = find(s.payments, a.id)
-      // The same id again, after a lost answer. Another amount or day takes the place of the first one.
-      if (old && old.invoice === a.payment.invoice && old.day === a.payment.day && old.amount === a.payment.amount && old.how === a.payment.how) return yes({})
-      if (old) { const r = act(s, me, { do: 'removePayment', id: a.id }, now); return r.ok ? act(r.state, me, a, now) : r }
-      const i = find(s.invoices, a.payment.invoice)
+      const old = find(s.payments, a.id), p = a.payment
+      // The same id again, after a lost answer. To correct one, somebody removes it and records it with a new id.
+      if (old) return old.invoice === p.invoice && old.day === p.day && old.amount === p.amount && old.how === p.how ? yes({}) : no('changed')
+      // It arrived before and somebody removed it, so an old request does not bring it back.
+      if (s.notes.some((n) => n.data?.code === 'payment' && n.data.payment === a.id)) return yes({})
+      const i = find(s.invoices, p.invoice)
       if (!i?.sent || i.void) return no('gone')
-      if (a.payment.day > today) return no('future')
-      if (a.payment.amount > balanceOf(s.payments, i)) return no('tooMuch')
-      return { ok: true, state: note({ ...s, payments: [...s.payments, { ...a.payment, id: a.id }] }, me, now, i.job, { code: 'payment', number: i.number!, amount: a.payment.amount, removed: false }) }
+      if (p.day > today) return no('future')
+      if (a.again === false && s.payments.some((x) => x.day === p.day && x.amount === p.amount && find(s.invoices, x.invoice)!.job === i.job)) return no('again')
+      if (p.amount > balanceOf(s.payments, i)) return no('tooMuch')
+      return { ok: true, state: note({ ...s, payments: [...s.payments, { ...p, id: a.id }] }, me, now, i.job, { code: 'payment', number: i.number!, amount: p.amount, removed: false, payment: a.id }) }
     }
     case 'removePayment': {
       const p = find(s.payments, a.id)
       if (!p) return yes({})
       const i = find(s.invoices, p.invoice)!
-      return { ok: true, state: note({ ...s, payments: drop(s.payments, a.id) }, me, now, i.job, { code: 'payment', number: i.number!, amount: p.amount, removed: true }) }
+      return { ok: true, state: note({ ...s, payments: drop(s.payments, a.id) }, me, now, i.job, { code: 'payment', number: i.number!, amount: p.amount, removed: true, payment: a.id }) }
+    }
+
+    case 'makeLink': {
+      if (linkOf(a.id)) return yes({})
+      const e = a.estimate === undefined ? undefined : find(s.estimates, a.estimate), i = a.invoice === undefined ? undefined : find(s.invoices, a.invoice)
+      if (!e?.sent && !i?.sent) return no('gone')
+      if (e ? ['replaced', 'withdrawn'].includes(estimateState(s.estimates, e, today)) : i!.void) return no('locked')
+      const paper = { estimate: e?.id ?? null, invoice: e ? null : i!.id }
+      // The database has one working link for each paper, so the old one stops first.
+      return yes({ links: linkTo(s.links.map((l) => (!l.off && l.estimate === paper.estimate && l.invoice === paper.invoice ? { ...l, off: true } : l)), a.id, paper) })
+    }
+    case 'markShared': {
+      const l = linkOf(a.id)
+      return !l || l.off ? no('gone') : yes({ links: put(s.links, { ...l, shared: now.at }) })
+    }
+    case 'stopLink': {
+      const l = linkOf(a.id)
+      return !l ? no('gone') : yes(l.off ? {} : { links: put(s.links, { ...l, off: true }) })
     }
 
     case 'savePerson': {
@@ -507,10 +603,10 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!people.some((p) => p.role === 'owner' && p.active && p.email)) return no('lastOwner')
       return yes({ people })
     }
-    case 'savePlace': return yes({ places: put(s.places, { ...a.place, id: a.id }) })
+    case 'savePlace': return yes({ places: put(s.places, { email: null, lang: 'en', ...find(s.places, a.id), ...given(a.place), id: a.id } as Place) })
     case 'saveSettings': {
-      const { do: _, ...settings } = a
-      return yes({ settings: [{ ...settings, id: 'main' }] })
+      const { do: _, ...settings } = a, { phone = '', legal = '', howToPay = '' } = s.settings[0] ?? {}
+      return yes({ settings: [{ phone, legal, howToPay, ...given(settings), id: 'main' } as Settings] })
     }
   }
 }

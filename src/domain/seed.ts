@@ -1,8 +1,10 @@
+import { freeze } from './freeze.ts'
 import { addDays, dayOf } from './time.ts'
-import type { Day, Estimate, Event, File, Folder, Invoice, Note, Order, State, Task, Zone } from './types.ts'
+import type { Day, Estimate, Event, File, Folder, Invoice, Link, Note, Order, State, Task, Zone } from './types.ts'
 
 // Made-up people, places, jobs and amounts for the example preview. Nothing here comes from a real business.
 
+const ENGLISH = { email: null, lang: 'en' as const }
 const HERE: Zone = 'America/Chicago', THERE: Zone = 'America/Phoenix'
 /** The two companies of the example, each one on its own day. */
 export const examples = (at: number): Record<'main' | 'other', State> => ({ main: seed(dayOf(at, HERE)), other: seedOther(dayOf(at, THERE)) })
@@ -22,11 +24,13 @@ export function seed(today: Day): State {
   const event = (job: string, by: string, day: number, time: string, data: Event, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'event', text: '', data, private: secret })
   const file = (id: string, job: string | null, folder: Folder, name: string, type: string, size: number, by: string, day: number, secret = false): File => ({ id, job, folder, name, type, size, by, at: at(day, '15:20'), private: secret, ready: true })
   const invoice = (id: string, job: string, n: number | null, what: string, amount: number, sent: number | null, more: Partial<Invoice> = {}): Invoice =>
-    ({ id, job, number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 7, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, ...more })
+    ({ id, job, kind: 'work', number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 7, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, paper: null, ...more })
   const estimate = (id: string, job: string, n: number, what: string, amount: number, sent: number, answer: Estimate['answer'], answered: number | null, who = ''): Estimate =>
-    ({ id, job, number: `E${year}-${String(n).padStart(3, '0')}`, what, amount, taxRate: 7, sent: d(sent), answer, answered: answered === null ? null : d(answered), who })
-  return {
-    settings: [{ id: 'main', company: 'Example Repair Co.', contact: '1 Example St, Kansas City, MO 64105\n816-555-0100', zone: HERE, state: 'MO', taxName: 'Sales tax', taxRate: 7, payDays: 30 }],
+    ({ id, job, number: `E${year}-${String(n).padStart(3, '0')}`, what, amount, taxRate: 7, sent: d(sent), answer, answered: answered === null ? null : d(answered), who, until: d(sent + 30), deposit: null, replaces: [], said: '', linkAt: null, unseen: false, paper: null })
+  /** A made-up key that everybody can read here. A real one is 32 random letters. */
+  const link = (n: number, paper: Pick<Link, 'estimate'> | Pick<Link, 'invoice'>, shared: number): Link => ({ id: `l${n}`, key: String(n).padStart(32, '0'), estimate: null, invoice: null, ...paper, shared: at(shared, '10:45'), opened: null, off: false })
+  const s: State = {
+    settings: [{ id: 'main', company: 'Example Repair Co.', contact: '1 Example St, Kansas City, MO 64105\n816-555-0100', zone: HERE, state: 'MO', taxName: 'Sales tax', taxRate: 7, payDays: 30, phone: '816-555-0100', legal: '', howToPay: 'Zelle to 816-555-0100, or a check to Example Repair Co.' }],
     people: [
       { id: 'elena', name: 'Elena Rosado', email: 'elena@example.com', role: 'owner', active: true },
       { id: 'marta', name: 'Marta Kowalski', email: 'marta@example.com', role: 'crew', active: true },
@@ -35,10 +39,10 @@ export function seed(today: Day): State {
       { id: 'dana', name: 'Dana Whitfield', email: 'dana@example.com', role: 'manager', active: true },
     ],
     places: [
-      { id: 'faro', name: 'Sample Bakery', town: 'Kansas City', state: 'MO', zip: '64108', address: '14 Example St', contact: 'Rose, manager', phone: '816-555-0114', active: true },
-      { id: 'norte', name: 'Example Pharmacy', town: 'Overland Park', state: 'KS', zip: '66210', address: '220 Sample Ave', contact: 'Luis', phone: '913-555-0126', active: true },
-      { id: 'brisa', name: 'Test Kitchen Café', town: 'Independence', state: 'MO', zip: '64050', address: '8 Test Rd', contact: 'Anna, morning shift', phone: '816-555-0139', active: true },
-      { id: 'colmena', name: 'Model Office Park', town: 'Olathe', state: 'KS', zip: '66061', address: '300 Model Pkwy, Floor 3', contact: 'Front desk', phone: '913-555-0141', active: true },
+      { id: 'faro', name: 'Sample Bakery', town: 'Kansas City', state: 'MO', zip: '64108', address: '14 Example St', contact: 'Rose, manager', phone: '816-555-0114', active: true, ...ENGLISH },
+      { id: 'norte', name: 'Example Pharmacy', town: 'Overland Park', state: 'KS', zip: '66210', address: '220 Sample Ave', contact: 'Luis', phone: '913-555-0126', active: true, ...ENGLISH },
+      { id: 'brisa', name: 'Test Kitchen Café', town: 'Independence', state: 'MO', zip: '64050', address: '8 Test Rd', contact: 'Anna, morning shift', phone: '816-555-0139', active: true, email: 'anna@example.com', lang: 'es' },
+      { id: 'colmena', name: 'Model Office Park', town: 'Olathe', state: 'KS', zip: '66061', address: '300 Model Pkwy, Floor 3', contact: 'Front desk', phone: '913-555-0141', active: true, ...ENGLISH },
     ],
     orders: [
       order('o1', 'A-1042', 'faro', 'Replace broken kitchen tiles', -37, -7, ['marta', 'ivan'], { about: 'Six tiles next to the oven, and the grout at the entrance. Work after 6 p.m.', begun: d(-20), urgent: true, limit: 1800 }),
@@ -66,16 +70,16 @@ export function seed(today: Day): State {
       todo('d1', 'elena', 'elena', 'Renew the liability insurance', 5), todo('d2', 'dana', 'ivan', 'Take the van for service', 9),
     ],
     visits: [
-      { id: 'v1', job: 'o1', day: d(-20), time: '18:30', people: ['marta', 'ivan'], plan: '', report: 'Took out the broken tiles and leveled the floor. We still need to buy the tile.', by: 'marta', was: {} },
-      { id: 'v2', job: 'o1', day: d(-6), time: '18:30', people: ['marta'], plan: '', report: 'Tiles are in. They need to dry before the grout.', by: 'marta', was: {} },
-      { id: 'v3', job: 'o1', day: d(0), time: '18:30', people: ['marta', 'ivan'], plan: 'Finish the grout at the entrance', report: null, by: null, was: {} },
-      { id: 'v4', job: 'o2', day: d(-3), time: '09:00', people: ['ivan'], plan: '', report: 'Hinges adjusted. The door closer is broken and has to be ordered.', by: 'ivan', was: {} },
-      { id: 'v5', job: 'o3', day: d(2), time: '07:00', people: ['marta', 'noel'], plan: 'Wash and scrape. Paint if it doesn’t rain.', report: null, by: null, was: { marta: { day: d(1), time: '09:00', place: null } } },
-      { id: 'v9', job: 'o11', day: d(-7), time: '15:00', people: ['marta'], plan: '', report: 'Measured the room: 14 ft of wall. The door goes on the left.', by: 'marta', was: {} },
-      { id: 'v6', job: 'o4', day: d(0), time: '10:00', people: ['ivan'], plan: 'Take down the old ones and install the first four', report: null, by: null, was: {} },
-      { id: 'v10', job: 'o4', day: d(2), time: '07:00', people: ['ivan', 'noel'], plan: 'Install the last four', report: null, by: null, was: {} },
-      { id: 'v7', job: 'o6', day: d(-2), time: '08:00', people: ['marta'], plan: '', report: 'New ceiling tiles are up. The area is clean.', by: 'marta', was: {} },
-      { id: 'v8', job: 'o7', day: d(-12), time: '13:00', people: ['ivan'], plan: '', report: 'Two locks replaced. Keys left at the front desk.', by: 'ivan', was: {} },
+      { id: 'v1', job: 'o1', day: d(-20), time: '18:30', people: ['marta', 'ivan'], plan: '', report: 'Took out the broken tiles and leveled the floor. We still need to buy the tile.', by: 'marta', was: {}, minutes: null, coming: [] },
+      { id: 'v2', job: 'o1', day: d(-6), time: '18:30', people: ['marta'], plan: '', report: 'Tiles are in. They need to dry before the grout.', by: 'marta', was: {}, minutes: null, coming: [] },
+      { id: 'v3', job: 'o1', day: d(0), time: '18:30', people: ['marta', 'ivan'], plan: 'Finish the grout at the entrance', report: null, by: null, was: {}, minutes: null, coming: [] },
+      { id: 'v4', job: 'o2', day: d(-3), time: '09:00', people: ['ivan'], plan: '', report: 'Hinges adjusted. The door closer is broken and has to be ordered.', by: 'ivan', was: {}, minutes: null, coming: [] },
+      { id: 'v5', job: 'o3', day: d(2), time: '07:00', people: ['marta', 'noel'], plan: 'Wash and scrape. Paint if it doesn’t rain.', report: null, by: null, was: { marta: { day: d(1), time: '09:00', place: null } }, minutes: null, coming: [] },
+      { id: 'v9', job: 'o11', day: d(-7), time: '15:00', people: ['marta'], plan: '', report: 'Measured the room: 14 ft of wall. The door goes on the left.', by: 'marta', was: {}, minutes: null, coming: [] },
+      { id: 'v6', job: 'o4', day: d(0), time: '10:00', people: ['ivan'], plan: 'Take down the old ones and install the first four', report: null, by: null, was: {}, minutes: null, coming: [] },
+      { id: 'v10', job: 'o4', day: d(2), time: '07:00', people: ['ivan', 'noel'], plan: 'Install the last four', report: null, by: null, was: {}, minutes: null, coming: [] },
+      { id: 'v7', job: 'o6', day: d(-2), time: '08:00', people: ['marta'], plan: '', report: 'New ceiling tiles are up. The area is clean.', by: 'marta', was: {}, minutes: null, coming: [] },
+      { id: 'v8', job: 'o7', day: d(-12), time: '13:00', people: ['ivan'], plan: '', report: 'Two locks replaced. Keys left at the front desk.', by: 'ivan', was: {}, minutes: null, coming: [] },
     ],
     photos: [],
     estimates: [
@@ -92,6 +96,7 @@ export function seed(today: Day): State {
       { id: 'p1', invoice: 'i1', day: d(-30), amount: 304.95, how: 'Check 1180' },
       { id: 'p2', invoice: 'i3', day: d(-5), amount: 1200, how: 'Bank transfer' },
     ],
+    links: [link(1, { estimate: 'e1' }, -8), link(2, { estimate: 'e2' }, -6), link(3, { invoice: 'i1' }, -57), link(4, { invoice: 'i2' }, -38), link(5, { invoice: 'i3' }, -22)],
     notes: [
       ...([['o1', -37], ['o2', -16], ['o3', -9], ['o4', -4], ['o5', -1], ['o11', -8], ['o12', -2], ['o6', -28], ['o7', -41], ['o8', -58], ['o9', -52], ['o10', -75]] as const).map(([job, day]) => event(job, 'elena', day, '09:10', { code: 'created' })),
       event('o1', 'elena', -21, '10:02', { code: 'crew', added: ['ivan'], removed: [] }),
@@ -127,6 +132,10 @@ export function seed(today: Day): State {
       file('f8', null, 'other', 'Blank visit sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 21_900, 'elena', -40, true),
     ],
   }
+  // Each finished paper keeps the copy of its day. All of them were the first of their job.
+  const first = { ...s, estimates: [], invoices: [] }
+  const finish = <T extends Estimate | Invoice>(d: T): T => (d.sent ? { ...d, paper: freeze(first, d) } : d)
+  return { ...s, estimates: s.estimates.map(finish), invoices: s.invoices.map(finish) }
 }
 
 /** A second made-up company of the same owner. It repeats ids, a number and an email on purpose: nothing of one reaches the other. */
@@ -135,18 +144,18 @@ export function seedOther(today: Day): State {
   const [o1, o2] = s.orders
   return {
     ...s,
-    settings: [{ id: 'main', company: 'Sample Painting Co.', contact: '2 Sample Ave, Mesa, AZ 85201\n480-555-0190', zone: THERE, state: 'AZ', taxName: 'Sales tax', taxRate: 6, payDays: 15 }],
+    settings: [{ id: 'main', company: 'Sample Painting Co.', contact: '2 Sample Ave, Mesa, AZ 85201\n480-555-0190', zone: THERE, state: 'AZ', taxName: 'Sales tax', taxRate: 6, payDays: 15, phone: '', legal: '', howToPay: '' }],
     people: [
       { id: 'elena', name: 'Elena Rosado', email: 'elena@example.com', role: 'owner', active: true },
       { id: 'marta', name: 'Pablo Ríos', email: 'pablo@example.com', role: 'crew', active: true },
     ],
-    places: [{ id: 'faro', name: 'Example School', town: 'Mesa', state: 'AZ', zip: '85201', address: '30 Sample Ave', contact: 'Office', phone: '480-555-0177', active: true }],
+    places: [{ id: 'faro', name: 'Example School', town: 'Mesa', state: 'AZ', zip: '85201', address: '30 Sample Ave', contact: 'Office', phone: '480-555-0177', active: true, ...ENGLISH }],
     orders: [
       { ...o1, place: 'faro', title: 'Paint the library', about: 'Two walls and the ceiling.', crew: ['marta'], begun: null, urgent: false },
       { ...o2, place: 'faro', title: 'Paint the gates', about: '', crew: [], begun: null, hold: '', holdWhy: null, holdCheck: null },
     ],
     tasks: [{ id: 'o1-t0', job: 'o1', position: 0, what: 'Cover the bookcases', done: null, doneBy: null, who: 'marta', due: today, by: null }],
-    visits: [], estimates: [], invoices: [], payments: [], files: [],
+    visits: [], estimates: [], invoices: [], payments: [], links: [], files: [],
     notes: [{ ...s.notes[0], id: 'n1' }],
   }
 }

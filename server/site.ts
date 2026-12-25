@@ -1,7 +1,7 @@
 import { waitUntil } from '@vercel/functions'
 import type pg from 'pg'
 import { createAuth, LINK_MINUTES, type Auth } from './auth.ts'
-import { resend } from './mail.ts'
+import { resend, type Mail } from './mail.ts'
 
 // Reads the settings from the environment. README.md lists them.
 
@@ -26,13 +26,25 @@ const address = (env: Env) => {
   return env.SITE_URL || (host && `https://${host}`)
 }
 
-export function siteAuth(pool: pg.Pool, env: Env) {
+/** What every address needs, or an error that names what is missing. */
+function basics(env: Env) {
   const site = address(env)
   // On Vercel nobody can enter without email, so a missing key stops everything at once and shows in the log.
   const missing = [!site && 'SITE_URL', ...['AUTH_SECRET', ...(env.VERCEL ? ['RESEND_API_KEY', 'EMAIL_FROM'] : [])].map((name) => !env[name] && name)].filter(Boolean)
   if (missing.length) throw new Error(`swamp: missing ${missing.join(', ')}`)
-  return createAuth({ pool, site: new URL(site!).origin, secret: env.AUTH_SECRET!, sendLink: sendLink(env) })
+  return { site: new URL(site!).origin, secret: env.AUTH_SECRET! }
 }
+export const siteAuth = (pool: pg.Pool, env: Env) => createAuth({ pool, ...basics(env), sendLink: sendLink(env) })
+
+/** For the customer's page. The owners hear of an answer by email, and the customer does not wait for it. */
+export const sitePaper = (env: Env) => ({
+  ...basics(env),
+  tell: (mail: Mail) => {
+    const mailer = resend(env)
+    if (!mailer) return console.log(`Email for ${mail.to.join(', ')}\n${mail.subject}\n${mail.text}`)
+    waitUntil(mailer.send(mail).catch((error) => console.error('swamp: an email about an answer was not sent:', why(error))))
+  },
+})
 
 /** Vercel sends every address under /api/auth to one file and puts the rest of the address in ?path=. */
 function originalAddress(request: Request): Request {

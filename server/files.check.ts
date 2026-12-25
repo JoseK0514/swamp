@@ -170,7 +170,7 @@ describe('/api/file', () => {
   const stored = async (company = 'main') => (await load(pool, company)).files
   const rows = async (...ids: string[]) => (await stored()).filter((f) => ids.includes(f.id)).map((f) => f.id)
   /** A company of its own, with the ids of the example and an owner nobody else knows. */
-  const other = (s = seed(today)): State => ({ ...s, people: s.people.map((p) => ({ ...p, email: p.id === 'elena' ? otra : null })), files: [], notes: [] })
+  const other = (s = seed(today)): State => ({ ...s, people: s.people.map((p) => ({ ...p, email: p.id === 'elena' ? otra : null })), files: [], notes: [], links: [] })
 
   beforeEach(async () => {
     await pool.query('truncate companies cascade')

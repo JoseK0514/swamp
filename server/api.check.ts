@@ -3,6 +3,7 @@ import pg from 'pg'
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { MAX, type Action } from '../src/domain/actions.ts'
 import { seed, seedOther } from '../src/domain/seed.ts'
+import { finishEstimate, finishInvoice } from '../src/domain/test-paper.ts'
 import { createPhotoApi, createWorkApi, type Reply } from './api.ts'
 import { createAuth } from './auth.ts'
 import { load as loadOf, locked } from './data.ts'
@@ -47,14 +48,19 @@ describe('saving', () => {
   it('gives back exactly what was saved', async () => expect(await load(pool)).toEqual(seed(today)))
   it('keeps both of two changes sent at once, and never repeats an invoice number', async () => {
     for (const id of ['d1', 'd2']) await send(elena, { do: 'saveDraft', id, invoice: { job: 'o7', what: 'Prueba', amount: 10.1, taxRate: 11.5 } })
-    await Promise.all(['d1', 'd2'].map((id) => send(elena, { do: 'sendInvoice', id, day: today })))
+    // Both forms opened before either one was finished. The second one says that the money changed, and goes again.
+    const opened = await load(pool), answers = await Promise.all(['d1', 'd2'].map((id) => send(elena, finishInvoice(id, today)(opened))))
+    expect(answers.map((a) => a.problem).sort()).toEqual(['total', undefined])
+    const left = answers[0].problem ? 'd1' : 'd2'
+    expect((await send(elena, finishInvoice(left, today)(await load(pool)))).problem).toBeUndefined()
     const numbers = (await load(pool)).invoices.filter((i) => i.id.startsWith('d')).map((i) => i.number)
     expect(numbers.sort()).toEqual(['2026-014', '2026-015'])
   })
-  it('never lets two estimates of one job wait at once', async () => {
+  it('never lets two estimates of one job wait at once: the last one takes the place of the other', async () => {
     for (const id of ['x1', 'x2']) await send(elena, { do: 'saveEstimate', id, estimate: { job: 'o12', what: 'Prueba', amount: 10, taxRate: null } })
-    const answers = await Promise.all(['x1', 'x2'].map((id) => send(elena, { do: 'sendEstimate', id, day: today })))
-    expect(answers.map((a) => a.problem).sort()).toEqual(['pending', undefined])
+    const opened = await load(pool), answers = await Promise.all(['x1', 'x2'].map((id) => send(elena, finishEstimate(id, today)(opened))))
+    expect(answers.map((a) => a.problem)).toEqual([undefined, undefined])
+    expect((await load(pool)).estimates.filter((e) => e.job === 'o12').map((e) => e.answer).sort()).toEqual([null, 'withdrawn'])
   })
   it('starts a job when its estimate is approved', async () => {
     await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis', due: '2026-07-01' })
@@ -94,9 +100,18 @@ describe('who gets in', () => {
   })
 })
 
+/** Every price and private word of a company, with a mark. A finished paper refuses it from everybody but this. */
+const mark = () => admin.query(`begin; set local session_replication_role = replica;
+  update orders set "limit" = 98765, note = 'SECRETO', settled = '1987-06-05' where company = 'main';
+  update invoices set amount = 98765, what = 'SECRETO', paper = paper || '{"total": 98765, "company": "SECRETO", "howToPay": "SECRETO"}' where company = 'main';
+  update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO', said = 'SECRETO', deposit = 98765, paper = paper || '{"total": 98765, "customer": "SECRETO"}' where company = 'main';
+  update payments set amount = 98765, how = 'SECRETO' where company = 'main';
+  update settings set contact = 'SECRETO', tax_name = 'SECRETO', phone = 'SECRETO', legal = 'SECRETO', how_to_pay = 'SECRETO' where company = 'main';
+  update files set name = 'SECRETO.pdf' where company = 'main' and (private or job is null); commit`)
+
 describe('the crew', () => {
   it('never receives a price, in a reading, after a change or after a refusal', async () => {
-    await admin.query(`update orders set "limit" = 98765, note = 'SECRETO', settled = '1987-06-05' where company = 'main'; update invoices set amount = 98765, what = 'SECRETO' where company = 'main'; update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO' where company = 'main'`)
+    await mark()
     const texts = [await (await get(marta)).text(), await (await post(marta, { do: 'setTask', id: 'o1-t3', done: true })).text(), await (await post(marta, { do: 'moveOrder', id: 'o1', to: 'done', day: today })).text()]
     for (const text of texts) expect(text).not.toMatch(/98765|SECRETO|1987-06-05|settled|taxRate|taxName|estimates|@example/)
     expect(JSON.parse(texts[2]).problem).toBe('notAllowed')
@@ -110,7 +125,7 @@ describe('a manager', () => {
     await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'SECRETO', due: '2026-07-01' })
     await send(elena, { do: 'editFile', id: 'f1', set: { name: 'SECRETO.pdf', private: true } })
     await send(elena, { do: 'saveTodo', id: 'mine', todo: { what: 'SECRETO', who: 'elena', due: today } })
-    await admin.query(`update orders set "limit" = 98765, note = 'SECRETO', settled = '1987-06-05' where company = 'main'; update invoices set amount = 98765, what = 'SECRETO' where company = 'main'; update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO' where company = 'main'; update payments set amount = 98765, how = 'SECRETO' where company = 'main'; update settings set contact = 'SECRETO', tax_name = 'SECRETO' where company = 'main'; update files set name = 'SECRETO.pdf' where company = 'main' and (private or job is null)`)
+    await mark()
     const order = { number: '', place: 'faro', title: 'x', about: '', issued: today, due: null, crew: [], urgent: false, limit: 5, note: '', quote: false }
     const asked: [unknown, string | undefined][] = [
       [{ do: 'editOrder', id: 'o2', set: { title: 'Other' } }, undefined], [{ do: 'setDue', id: 'o2', due: '2026-07-20', why: 'material' }, undefined], [{ do: 'moveOrder', id: 'o6', to: 'done', day: today }, undefined], [{ do: 'setDue', id: 'o3', due: '2026-07-20', why: null }, 'reason'],
@@ -124,7 +139,8 @@ describe('a manager', () => {
       expect((JSON.parse(text) as Reply).problem).toBe(problem)
       texts.push(text)
     }
-    for (const text of texts) expect(text).not.toMatch(/SECRETO|98765|1987-06-05|settled|"limit"|"note"|taxRate|taxName|estimates|invoices|payments|@example|"c1"|"f1"|"f2"|"f3"|"f7"|"mine"|"code":"(estimate|answer|invoice|payment)"/)
+    // The email of a customer is for whoever runs the work.
+    for (const text of texts) expect(text.replaceAll('anna@example.com', '')).not.toMatch(/SECRETO|98765|1987-06-05|settled|"limit"|"note"|taxRate|taxName|estimates|invoices|payments|@example|"c1"|"f1"|"f2"|"f3"|"f7"|"mine"|"code":"(estimate|answer|invoice|payment)"/)
     const { view } = JSON.parse(texts[0]) as Reply
     expect([view.owner, view.orders.length, view.people.length]).toEqual([null, 12, 5])
     expect(Object.keys(view.orders[0]).sort()).toEqual(['about', 'begun', 'closed', 'crew', 'due', 'first', 'hold', 'holdCheck', 'holdWhy', 'id', 'issued', 'number', 'place', 'quote', 'stage', 'started', 'title', 'urgent'])
@@ -295,7 +311,7 @@ describe('several companies', () => {
       { do: 'editOrder', id: 'o1', set: { title: 'Otro', number: 'A-1051', crew: [] } }, { do: 'moveOrder', id: 'o1', to: 'done', day: today }, { do: 'removeTask', id: 'o1-t0' },
       { do: 'savePerson', id: 'marta', person: { name: 'Otro', email: 'ivan@example.com', role: 'owner', active: true } }, { do: 'savePlace', id: 'faro', place: { name: 'Otro', town: '', state: '', zip: '', address: '', contact: '', phone: '', active: false } },
       { do: 'saveSettings', ...DEFAULTS, company: 'Otro', zone: 'Pacific/Honolulu', payDays: 1 }, { do: 'comment', id: 'n2', job: 'o1', text: 'x', private: false }, { do: 'removeComment', id: 'n17' }, { do: 'removeFile', id: 'f1' },
-      { do: 'saveDraft', id: 'i1', invoice: { job: 'o1', what: 'x', amount: 1, taxRate: null } }, { do: 'sendInvoice', id: 'i1', day: today }, { do: 'addPayment', id: 'p1', payment: { invoice: 'i1', day: today, amount: 1, how: '' } }, { do: 'removePayment', id: 'p2' },
+      { do: 'saveDraft', id: 'i1', invoice: { job: 'o1', what: 'x', amount: 1, taxRate: null } }, { do: 'sendInvoice', id: 'i1', invoice: { job: 'o1', kind: 'work', what: 'x', amount: 1, taxRate: null }, day: today, due: today, total: 1, from: 1, seen: { asked: 0, toAsk: 0 } }, { do: 'addPayment', id: 'p1', payment: { invoice: 'i1', day: today, amount: 1, how: '' } }, { do: 'removePayment', id: 'p2' },
       { do: 'saveEstimate', id: 'e1', estimate: { job: 'o2', what: 'x', amount: 1, taxRate: null } }, { do: 'planVisit', id: 'v1', visit: { job: 'o2', day: today, time: null, people: [], plan: '' } }, { do: 'removeVisit', id: 'v2' }, { do: 'cancelOrder', id: 'o2' },
     ]
     for (const action of actions) expect((await sendTo(elena, action)).problem).toBeUndefined()
@@ -339,8 +355,9 @@ describe('the day', () => {
       expect(view.tasks.filter((t) => t.done === day).map((t) => t.job)).toEqual(['o1'])
     }
     await ask('other', { do: 'saveDraft', id: 'd', invoice: { job: 'o1', what: 'x', amount: 10, taxRate: null } })
-    expect((await ask('other', { do: 'sendInvoice', id: 'd', day: '2026-06-16' })).problem).toBe('future')
-    expect((await ask('other', { do: 'sendInvoice', id: 'd', day: '2026-06-15' })).problem).toBeUndefined()
+    const opened = await load(pool, 'other')
+    expect((await ask('other', finishInvoice('d', '2026-06-16')(opened))).problem).toBe('future')
+    expect((await ask('other', finishInvoice('d', '2026-06-15')(opened))).problem).toBeUndefined()
     expect((await ask('other', pay('x', 'd', '2026-06-16'))).problem).toBe('future')
     expect((await ask('other', pay('x', 'd', '2026-06-15'))).problem).toBeUndefined()
     expect((await ask('main', pay('x', 'i3', '2026-06-16'))).problem).toBeUndefined()
@@ -355,7 +372,7 @@ describe('the day', () => {
   it('keeps the state and the zip in capitals and with their zeros', async () => {
     const place = { name: 'Uno', town: 'Boston', state: 'ma', zip: '02108-1234', address: '1 Example St', contact: '', phone: '', active: true }
     await send(elena, { do: 'savePlace', id: 'faro', place })
-    expect((await load(pool)).places[0]).toEqual({ ...place, id: 'faro', state: 'MA' })
+    expect((await load(pool)).places[0]).toEqual({ ...place, id: 'faro', state: 'MA', email: null, lang: 'en' })
   })
 })
 
@@ -367,7 +384,8 @@ describe('every table and every query', () => {
     const free = await rows(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'company' and is_nullable = 'NO' and column_default is null`)
     expect(free.map((r) => r.table_name).sort()).toEqual([...tables].sort())
     const loose = await rows(`select c.relname, i.indexrelid::regclass::text as index from pg_index i join pg_class c on c.oid = i.indrelid where c.relname in (${own}) and i.indisunique and (select attname from pg_attribute where attrelid = i.indrelid and attnum = i.indkey[0]) is distinct from 'company'`)
-    expect(loose).toEqual([])
+    // A link is found by its key alone, before anybody knows the company.
+    expect(loose).toEqual([{ relname: 'links', index: 'links_key_key' }])
     const references = await rows(`select conrelid::regclass::text as from, confrelid::regclass::text as to, pg_get_constraintdef(oid) as how from pg_constraint where contype = 'f' and conrelid::regclass::text in (${own})`)
     expect(references.filter((x) => x.to === 'companies').map((x) => x.from).sort()).toEqual([...tables].sort())
     for (const x of references) expect(x.how).toMatch(/^FOREIGN KEY \(company[,)].* REFERENCES \w+\((company, )?id\)/)
@@ -435,6 +453,18 @@ describe('what a phone sends', () => {
   ])('refuses: %s', async (_, action) => expect((await post(elena, action)).status).toBe(400))
 })
 
+describe('a page from before the papers', () => {
+  it('is told to load again when it finishes one, and saves nothing', async () => {
+    await send(elena, { do: 'saveDraft', id: 'd', invoice: { job: 'o7', what: 'x', amount: 10, taxRate: null } })
+    const before = await load(pool)
+    for (const action of [{ do: 'sendInvoice', id: 'd', day: today }, { do: 'sendEstimate', id: 'e2', day: today }]) expect(((await (await post(elena, action)).json()) as Reply).problem).toBe('gone')
+    expect(await load(pool)).toEqual(before)
+    // The same words from somebody who is not here, and any other shape.
+    expect((await post('x@example.com', { do: 'sendInvoice', id: 'd', day: today })).status).toBe(401)
+    expect((await post(elena, { do: 'sendInvoice', id: 'd', day: today, total: 10 })).status).toBe(400)
+  })
+})
+
 describe('words sent again', () => {
   it('keeps the correction of a comment whose answer was lost', async () => {
     const say = (text: string) => post(marta, { do: 'comment', id: 'c1', job: 'o1', text, private: false })
@@ -465,6 +495,19 @@ describe('photos', () => {
     expect((await add(marta, 'v4')).status).toBe(404)
     expect((await add(ivan, 'v8')).status).toBe(409)
     expect((await add(marta, 'v5', Buffer.from('<svg onload=alert(1)>'))).status).toBe(415)
+  })
+  it('takes one that a report announced after the job closed and after its person left the crew, once', async () => {
+    const said = await send(marta, { do: 'reportVisit', id: 'late', job: 'o3', day: today, people: ['marta'], report: '', tasks: [], photos: ['f1', 'f2'], from: null })
+    expect(said.view.visits.find((v) => v.id === 'late')).toMatchObject({ report: '', coming: ['f1', 'f2'] })
+    await send(elena, { do: 'moveOrder', id: 'o3', to: 'done', day: today })
+    await send(elena, { do: 'editOrder', id: 'o3', set: { crew: ['noel'] } })
+    // Ivan never announced it, and Marta did not announce that other one.
+    expect((await add(ivan, 'late')).status).toBe(404)
+    const other = photo(new Request(`${site}/api/photo?id=zz&visit=late`, { method: 'POST', headers: { 'x-email': marta, 'content-type': 'image/jpeg' }, body: new Uint8Array(jpeg) }))
+    expect((await other).status).toBe(404)
+    expect([(await add(marta, 'late')).status, (await add(marta, 'late')).status]).toEqual([200, 200])
+    const s = await load(pool)
+    expect([s.visits.find((v) => v.id === 'late')!.coming, s.photos.filter((p) => p.visit === 'late')]).toEqual([['f2'], [{ id: 'f1', visit: 'late' }]])
   })
 })
 

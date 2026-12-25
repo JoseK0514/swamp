@@ -11,16 +11,17 @@ pg.types.setTypeParser(pg.types.builtins.NUMERIC, Number)
 
 /** The fields of each list, parents first. A field's column has the same name in snake_case. Every table also has `company`. */
 const TABLES = {
-  settings: ['id', 'company', 'contact', 'zone', 'state', 'taxName', 'taxRate', 'payDays'],
+  settings: ['id', 'company', 'contact', 'zone', 'state', 'taxName', 'taxRate', 'payDays', 'phone', 'legal', 'howToPay'],
   people: ['id', 'name', 'email', 'role', 'active'],
-  places: ['id', 'name', 'town', 'state', 'zip', 'address', 'contact', 'phone', 'active'],
+  places: ['id', 'name', 'town', 'state', 'zip', 'address', 'contact', 'phone', 'active', 'email', 'lang'],
   orders: ['id', 'number', 'place', 'title', 'about', 'issued', 'due', 'first', 'crew', 'quote', 'started', 'begun', 'stage', 'closed', 'hold', 'holdWhy', 'holdCheck', 'urgent', 'limit', 'note', 'settled'],
   tasks: ['id', 'job', 'position', 'what', 'done', 'doneBy', 'who', 'due', 'by'],
-  visits: ['id', 'job', 'day', 'time', 'people', 'plan', 'report', 'by', 'was'],
+  visits: ['id', 'job', 'day', 'time', 'people', 'plan', 'report', 'by', 'was', 'minutes', 'coming'],
   photos: ['id', 'visit'],
-  estimates: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'answer', 'answered', 'who'],
-  invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void'],
+  estimates: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'answer', 'answered', 'who', 'until', 'deposit', 'replaces', 'said', 'linkAt', 'unseen', 'paper'],
+  invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void', 'kind', 'paper'],
   payments: ['id', 'invoice', 'day', 'amount', 'how'],
+  links: ['id', 'key', 'estimate', 'invoice', 'shared', 'opened', 'off'],
   notes: ['id', 'job', 'by', 'at', 'kind', 'text', 'data', 'private'],
   files: ['id', 'job', 'folder', 'name', 'type', 'size', 'by', 'at', 'private', 'ready'],
 } satisfies { [K in keyof State]: (keyof State[K][number])[] }
@@ -30,18 +31,28 @@ const NAMES = Object.keys(TABLES) as Name[]
 const column = (field: string) => (field === 'company' ? 'name' : `"${field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}"`)
 type Db = pg.ClientBase | pg.Pool
 
-const READ = `select ${NAMES.map((name) => `(select coalesce(json_agg(row order by seq), '[]') from (select seq, ${TABLES[name].map((f) => `${column(f)} as "${f}"`).join(', ')} from ${name} where company = $1) as row) as ${name}`).join(', ')}`
+const list = (name: Name, only = '') => `(select coalesce(json_agg(row order by seq), '[]') from (select seq, ${TABLES[name].map((f) => `${column(f)} as "${f}"`).join(', ')} from ${name} where company = $1${only}) as row) as ${name}`
+const READ = `select ${NAMES.map((name) => list(name)).join(', ')}`
+/** What `paperOf` needs, and nothing else of the company. */
+const READ_JOB = `select ${list('settings')}, ${list('estimates', ' and job = $2')}, ${list('invoices', ' and job = $2')}, ${list('payments', ' and invoice in (select id from invoices where company = $1 and job = $2)')}`
 
-/** Every list of one company in one trip and from one moment. */
-export async function load(db: Db, company: string): Promise<State> {
-  const lists = (await db.query(READ, [company])).rows[0] as Record<Name, Record<string, unknown>[]>
+function readable(lists: Partial<Record<Name, Record<string, unknown>[]>>) {
   for (const row of Object.values(lists).flat()) {
     delete row.seq
-    // The moment of a note or a file reads the same as in the browser.
-    if ('at' in row) row.at = new Date(row.at as string).toISOString()
+    // The moment of a note, a file, a link or an answer reads the same as in the browser.
+    for (const moment of ['at', 'linkAt', 'shared', 'opened']) if (row[moment]) row[moment] = new Date(row[moment] as string).toISOString()
   }
-  return lists as unknown as State
+  return lists as unknown
 }
+/** Every list of one company in one trip and from one moment. */
+export const load = async (db: Db, company: string) => readable((await db.query(READ, [company])).rows[0]) as State
+/** The papers and payments of one job, for its customer. */
+export const loadJob = async (db: Db, company: string, job: string) => readable((await db.query(READ_JOB, [company, job])).rows[0]) as Pick<State, 'settings' | 'estimates' | 'invoices' | 'payments'>
+
+/** A link that works, by its key. It is the only thing that says which company and job somebody without a session may see. */
+export interface Opened { company: string; id: string; estimate: string | null; invoice: string | null; job: string }
+export const findLink = async (db: Db, key: string): Promise<Opened | null> =>
+  (await db.query(`select l.company, l.id, l.estimate, l.invoice, coalesce(e.job, i.job) as job from links l left join estimates e on e.company = l.company and e.id = l.estimate left join invoices i on i.company = l.company and i.id = l.invoice where l.key = $1 and not l.off`, [key])).rows[0] ?? null
 
 type Row = Record<string, unknown> & { id: string }
 

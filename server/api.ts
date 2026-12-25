@@ -25,7 +25,7 @@ export class Refused extends Error {
   status: number
   constructor(status: number, reason: string) { super(reason); this.status = status }
 }
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
 
 export const guard = (work: (request: Request) => Promise<object>) => async (request: Request): Promise<Response> => {
   try {
@@ -48,20 +48,26 @@ export async function enter(pool: pg.Pool, auth: Session, request: Request): Pro
   return (email && (await findCaller(pool, email, asked))) || signedOut()
 }
 /** Browsers name the page that sends a change. Another website is refused, whatever cookie comes with it. */
-export function sameSite(auth: Session, request: Request) {
+export function sameSite(auth: Pick<Session, 'site'>, request: Request) {
   const from = request.headers.get('origin')
   if (from !== null && from !== auth.site) throw new Refused(403, 'origin')
 }
 /** The body of a change, already parsed. */
-export async function bodyOf(request: Request): Promise<unknown> {
+export async function bodyOf(request: Request, max = MAX_BODY): Promise<unknown> {
   if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Refused(415, 'type')
   const body = await request.text()
-  if (body.length > MAX_BODY) throw new Refused(413, 'size')
+  if (body.length > max) throw new Refused(413, 'size')
   try { return JSON.parse(body) } catch { throw new Refused(400, 'input') }
 }
 /** What a person receives after any request. The day is the one of this company. */
 export const reply = (at: number, state: State, me: Person, caller: Caller, problem?: Problem): Reply =>
   ({ today: nowFor(state, at).today, view: viewFor(state, me, caller), ...(problem && { problem }) })
+
+/** A page from before 009_papers.sql finishes a paper with only its id and day. It gets "gone", so it asks to load again, and nothing is saved. For this release only. */
+const isOld = (body: unknown) => {
+  const { do: name, ...rest } = (typeof body === 'object' && body ? body : {}) as Record<string, unknown>
+  return (name === 'sendEstimate' || name === 'sendInvoice') && Object.keys(rest).sort().join() === 'day,id'
+}
 
 /** GET reads. POST does one action from src/domain/actions.ts. Without `storage` the files stay where they are. */
 export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, storage: Pick<Storage, 'remove'> | null = null) =>
@@ -75,6 +81,10 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
     if (request.method !== 'POST') throw new Refused(405, 'method')
     sameSite(auth, request)
     const body = await bodyOf(request)
+    if (isOld(body)) {
+      const state = await load(pool, caller.company)
+      return reply(at, state, caller.me(state) ?? signedOut(), caller, 'gone')
+    }
     let action
     try { action = readAction(body) } catch (error) {
       if (error instanceof BadInput) throw new Refused(400, 'input')
@@ -86,7 +96,7 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
     return reply(at, state, me, caller, result.ok ? undefined : result.problem)
   })
 
-/** GET opens a photo. POST adds one to a visit. Both only for somebody who can see that visit. */
+/** GET opens a photo. POST adds one to a visit. Both only for somebody who can see that visit, or for a photo that this person announced in their report: then the job may be closed, or not theirs any more. */
 export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =>
   guard(async (request) => {
     const caller = await enter(pool, auth, request)
@@ -114,14 +124,16 @@ export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =
       const before = await load(db, company)
       const me = caller.me(before) ?? signedOut()
       const seen = viewFor(before, me, caller)
-      const v = seen.visits.find((x) => x.id === visit)
-      if (!v) throw new Refused(404, 'visit')
-      if (!runs(me) && seen.orders.find((o) => o.id === v.job)!.stage === 'done') throw new Refused(409, 'locked')
+      const v = before.visits.find((x) => x.id === visit), coming = !!v?.coming.includes(photo)
+      const announced = v?.by === me.id && (coming || before.photos.some((p) => p.id === photo && p.visit === visit))
+      if (!v || !(announced || seen.visits.some((x) => x.id === visit))) throw new Refused(404, 'visit')
+      if (!announced && !runs(me) && seen.orders.find((o) => o.id === v.job)!.stage === 'done') throw new Refused(409, 'locked')
       if (!before.photos.some((p) => p.id === photo)) {
         const { rows } = await db.query('select coalesce(sum(size), 0)::float8 as total from photos where company = $1', [company])
         if (rows[0].total + data.length > MAX_PHOTOS_SIZE || before.photos.filter((p) => p.visit === visit).length >= MAX.photos) throw new Refused(507, 'full')
         await db.query('insert into photos (company, id, visit, size, data) values ($1, $2, $3, $4, $5)', [company, photo, visit, data.length, data])
       }
+      if (coming) await db.query('update visits set coming = array_remove(coming, $3) where company = $1 and id = $2', [company, visit, photo])
       return reply(clock(), await load(db, company), me, caller)
     })
   })

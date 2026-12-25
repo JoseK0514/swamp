@@ -10,6 +10,15 @@ export type { Phase }
 export const tasksOf = (s: Pick<Work, 'tasks'>, job: string) => s.tasks.filter((t) => t.job === job).sort((a, b) => a.position - b.position)
 export const visitsOf = (s: Pick<Work, 'visits'>, job: string) => s.visits.filter((v) => v.job === job).sort((a, b) => (a.day + (a.time ?? '')).localeCompare(b.day + (b.time ?? '')))
 
+const minute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+/** Two visits at the same time: the same hour, or each one starts before the other ends. Without a length nobody knows when one ends. It only warns, and no action looks at it. */
+export function overlaps(a: Pick<Visit, 'day' | 'time' | 'minutes'>, b: Pick<Visit, 'day' | 'time' | 'minutes'>): boolean {
+  if (a.day !== b.day || !a.time || !b.time) return false
+  if (a.time === b.time) return true
+  const [from, to] = [minute(a.time), minute(b.time)]
+  return a.minutes !== null && b.minutes !== null && from < to + b.minutes && to < from + a.minutes
+}
+
 type Start = Pick<CrewOrder, 'stage' | 'quote' | 'started'>
 /** Nobody works on it yet, because the client has not approved it. */
 export const waiting = (o: Start) => o.stage === 'open' && o.quote && !o.started

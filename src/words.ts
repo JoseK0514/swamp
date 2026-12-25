@@ -1,8 +1,9 @@
 import { lineOf, nextVisit, type DueLine, type DueList, type Group, type Need, type Snag, type StartRow, type Next } from './domain/attention.ts'
-import { billedOf, leftToBill } from './domain/money.ts'
+import { moneyOf } from './domain/money.ts'
 import { addDays, dayOf } from './domain/time.ts'
 import { CAUSES, type Cause, type CrewOrder, type Day, type Event, type Lang, type Task, type View, type Visit } from './domain/types.ts'
 import { alone, held, lateBy, waiting } from './domain/work.ts'
+import { usd } from './paperWords.ts'
 
 // The words of every code about dates and decisions, in one place and both languages. Without React, so the checks read the real sentences.
 // Spanish first, English second, as in the screens.
@@ -20,7 +21,7 @@ export interface Line {
   to: string | null
 }
 
-export const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n)
+export { usd }
 
 export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today: Day }) {
   const tx = (es: string, en: string) => (lang === 'es' ? es : en)
@@ -31,6 +32,13 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   /** "Fri, Jan 2". */
   const dated = (day: Day) => `${format(day, { weekday: 'short' })}, ${short(day)}`
   const hour = (time: string) => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }).format(Date.parse(`2026-01-01T${time}:00Z`))
+  /** "9:00 to 11:00 AM", "10:00 AM to 12:00 PM", and only the hour without a length. */
+  const hours = ({ time, minutes }: { time: string; minutes: number | null }) => {
+    if (!minutes) return hour(time)
+    const [h, m] = time.split(':').map(Number), end = (h * 60 + m + minutes) % 1440, last = hour(`${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`)
+    const [first, half] = hour(time).split(/\s/)
+    return tx(`${half === last.split(/\s/)[1] ? first : hour(time)} a ${last}`, `${half === last.split(/\s/)[1] ? first : hour(time)} to ${last}`)
+  }
   const moment = (day: Day, time: string | null) => dated(day) + (time ? `, ${hour(time)}` : '')
   const listed = (words: string[]) => new Intl.ListFormat(locale).format(words)
   const name = (id: string | null) => view.people.find((p) => p.id === id)?.name.split(' ')[0] ?? tx('alguien', 'someone')
@@ -66,13 +74,16 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     const which = n > 2 ? [...all.slice(0, 2).map((t) => t.what), tx(`${n - 2} más`, `${n - 2} more`)] : all.map((t) => t.what)
     return tx(`${n} ${n === 1 ? 'tarea atrasada' : 'tareas atrasadas'}: ${listed(which)}${who}`, `${n} ${n === 1 ? 'task' : 'tasks'} late: ${listed(which)}${who}`)
   }
+  /** An owner closes the job. A manager sends it to be checked. */
+  const finished = view.me.role === 'owner' ? tx('¿Damos el trabajo por terminado?', 'Is the job finished?') : tx('¿Listo para revisar?', 'Ready to check?')
+  const tasksDone = `${tx('Tareas terminadas.', 'All tasks done.')} ${finished}`
   /** The one reason of a job, a sentence without its period. */
   const snag = (s: Snag, o: CrewOrder): string => {
     switch (s.why) {
       case 'noReport': return tx(`Falta el informe del ${short(s.day)}`, `The ${short(s.day)} visit has no report`)
       case 'hold': return s.now ? tx('En pausa, revisa hoy', 'On hold, check today') : with_(tx('En pausa', 'On hold'), o.holdWhy === 'other' ? o.hold : cause(o.holdWhy!))
       case 'nobody': return nobody
-      case 'tasksDone': return view.tasks.some((t) => t.job === o.id) ? tx('Tareas terminadas. ¿Listo para revisar?', 'All tasks done. Ready to check?') : tx('Visita hecha. ¿Listo para revisar?', 'Visit done. Ready to check?')
+      case 'tasksDone': return view.tasks.some((t) => t.job === o.id) ? tasksDone : `${tx('Visita hecha.', 'Visit done.')} ${finished}`
       case 'noneGoing': return tx(`Nadie va el ${short(s.day)}`, `Nobody is going on ${short(s.day)}`)
       case 'noVisit': return tx('Sin visita planeada', 'No visit planned')
       case 'visitLate': return tx(`Próxima visita ${short(s.day)}, muy tarde`, `Next visit ${short(s.day)}, too late`)
@@ -106,15 +117,20 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   const grouped: Record<Group, string> = {
     review: tx('Revisa el trabajo terminado', 'Check the finished work'), hold: tx('En pausa, revisa hoy', 'On hold, check today'), noReport: tx('Faltan informes', 'Missing reports'),
     nobody: tx('Asigna a alguien', 'Assign someone'), plan: tx('Planea una visita', 'Plan a visit'), tasksDone: tx('Tareas terminadas', 'All tasks done'),
-    estimate: tx('Haz el estimado', 'Create the estimate'), declined: tx('No aprobaron el estimado', 'They declined the estimate'), answer: tx('Sin respuesta', 'No answer'), invoice: tx('Haz la factura', 'Create the invoice'),
+    estimate: tx('Haz el estimado', 'Create the estimate'), changes: tx('Precios nuevos por hacer', 'New prices to make'), declined: tx('No aprobaron el estimado', 'They declined the estimate'), expired: tx('Estimados vencidos', 'Expired estimates'), answer: tx('Sin respuesta', 'No answer'), deposit: tx('Pide los depósitos', 'Ask for the deposits'), invoice: tx('Haz la factura', 'Create the invoice'),
   }
+  /** What a customer wrote, short enough for a list. The paper has all of it. */
+  const quoted = (said: string) => { const words = said.replace(/\s+/g, ' '); return words && `: “${words.length > 140 ? `${words.slice(0, 139).trimEnd()}…` : words}”` }
+  const expired = (number: string) => tx(`Venció el estimado ${number}`, `Estimate ${number} expired`)
   const needLine = (n: Need): Line => {
     const row = (fact: string, rest: string | null = null): Line => ({ fact, rest, bad: false, quiet: true, about: about(n.job!), to: `job-${n.job}` })
     const wish = (by: Day | null) => by && tx(`Lo quieren para el ${short(by)}`, `They want it by ${short(by)}`)
     switch (n.why) {
+      case 'reply': return { ...row(n.answer === 'approved' ? tx(`${n.who || 'El cliente'} aprobó ${n.number} por ${usd(n.total)}`, `${n.who || 'The customer'} approved ${n.number} for ${usd(n.total)}`)
+        : (n.answer === 'changes' ? tx(`Piden un cambio en ${n.number}`, `They want a change in ${n.number}`) : tx(`No aprobaron ${n.number}`, `They declined ${n.number}`)) + quoted(n.said)), to: `job-${n.job}-paper-${n.estimate}` }
       case 'clash': {
         const many = n.people.length > 1
-        return { ...row(`${hour(n.time)}, ${dated(n.day)}: ${names(n.people)} ${tx(many ? 'tienen dos visitas' : 'tiene dos visitas', many ? 'have two visits' : 'has two visits')}`), about: n.jobs.map((j) => order(j).title).join(', ') }
+        return { ...row(`${dated(n.day)}: ${names(n.people)} ${tx(many ? 'tienen dos visitas que se cruzan' : 'tiene dos visitas que se cruzan', many ? 'have two visits that overlap' : 'has two visits that overlap')}`), about: n.jobs.map((j, i) => `${order(j).title}, ${hours({ time: n.times[i], minutes: n.minutes[i] })}`).join('. ') }
       }
       case 'lateInvoices': return n.job ? { ...row(tx(`Cobra ${usd(n.owed)}`, `Collect ${usd(n.owed)}`), tx(`Venció el ${short(n.due)}`, `It was due ${short(n.due)}`)), bad: true }
         : { fact: tx(`${n.count} facturas vencidas, ${usd(n.owed)}`, `${n.count} overdue invoices, ${usd(n.owed)}`), rest: null, about: tx(`La más antigua venció el ${short(n.due)}`, `The oldest was due ${short(n.due)}`), bad: true, quiet: true, to: 'money' }
@@ -124,14 +140,17 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       case 'nobody': return row(grouped.nobody)
       case 'plan': return row(n.first ? tx('Planea la primera visita', 'Plan the first visit') : tx('Planea la próxima visita', 'Plan the next visit'))
       case 'noneGoing': return row(tx(`Nadie va el ${short(n.day)}`, `Nobody is going on ${short(n.day)}`))
-      case 'tasksDone': return row(tx('Tareas terminadas. ¿Listo para revisar?', 'All tasks done. Ready to check?'))
+      case 'tasksDone': return row(tasksDone)
       case 'estimate': return row(n.draft ? tx('Termina el estimado', 'Finish the estimate') : grouped.estimate, wish(n.by))
+      case 'changes': return row(tx(`Haz el precio nuevo de ${n.number}`, `Make the new price for ${n.number}`), wish(n.by))
+      case 'expired': return row(expired(n.number), wish(n.by))
       case 'declined': return row(grouped.declined, wish(n.by))
       case 'answer': return row(tx(`Sin respuesta desde el ${short(n.since)}`, `No answer since ${short(n.since)}`), wish(n.by))
+      case 'deposit': return row(tx(`Pide el depósito de ${usd(n.amount)}`, `Ask for the ${usd(n.amount)} deposit`))
       case 'invoice': {
-        // After a deposit, only the rest is left to bill.
-        const rest = !n.draft && view.owner && billedOf(view.owner, n.job) > 0 ? usd(leftToBill(view.owner, n.job)!) : null
-        return row(n.draft ? tx('Termina la factura', 'Finish the invoice') : rest ? tx(`Factura lo que falta: ${rest}`, `Bill the remaining ${rest}`) : grouped.invoice)
+        // After a deposit or a first invoice, only the rest is left to bill.
+        const job = view.owner?.orders.find((o) => o.id === n.job), some = !n.draft && n.amount > 0 && !!view.owner && !!job && moneyOf(view.owner, job).asked > 0
+        return row(n.draft ? tx('Termina la factura', 'Finish the invoice') : some ? tx(`Factura lo que falta: ${usd(n.amount)}`, `Bill the remaining ${usd(n.amount)}`) : grouped.invoice)
       }
       case 'group': return { fact: `${grouped[n.of]}: ${jobs(n.jobs.length)}`, rest: null, about: listed(n.jobs.slice(0, 2).map((j) => order(j).title).concat(n.jobs.length > 2 ? tx(`${n.jobs.length - 2} más`, `${n.jobs.length - 2} more`) : [])), bad: false, quiet: true, to: `jobs-${n.of}` }
     }
@@ -149,6 +168,9 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       case 'plan': return s.visit ? tx('Cambiar visita', 'Change visit') : tx('Planear visita', 'Plan a visit')
       case 'estimate': return s.paper ? tx('Terminar estimado', 'Finish estimate') : tx('Hacer estimado', 'Create estimate')
       case 'answer': return tx('Anotar la respuesta', 'Record the answer')
+      case 'share': return s.kind === 'estimate' ? tx('Compartir estimado', 'Share estimate') : tx('Compartir factura', 'Share invoice')
+      case 'reprice': return tx('Hacer precio nuevo', 'Make a new price')
+      case 'deposit': return tx('Pedir el depósito', 'Ask for the deposit')
       case 'invoice': return s.paper ? tx('Terminar factura', 'Finish invoice') : tx('Hacer factura', 'Create invoice')
       case 'payment': return tx('Anotar un pago', 'Record a payment')
     }
@@ -159,7 +181,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
   const visitDays = (all: Pick<Visit, 'day' | 'time'>[]) => listed(all.map((v) => (v.day === today ? tx('hoy', 'today') + (v.time ? `, ${hour(v.time)}` : '') : moment(v.day, v.time))))
 
   return {
-    visitDays, short, dated, hour, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, jobs, grouped,
+    visitDays, short, dated, hour, hours, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, jobs, grouped,
     /** The fact and its reason in one sentence, for a screen reader or a single row. */
     sentence: (l: Line) => (l.rest ? `${l.fact}. ${l.rest}` : l.fact),
     /** For a choice of reasons, in their order. */
@@ -176,6 +198,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
         const { why } = l.need
         // Status and Crew say these two.
         if (why === 'review' || why === 'nobody') return { status: null, date: null }
+        // The main button already says to make a new price, so this says why.
+        if (why === 'changes') return { status: tx(`Pidieron un cambio en ${l.need.number}`, `They asked for a change in ${l.need.number}`), date: null }
         return { status: why === 'hold' ? lookNow(l.need.since) : needLine(l.need).fact, date: null }
       }
       const due = l.due, line = dueLine(due)
@@ -213,7 +237,7 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     /** After planning: who is on the job from now on. Null when nobody was added. */
     joined: (ids: string[]) => (ids.length ? tx(`${names(ids)} ${ids.length === 1 ? 'entró' : 'entraron'} al equipo del trabajo.`, `${names(ids)} joined the job’s crew.`) : null),
     /** Beside a visit of somebody who is somewhere else at that time: who, and where. */
-    clashAt: (c: Extract<Need, { why: 'clash' }>, visit: string) => { const many = c.people.length > 1, other = order(c.jobs[c.visits[0] === visit ? 1 : 0]).title; return tx(`${names(c.people)} también ${many ? 'tienen' : 'tiene'} otra visita a esa hora: ${other}`, `${names(c.people)} also ${many ? 'have' : 'has'} another visit at that time: ${other}`) },
+    clashAt: (c: Extract<Need, { why: 'clash' }>, visit: string) => { const many = c.people.length > 1, other = order(c.jobs[c.visits[0] === visit ? 1 : 0]).title; return tx(`${names(c.people)} también ${many ? 'tienen' : 'tiene'} ${other} a esa hora`, `${names(c.people)} also ${many ? 'have' : 'has'} ${other} at that time`) },
     /** The next visit of a job in a list, or that it has none. Null while there is nothing to plan. */
     planned: (o: CrewOrder): string | null => {
       if (o.stage !== 'open' || waiting(o) || held(o)) return null

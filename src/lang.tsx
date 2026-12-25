@@ -6,6 +6,10 @@ export const firstLang = (chosen: string | null, browser = ''): Lang => (chosen 
 
 interface Value { lang: Lang; setLang: (lang: Lang) => void; tx: (es: string, en: string) => string }
 const Context = createContext<Value>(null!)
+/** Everything inside speaks this language, whatever the person chose, and nothing of it stays on the phone. `choose` is for a page with its own switch. */
+export function Speak({ lang, choose = () => {}, children }: { lang: Lang; choose?: (lang: Lang) => void; children: ReactNode }) {
+  return <Context value={{ lang, setLang: choose, tx: (es, en) => (lang === 'es' ? es : en) }}>{children}</Context>
+}
 /** Spanish first, English second. Keeping both side by side makes copy easy to change. */
 export const useLang = () => useContext(Context)
 

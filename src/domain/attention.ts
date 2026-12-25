@@ -1,7 +1,8 @@
-import { balanceOf, billingOf, invoiceState, sum, toBill } from './money.ts'
-import { addDays, daysBetween } from './time.ts'
-import { runs, type CrewOrder, type Day, type State, type Task, type View, type Visit } from './types.ts'
-import { alone, byNeed, daysPast, held, isActive, isLive, isOpen, missingOf, phaseOf, tasksFor, tasksOf, unknownBy, visitsOf, waiting } from './work.ts'
+import { balanceOf, billingOf, depositDue, estimateState, finishedOf, invoiceState, isOwed, moneyOf, pendingOf, sum, toBill, totalOf } from './money.ts'
+import { linkOf } from './paper.ts'
+import { addDays, dayOf, daysBetween, zoneOf } from './time.ts'
+import { runs, type CrewOrder, type Day, type Estimate, type State, type Task, type View, type Visit } from './types.ts'
+import { alone, byNeed, daysPast, held, isActive, isLive, isOpen, missingOf, overlaps, phaseOf, tasksFor, tasksOf, unknownBy, visitsOf, waiting } from './work.ts'
 
 // What Today says. Two lists: what has a date, and what waits for a decision. A job is in one of them, never in both.
 // Every line is a code and its values. src/words.ts puts it in words, and the screens only draw it.
@@ -58,7 +59,9 @@ export interface DueList {
 
 /** A line of Needs you. `draft`: there is one to finish. `by`: when the customer wants it. */
 export type Need =
-  | { why: 'clash'; key: string; job: string; jobs: [string, string]; visits: [string, string]; people: string[]; day: Day; time: string }
+  /** A customer answered by link and no owner opened it yet. It comes before everything. */
+  | { why: 'reply'; key: string; job: string; estimate: string; number: string; answer: NonNullable<Estimate['answer']>; who: string; said: string; total: number }
+  | { why: 'clash'; key: string; job: string; jobs: [string, string]; visits: [string, string]; people: string[]; day: Day; time: string; times: [string, string]; minutes: [number | null, number | null] }
   /** One invoice has its `job` and `due`. Two or more have none, and open Money. */
   | { why: 'lateInvoices'; key: string; job: string | null; count: number; owed: number; due: Day }
   /** `due` is its date, which still matters to the customer. */
@@ -70,16 +73,20 @@ export type Need =
   | { why: 'plan'; key: string; job: string; first: boolean }
   | { why: 'noneGoing'; key: string; job: string; visit: string; day: Day }
   | { why: 'tasksDone'; key: string; job: string }
-  | { why: 'estimate' | 'declined'; key: string; job: string; draft: boolean; by: Day | null }
+  | { why: 'estimate'; key: string; job: string; draft: boolean; by: Day | null }
+  /** The last price, by its number, needs another one. */
+  | { why: 'changes' | 'declined' | 'expired'; key: string; job: string; estimate: string; number: string; by: Day | null }
   | { why: 'answer'; key: string; job: string; since: Day; by: Day | null }
-  | { why: 'invoice'; key: string; job: string; draft: boolean }
+  | { why: 'deposit'; key: string; job: string; draft: boolean; amount: number }
+  /** `amount`: what no invoice asks for yet, with tax. 0 when nobody knows the price, or when the deposits cover it. */
+  | { why: 'invoice'; key: string; job: string; draft: boolean; amount: number }
   /** Three or more with one reason. It opens Jobs with only these. */
   | { why: 'group'; key: string; job: null; of: Group; jobs: string[] }
 /** The reasons that can become one line, in their order. A clash is never one of them. */
-export const GROUPS = ['review', 'hold', 'noReport', 'nobody', 'plan', 'tasksDone', 'estimate', 'declined', 'answer', 'invoice'] as const
+export const GROUPS = ['review', 'hold', 'noReport', 'nobody', 'plan', 'tasksDone', 'estimate', 'changes', 'declined', 'expired', 'answer', 'deposit', 'invoice'] as const
 export type Group = (typeof GROUPS)[number]
 /** Only an owner has these. */
-const ABOUT_MONEY: Only[] = ['estimate', 'declined', 'answer', 'invoice']
+const ABOUT_MONEY: Only[] = ['estimate', 'changes', 'declined', 'expired', 'answer', 'deposit', 'invoice']
 export const mayOpen = (me: View['me'], only: Only) => runs(me) && (me.role === 'owner' || !ABOUT_MONEY.includes(only))
 /** What Jobs can show alone. */
 export type Only = Group | 'noDate'
@@ -157,13 +164,13 @@ export function dueList(s: Work, today: Day): DueList {
   return { lines, late: lines.filter((l) => l.state === 'late').length, until, noDate: s.orders.filter((o) => isLive(o) && !o.due).map((o) => o.id) }
 }
 
-/** The same person at the same time in two places, from today to seven days ahead. One line for each pair of visits, with everybody in it. */
+/** The same person in two places at once, from today to seven days ahead. One line for each pair of visits, with everybody in it. */
 export function clashes(s: Work, today: Day): Extract<Need, { why: 'clash' }>[] {
   const until = addDays(today, SOON), job = (v: Visit) => s.orders.find((o) => o.id === v.job)!
   const visits = s.visits.filter((v) => v.report === null && v.time && v.day >= today && v.day <= until && isOpen(job(v))).sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
   return visits.flatMap((a, i) => visits.slice(i + 1).flatMap((b) => {
-    const people = a.day === b.day && a.time === b.time && job(a).place !== job(b).place ? a.people.filter((p) => b.people.includes(p) && isActive(s, p)) : []
-    return people.length ? [{ why: 'clash' as const, key: `clash ${a.id} ${b.id}`, job: b.job, jobs: [a.job, b.job] as [string, string], visits: [a.id, b.id] as [string, string], people, day: a.day, time: a.time! }] : []
+    const people = overlaps(a, b) && job(a).place !== job(b).place ? a.people.filter((p) => b.people.includes(p) && isActive(s, p)) : []
+    return people.length ? [{ why: 'clash' as const, key: `clash ${a.id} ${b.id}`, job: b.job, jobs: [a.job, b.job] as [string, string], visits: [a.id, b.id] as [string, string], people, day: a.day, time: a.time!, times: [a.time!, b.time!] as [string, string], minutes: [a.minutes, b.minutes] as [number | null, number | null] }] : []
   }))
 }
 
@@ -186,27 +193,37 @@ function needOf(s: Work, owner: State | null, o: CrewOrder, today: Day): Exclude
   if ((snag?.why !== 'noVisit' && snag?.why !== 'tasksDone') || reported(s, o, today)) return null
   return snag.why === 'tasksDone' ? line('tasksDone') : { ...line('plan'), first: !s.visits.some((v) => v.job === o.id && v.report !== null && v.day >= (o.started ?? '')) }
 }
-/** The estimate of a job that waits for it. */
+/** The estimate of a job that waits for it, or of its extra work. */
 function askNeed(s: State, o: CrewOrder, today: Day): Exclude<Need, { why: 'group' }> | null {
-  const all = s.estimates.filter((e) => e.job === o.id), last = all.filter((e) => e.sent).at(-1), draft = all.some((e) => !e.sent)
-  if (last && !last.answer) return daysBetween(last.sent!, today) >= PATIENCE ? { why: 'answer', key: `answer ${o.id}`, job: o.id, since: last.sent!, by: o.due } : null
-  const why = last?.answer === 'declined' && !draft ? 'declined' : 'estimate'
-  return { why, key: `${why} ${o.id}`, job: o.id, draft, by: o.due }
+  const last = finishedOf(s, o.id).at(-1), state = last && estimateState(s.estimates, last, today), draft = s.estimates.some((e) => e.job === o.id && !e.sent)
+  if (last && state === 'pending') {
+    // The days count from when the customer got it.
+    const shared = linkOf(s, last.id)?.shared, since = shared ? dayOf(Date.parse(shared), zoneOf(s)) : last.sent!
+    return daysBetween(since, today) >= PATIENCE ? { why: 'answer', key: `answer ${o.id}`, job: o.id, since, by: o.due } : null
+  }
+  if (last && !draft && (state === 'changes' || state === 'declined' || state === 'expired')) return { why: state, key: `${state} ${o.id}`, job: o.id, estimate: last.id, number: last.number!, by: o.due }
+  return { why: 'estimate', key: `estimate ${o.id}`, job: o.id, draft, by: o.due }
 }
+const depositDraft = (s: State, job: string) => s.invoices.find((i) => i.job === job && !i.sent && i.kind === 'deposit')
 
 /** Every line of Needs you before grouping, in its order. `taken` are the jobs that Due dates already has. */
 function allNeeds(v: View, today: Day, taken: (string | null)[]): Exclude<Need, { why: 'group' }>[] {
   const owner = v.owner, orders = [...v.orders].sort(byNeed)
   const late = owner ? owner.invoices.filter((i) => invoiceState(owner.payments, i, today) === 'late').sort((a, b) => a.due!.localeCompare(b.due!)) : []
   // About money, so they have their own line even when their job has one.
-  const extra = owner ? orders.filter((o) => isOpen(o) && !waiting(o)).flatMap((o) => { const need = askNeed(owner, o, today); return need?.why === 'answer' ? [{ ...need, by: null }] : [] }) : []
-  const bills = owner ? owner.orders.filter((o) => toBill(owner, o)).map((o) => ({ why: 'invoice' as const, key: `invoice ${o.id}`, job: o.id, draft: owner.invoices.some((i) => i.job === o.id && !i.sent) })) : []
+  const extra = owner ? orders.filter((o) => isOpen(o) && !waiting(o)).flatMap((o) => { const need = askNeed(owner, o, today); return need && (need.why === 'answer' || need.why === 'changes' || need.why === 'expired') ? [{ ...need, by: null }] : [] }) : []
+  const deposits = owner ? orders.filter(isOpen).flatMap((o) => { const e = depositDue(owner, o.id); return e ? [{ why: 'deposit' as const, key: `deposit ${o.id}`, job: o.id, draft: !!depositDraft(owner, o.id), amount: e.deposit! }] : [] }) : []
+  const replies = owner ? owner.estimates.filter((e) => e.unseen && e.answer).map((e) => ({ why: 'reply' as const, key: `reply ${e.id}`, job: e.job, estimate: e.id, number: e.number!, answer: e.answer!, who: e.who, said: e.said, total: totalOf(e) })) : []
+  const bills = owner ? owner.orders.filter((o) => toBill(owner, o)).map((o) => ({ why: 'invoice' as const, key: `invoice ${o.id}`, job: o.id, draft: owner.invoices.some((i) => i.job === o.id && !i.sent && i.kind === 'work'), amount: moneyOf(owner, o).toAsk })) : []
   const jobs = orders.filter((o) => !taken.includes(o.id)).flatMap((o) => needOf(v, owner, o, today) ?? [])
   const place = (n: Need) => GROUPS.indexOf((n.why === 'noneGoing' ? 'plan' : n.why) as Group)
+  // The news says it already.
+  const said = (n: { why: string; job: string | null }) => ['changes', 'declined', 'deposit'].includes(n.why) && replies.some((r) => r.job === n.job)
   return [
+    ...replies,
     ...clashes(v, today),
     ...(late.length ? [{ why: 'lateInvoices' as const, key: 'lateInvoices', job: late.length > 1 ? null : late[0].job, count: late.length, owed: sum(late.map((i) => balanceOf(owner!.payments, i))), due: late[0].due! }] : []),
-    ...[...jobs, ...extra, ...bills].sort((a, b) => place(a) - place(b)),
+    ...[...jobs, ...extra, ...deposits, ...bills].filter((n) => !said(n)).sort((a, b) => place(a) - place(b)),
   ]
 }
 const groupOf = (n: Need): Group | null => (n.why === 'noneGoing' ? 'plan' : (GROUPS as readonly string[]).includes(n.why) ? (n.why as Group) : null)
@@ -242,28 +259,45 @@ export const clashesOf = (v: View, job: string, today: Day) => (runs(v.me) ? cla
 /** What is still open in a job that somebody is about to send to be checked or to close: its tasks, and its visits from today on. */
 export const leftIn = (s: Work, job: string, today: Day) => ({ tasks: openTasks(s, job).length, visits: visitsOf(s, job).filter((v) => v.report === null && v.day >= today) })
 
-/** The one main button of a job: what this person does next. `visit` is the one to write about or to change, and `paper` the estimate or invoice to open. */
-export type Step = { do: 'resume' | 'assign' | 'start' | 'review' | 'done' } | { do: 'report'; visit: string } | { do: 'plan'; visit: string | null } | { do: 'estimate' | 'answer' | 'invoice' | 'payment'; paper: string | null }
+/** The one main button of a job: what this person does next. `visit` is the one to write about or to change, and `paper` the estimate or invoice to open, or the draft to go on with. */
+export type Step =
+  | { do: 'resume' | 'assign' | 'start' | 'review' | 'done' }
+  | { do: 'report'; visit: string }
+  | { do: 'plan'; visit: string | null }
+  | { do: 'estimate' | 'answer' | 'invoice' | 'payment'; paper: string | null }
+  /** Finished today and not shared yet. */
+  | { do: 'share'; kind: 'estimate' | 'invoice'; paper: string }
+  /** `last` is the estimate that needs another price. */
+  | { do: 'reprice'; paper: string | null; last: string }
+  /** `estimate` is the one that says how much. */
+  | { do: 'deposit'; paper: string | null; estimate: string }
 /** `also` is a second, quiet button. `back` is for work that is not right yet. */
 export interface Next { step: Step; also: 'start' | 'back' | null }
 export function nextStep(v: View, o: CrewOrder, today: Day): Next | null {
   const { owner } = v, phase = phaseOf(o), only = (step: Step): Next => ({ step, also: null })
+  const fresh = (paper: string, sent: Day | null) => { const link = owner && linkOf(owner, paper); return !!link && !link.shared && sent === today }
   if (phase === 'cancelled') return null
   if (phase === 'quote') {
     if (!owner) return null
-    const all = owner.estimates.filter((e) => e.job === o.id), open = all.find((e) => e.sent && !e.answer)
-    return only(open ? { do: 'answer', paper: open.id } : { do: 'estimate', paper: all.find((e) => !e.sent)?.id ?? null })
+    const draft = owner.estimates.find((e) => e.job === o.id && !e.sent)?.id ?? null, open = pendingOf(owner, o.id, today), last = finishedOf(owner, o.id).at(-1)
+    if (open) return only(fresh(open.id, open.sent) ? { do: 'share', kind: 'estimate', paper: open.id } : { do: 'answer', paper: open.id })
+    return only(last && ['expired', 'changes', 'declined'].includes(estimateState(owner.estimates, last, today)) ? { do: 'reprice', paper: draft, last: last.id } : { do: 'estimate', paper: draft })
   }
   if (phase === 'done') {
     const full = owner?.orders.find((x) => x.id === o.id)
     if (!owner || !full) return null
-    const bills = owner.invoices.filter((i) => i.job === o.id), owed = bills.find((i) => ['late', 'sent', 'partial'].includes(invoiceState(owner.payments, i, today)))
+    const bills = owner.invoices.filter((i) => i.job === o.id), owed = bills.filter((i) => isOwed(invoiceState(owner.payments, i, today))), late = owed.find((i) => invoiceState(owner.payments, i, today) === 'late')
     // A late payment comes before a new invoice.
-    if (billingOf(owner, full, today) !== 'late' && toBill(owner, full)) return only({ do: 'invoice', paper: bills.find((i) => !i.sent)?.id ?? null })
-    return owed ? only({ do: 'payment', paper: owed.id }) : null
+    if (late) return only({ do: 'payment', paper: late.id })
+    if (billingOf(owner, full, today) !== 'late' && toBill(owner, full)) return only({ do: 'invoice', paper: bills.find((i) => !i.sent && i.kind === 'work')?.id ?? null })
+    const ready = owed.find((i) => fresh(i.id, i.sent))
+    return ready ? only({ do: 'share', kind: 'invoice', paper: ready.id }) : owed.length ? only({ do: 'payment', paper: owed[0].id }) : null
   }
   if (phase === 'review') return runs(v.me) ? { step: { do: 'done' }, also: 'back' } : null
-  const forward = only({ do: phase === 'todo' ? 'start' : 'review' })
+  const asks = owner && phase === 'todo' ? depositDue(owner, o.id) : null
+  if (owner && asks) return { step: { do: 'deposit', paper: depositDraft(owner, o.id)?.id ?? null, estimate: asks.id }, also: held(o) ? null : 'start' }
+  // An owner closes the work without a stop in between. The others send it to be checked.
+  const end: Step = { do: owner ? 'done' : 'review' }, forward = only(phase === 'todo' ? { do: 'start' } : end)
   if (!runs(v.me)) {
     const mine = visitsOf(v, o.id).filter((x) => x.report === null && x.day < today && x.people.includes(v.me.id)).at(-1)
     return held(o) ? only({ do: 'resume' }) : mine ? only({ do: 'report', visit: mine.id }) : forward
@@ -275,7 +309,7 @@ export function nextStep(v: View, o: CrewOrder, today: Day): Next | null {
     case 'nobody': return only({ do: 'assign' })
     case 'noVisit': case 'plan': return plan(null)
     case 'noneGoing': case 'visitLate': return plan(why.visit)
-    case 'tasksDone': return only({ do: 'review' })
+    case 'tasksDone': return only(end)
   }
   if (held(o)) return only({ do: 'resume' })
   const clash = clashesOf(v, o.id, today)[0]

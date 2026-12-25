@@ -13,8 +13,8 @@ export default async function setup(project: TestProject) {
   return stop
 }
 
-const SHARED = /^(auth_\w+|companies|applied)$/
-/** Every table that keeps the data of one company. The sign-in and the list of companies are shared. */
+const SHARED = /^(auth_\w+|companies|applied|tries)$/
+/** Every table that keeps the data of one company. The sign-in, the list of companies and the count of visits to the customer's page are shared. */
 export async function companyTables(db: pg.Pool): Promise<string[]> {
   const { rows } = await db.query(`select tablename from pg_tables where schemaname = 'public'`)
   return rows.map((r) => r.tablename as string).filter((t) => !SHARED.test(t))
