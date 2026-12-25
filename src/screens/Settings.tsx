@@ -1,5 +1,6 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
+import { MAX } from '../domain/actions'
 import { DEFAULTS, ZONES, type Person, type Zone } from '../domain/types'
 import { useLabels } from '../labels'
 import { useLang } from '../lang'
@@ -48,6 +49,7 @@ export function Settings() {
   const s = owner.settings[0]
   const [company, setCompany] = useState(s?.company ?? '')
   const [contact, setContact] = useState(s?.contact ?? '')
+  const [phone, setPhone] = useState(s?.phone ?? ''), [howToPay, setHowToPay] = useState(s?.howToPay ?? ''), [legal, setLegal] = useState(s?.legal ?? '')
   const [tax, setTax] = useState(s?.taxRate?.toString() ?? '')
   const [days, setDays] = useState((s?.payDays ?? 30).toString())
   const [saved, setSaved] = useState(false)
@@ -61,9 +63,12 @@ export function Settings() {
       <Bar title={<h1>{tx('Ajustes', 'Settings')}</h1>}><Button look="quiet" onClick={() => { crew.current?.scrollIntoView(); crew.current?.querySelector('button')?.focus({ preventScroll: true }) }}>{tx('Ir al equipo', 'Go to crew')}</Button></Bar>
       <div className="max-w-3xl space-y-10 px-4 py-6 md:px-6">
         <Part title={tx('Tu negocio', 'Your business')}>
-          <form className="space-y-5" onChange={() => setSaved(false)} onSubmit={async (e) => { e.preventDefault(); setSaved(await save({ do: 'saveSettings', company: company.trim(), contact: contact.trim(), zone, state: state.trim().toUpperCase(), taxName: taxName.trim(), taxRate: tax === '' ? null : Number(tax), payDays: Number(days) })) }}>
+          <form className="space-y-5" onChange={() => setSaved(false)} onSubmit={async (e) => { e.preventDefault(); setSaved(await save({ do: 'saveSettings', company: company.trim(), contact: contact.trim(), zone, state: state.trim().toUpperCase(), taxName: taxName.trim(), taxRate: tax === '' ? null : Number(tax), payDays: Number(days), phone: phone.trim(), howToPay: howToPay.trim(), legal: legal.trim() })) }}>
             <Field label={tx('Nombre', 'Name')} required maxLength={80} value={company} onChange={(e) => setCompany(e.target.value)} />
-            <Field label={tx('Dirección y teléfono en facturas y estimados', 'Address and phone on invoices and estimates')} optional lines={3} maxLength={300} value={contact} onChange={(e) => setContact(e.target.value)} />
+            <Field label={tx('Dirección y correo en los papeles', 'Address and email on papers')} optional lines={3} maxLength={300} value={contact} onChange={(e) => setContact(e.target.value)} />
+            <Field label={tx('Teléfono en los papeles', 'Phone on papers')} type="tel" optional maxLength={MAX.phone} value={phone} onChange={(e) => setPhone(e.target.value)} hint={tx('Tus clientes lo ven y pueden llamar con un toque.', 'Your customers see it and can call with one tap.')} />
+            <Field label={tx('Cómo pagarte', 'How to pay you')} optional lines={3} maxLength={MAX.howToPay} value={howToPay} onChange={(e) => setHowToPay(e.target.value)} hint={tx('Sale en tus facturas y en su enlace.', 'It shows on your invoices and their link.')} />
+            <Field label={tx('Texto legal o licencia', 'License or legal text')} optional lines={3} maxLength={MAX.legal} value={legal} onChange={(e) => setLegal(e.target.value)} hint={tx('Sale en todos tus papeles, tal como lo escribes.', 'It prints on all your papers, as you write it.')} />
             <div className="flex flex-wrap gap-x-3 gap-y-5">
               <Select className="min-w-0 flex-[1000_1_10rem]" label={tx('Zona horaria', 'Time zone')} value={zone} onChange={(e) => setZone(e.target.value as Zone)}>{ZONES.map((z) => <option key={z} value={z}>{zones[z]}</option>)}</Select>
               <Field className="min-w-0 flex-[1_1_5.5rem]" label={tx('Estado', 'State')} maxLength={2} pattern="[A-Za-z]{2}" title={tx('Dos letras, como TX', 'Two letters, like TX')} value={state} onChange={(e) => setState(e.target.value)} />
@@ -73,6 +78,7 @@ export function Settings() {
               <Amount label={tx('Porcentaje del impuesto', 'Tax rate, %')} max={100} places={3} value={tax} onValue={setTax} hint={tx('Vacío si no cobras.', 'Leave empty for none.')} />
               <Amount label={tx('Días para pagar', 'Days to pay')} required max={365} places={0} value={days} onValue={setDays} />
             </div>
+            <p className="text-sm text-soft">{tx('Los papeles terminados no cambian.', 'Finished papers don’t change.')}</p>
             <div className="flex items-center gap-3"><Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button><span role="status" className="text-sm text-soft">{saved && tx('Guardado', 'Saved')}</span></div>
             {trouble}
           </form>

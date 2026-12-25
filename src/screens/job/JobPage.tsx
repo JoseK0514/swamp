@@ -13,6 +13,7 @@ import { useLabels } from '../../labels'
 import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
 import { EstimateSheet } from '../../sheets/EstimateSheet'
+import { useStanding } from '../../sheets/Finished'
 import { InvoiceSheet } from '../../sheets/InvoiceSheet'
 import { CrewSheet, JobSheet } from '../../sheets/JobSheet'
 import { PlanSheet, ReportSheet } from '../../sheets/VisitSheets'
@@ -119,8 +120,8 @@ function BackSheet({ job, onClose }: { job: CrewOrder; onClose: () => void }) {
 }
 
 /** A fact of the job. With `end`, the button inside covers the whole row and `end` is its picture. */
-const Row = ({ name, end: End, children }: { name: string; end?: Icon | false; children: ReactNode }) => (
-  <div className={cn('relative flex items-start gap-3 px-4 py-2.5 text-sm pointer-coarse:py-3', End && 'hover:bg-muted/60')}><dt className="w-20 shrink-0 text-soft">{name}</dt><dd className="min-w-0 flex-1">{children}</dd>{End && <End aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" />}</div>
+const Row = ({ name, end: End, children }: { name: ReactNode; end?: Icon | false; children: ReactNode }) => (
+  <div className={cn('relative flex items-start gap-3 px-4 py-2.5 text-sm max-[19rem]:flex-wrap max-[19rem]:gap-y-1 pointer-coarse:py-3', End && 'hover:bg-muted/60')}><dt className="w-20 shrink-0 text-soft max-[19rem]:w-full">{name}</dt><dd className="min-w-0 flex-1">{children}</dd>{End && <End aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" />}</div>
 )
 /** On a button inside a row: the row is what a finger presses. */
 const WHOLE = 'text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand'
@@ -143,6 +144,22 @@ function DateOf({ job, onChange }: { job: CrewOrder; onChange: (() => void) | fa
       {said && <p className="mt-0.5">{red && <span className="font-medium text-bad">{red}</span>}{said.text.slice(red.length)}</p>}
       {why && <p className="mt-0.5 text-soft">{why}</p>}
       {pause && <p className="mt-0.5 text-soft">{pause}</p>}
+    </Row>
+  )
+}
+
+/** The price with its tax, what was paid and what is left. It opens the paper that it is about. Only an owner has it, and there is no row before a price. */
+function PriceOf({ id, onOpen }: { id: string; onOpen: (paper: { estimate: string } | { invoice: string }) => void }) {
+  const { view } = useStore()
+  const { tx } = useLang()
+  const { short } = useLabels()
+  const price = useStanding().price(view.owner!.orders.find((o) => o.id === id)!)
+  if (!price) return null
+  return (
+    <Row end={CaretRightIcon} name={<span className="flex items-center gap-1.5">{tx('Precio', 'Price')}<LockSimpleIcon aria-label={tx('Solo los dueños lo ven', 'Only owners see this')} className="size-3.5" /></span>}>
+      <button type="button" className={cn(WHOLE, 'tabular-nums')} onClick={() => onOpen(price.opens)}><span className="font-medium">{price.amount}</span>{price.waits && tx(', sin respuesta', ', no answer yet')}</button>
+      {price.under && <p className="mt-0.5 tabular-nums">{price.under}</p>}
+      {price.late && <p className="mt-0.5 font-medium text-bad">{tx(`Venció el ${short(price.late)}`, `Was due ${short(price.late)}`)}</p>}
     </Row>
   )
 }
@@ -180,7 +197,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
   const [open, setOpen] = useState<'edit' | 'crew' | 'date' | 'plan' | 'cancel' | 'hold' | 'back' | null>(null)
   /** The visit that the main button is about. Without one, `open` starts a new one. */
   const [chosen, setChosen] = useState<Visit | undefined>()
-  /** `fields`: with the answer or the payment ready to write. */
+  /** `fields`: at the answers, or with the payment ready to write. */
   const [estimate, setEstimate] = useState<{ id: string; fields?: boolean } | null>(null)
   /** `deposit`: a new one asks for the deposit of this estimate. */
   const [invoice, setInvoice] = useState<{ id: string; fields?: boolean; deposit?: string } | null>(null)
@@ -239,7 +256,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
       <Bar title={back}>
         {!fixed && !planning && !reporting && <Button icon="camera" onClick={() => onReport(here)} className="max-sm:hidden">{tx('Informe', 'Report')}</Button>}
         {next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
-        {sharing?.link && sharing.paper ? <ShareButton look="main" link={sharing.link} paper={sharing.paper} /> : step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}
+        {sharing?.link && sharing.paper ? <ShareButton full look="main" link={sharing.link} paper={sharing.paper} /> : step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}
         {(owner || reopens || (!fixed && (all || !waits))) && <DropdownMenu>
           <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
@@ -267,6 +284,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
             <dl className="divide-y divide-line overflow-clip rounded-lg border border-transparent bg-white shadow-card">
               <Row name={tx('Estado', 'Status')} end={moves && CaretDownIcon}><span className="flex flex-wrap items-center gap-x-3 gap-y-1">{status}<Urgent job={job} /></span>{held && words.holdOf(job) && <p className="mt-0.5 first-letter:uppercase">{words.holdOf(job)}</p>}{held && job.holdCheck && (job.holdCheck > today || !all) && <p className="mt-0.5 text-soft">{checkOn(job.holdCheck)}</p>}{(note ?? (waits && waitsFor(job))) && <p className="mt-0.5">{note ?? waitsFor(job)}</p>}</Row>
               {job.closed ? <Row name={tx('Cierre', 'Closed')}>{short(job.closed)}</Row> : <DateOf job={job} onChange={may(view.me, 'setDue') && !fixed && (() => setOpen('date'))} />}
+              {owner && <PriceOf id={id} onOpen={(p) => ('estimate' in p ? setEstimate({ id: p.estimate }) : setInvoice({ id: p.invoice }))} />}
               {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')} end={all && !fixed && PencilSimpleIcon}>
                 {job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" /><span className="min-w-0">{view.people.find((p) => p.id === c)?.name}</span></li>)}</ul> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}
                 {all && !fixed && <button type="button" className="absolute inset-0 -outline-offset-2" aria-label={job.crew.length ? tx('Cambiar el equipo', 'Change the crew') : tx('Asignar a alguien', 'Assign someone')} onClick={() => setOpen('crew')} />}
@@ -274,7 +292,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
             </dl>
           </section>
           <Customer place={place} />
-          {owner && <div className="max-lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
+          {owner && <div className="max-lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i, deposit) => setInvoice({ id: i, deposit })} /></div>}
           <div className="max-lg:hidden"><Files job={id} fixed={fixed} /></div>
         </aside>
         <div className="min-w-0 space-y-8">
@@ -282,7 +300,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
           {full?.note && <div className="rounded-lg bg-muted px-4 py-3 text-sm"><p className="flex items-center gap-1.5 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{tx('Solo los dueños lo ven', 'Only owners see this')}</p><p className="mt-1 whitespace-pre-line">{full.note}</p></div>}
           <Tasks job={job} fixed={fixed} />
           <Visits job={job} here={here} reporting={reporting} onReport={onReport} onPlan={() => setOpen('plan')} />
-          {owner && <div className="lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
+          {owner && <div className="lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i, deposit) => setInvoice({ id: i, deposit })} /></div>}
           <div className="lg:hidden"><Files job={id} fixed={fixed} /></div>
           <Activity key={view.me.id} job={id} />
         </div>

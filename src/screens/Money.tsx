@@ -1,7 +1,7 @@
 import { CaretDownIcon, CaretUpIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { moneyNow } from '../domain/attention'
-import { balanceOf, invoiceState, leftToBill, toBill, totalOf } from '../domain/money'
+import { balanceOf, draftToPay, invoiceState, moneyOf, toBill, totalOf } from '../domain/money'
 import type { Day } from '../domain/types'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
@@ -28,12 +28,16 @@ export function Money() {
   const [open, setOpen] = useState<{ id: string; job: string } | null>(null)
   const customer = (job: string) => owner.places.find((p) => p.id === owner.orders.find((o) => o.id === job)?.place)?.name ?? ''
   const all = owner.invoices.map((i) => ({ i, state: invoiceState(owner.payments, i, today) }))
-  const line = ({ i, state }: (typeof all)[number]): Line => ({ id: i.id, job: i.job, number: i.number, customer: customer(i.job), what: i.what, state: words[state], line: invoiceLine(i).text, bad: state === 'late', day: state === 'paid' || state === 'void' ? i.sent : i.due, amount: state === 'paid' || state === 'void' || state === 'draft' ? totalOf(i) : balanceOf(owner.payments, i), invoice: true })
+  /** Nothing is left to pay on it. */
+  const over = (state: string) => state === 'paid' || state === 'covered' || state === 'void'
+  /** With its tax and without its deposits, the same amount that the job says. Without an approved price nobody knows it. */
+  const toAsk = (o: (typeof owner.orders)[number]) => { const m = moneyOf(owner, o); return m.price === null ? null : m.toAsk }
+  const line = ({ i, state }: (typeof all)[number]): Line => ({ id: i.id, job: i.job, number: i.number, customer: customer(i.job), what: i.what, state: words[state], line: invoiceLine(i).text, bad: state === 'late', day: over(state) ? i.sent : i.due, amount: over(state) ? totalOf(i) : state === 'draft' ? draftToPay(owner, i) : balanceOf(owner.payments, i), invoice: true })
   const drafts = all.filter((r) => r.state === 'draft')
   const lines: Record<Tab, Line[]> = {
-    toBill: [...owner.orders.filter((o) => toBill(owner, o) && !drafts.some((d) => d.i.job === o.id)).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: leftToBill(owner, o.id), invoice: false })), ...drafts.map(line)],
+    toBill: [...owner.orders.filter((o) => toBill(owner, o) && !drafts.some((d) => d.i.job === o.id && d.i.kind === 'work')).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: toAsk(o), invoice: false })), ...drafts.map(line)],
     owed: all.filter((r) => r.state === 'sent' || r.state === 'partial' || r.state === 'late').map(line),
-    paid: all.filter((r) => r.state === 'paid' || r.state === 'void').map(line),
+    paid: all.filter((r) => over(r.state)).map(line),
   }
   const shown = [...lines[tab]].sort((a, b) => (sort.key === 'amount' ? (a.amount ?? 0) - (b.amount ?? 0) : (a[sort.key] ?? '').localeCompare(b[sort.key] ?? '')) * (sort.up ? 1 : -1))
   const heads: [Key | null, string][] = [['customer', tx('Cliente', 'Customer')], [null, tx('Factura', 'Invoice')], [null, tx('Estado', 'Status')], ['day', tab === 'owed' ? tx('Vence', 'Due') : tx('Fecha', 'Date')], ['amount', tab === 'owed' ? tx('Falta', 'Balance') : tab === 'toBill' ? tx('Monto', 'Amount') : 'Total']]

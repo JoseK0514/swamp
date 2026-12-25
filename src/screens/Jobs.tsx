@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { MAX, may, type Goal } from '../domain/actions'
 import { GROUPS, jobsOf, leftIn, mayOpen, type Only } from '../domain/attention'
 import { checkDay, checkRange } from '../domain/due'
-import { billedOf, billingOf, leftToBill } from '../domain/money'
+import { billingOf, moneyOf } from '../domain/money'
 import { runs, type Cause, type CrewOrder, type Visit } from '../domain/types'
 import { alone, byNeed, held, isOpen, phaseOf, PHASES, tasksOf, waiting, type Phase } from '../domain/work'
 import { useLabels, usd } from '../labels'
@@ -78,7 +78,7 @@ export function HoldSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   const submit = async () => { 
     if (!why || !await save({ do: 'setHold', id: job.id, hold: { why, note: note.trim(), check } }, ...(clear ? planned.map((v) => ({ do: 'removeVisit' as const, id: v.id })) : []))) return
     onClose()
-    say(runs(view.me) ? tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`) : tx('En pausa.', 'On hold.'), old ? undefined : [{ do: 'setHold', id: job.id, hold: null }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan } })) : [])])
+    say(runs(view.me) ? tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`) : tx('En pausa.', 'On hold.'), old ? undefined : [{ do: 'setHold', id: job.id, hold: null }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan, minutes: v.minutes } })) : [])])
   }
   return (
     <Sheet title={old ? tx('Cambiar la pausa', 'Change the hold') : name} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{old ? tx('Guardar', 'Save') : name}</Button>}>
@@ -146,8 +146,8 @@ export function Billing({ id }: { id: string }) {
   if (!owner || !job) return null
   const state = billingOf(owner, job, today)
   // After a deposit, "not billed" would not be true.
-  const left = state === 'toBill' && billedOf(owner, id) > 0 ? leftToBill(owner, id) ?? 0 : null, rest = left && usd(left)
-  return state === 'none' ? null : <span className={state === 'late' ? 'font-medium text-bad' : 'text-soft'}>{rest ? tx(`Quedan ${rest} por facturar`, `${rest} left to bill`) : left === 0 ? tx('Factura sin terminar', 'Invoice not finished') : billing[state]}</span>
+  const { asked, toAsk } = moneyOf(owner, job), some = state === 'toBill' && asked > 0
+  return state === 'none' ? null : <span className={state === 'late' ? 'font-medium text-bad' : 'text-soft'}>{!some ? billing[state] : toAsk ? tx(`Quedan ${usd(toAsk)} por facturar`, `${usd(toAsk)} left to bill`) : owner.invoices.some((i) => i.job === id && !i.sent) ? tx('Factura sin terminar', 'Invoice not finished') : tx('Falta la factura del trabajo', 'No invoice for the work yet')}</span>
 }
 export const Hold = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
