@@ -73,8 +73,8 @@ function DialogContent(props: ContentProps) {
 function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, onCloseAutoFocus, ...props }: ContentProps) {
   const [from] = React.useState(() => {
     const el = opener(), below = inside(el, "dialog")
-    // The button can go away before its dialog does.
-    if (el && below) openers.set(el, below)
+    // The button can go away before its dialog does. When it went first, the dialog itself has the focus and already has its opener.
+    if (el && below && below !== el) openers.set(el, below)
     return el
   })
   return (
