@@ -1,16 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Reply } from '../server/api'
 import { readAction, readPaper } from '../server/input'
+import { inOrder, untilNextDay } from './answers'
 import { act, type Action } from './domain/actions'
 import { finishFile, privateByDefault, startFile } from './domain/files'
 import { examples } from './domain/seed'
 import { answerByLink, paperOf, type PaperStore, type PaperView } from './domain/paper'
-import { nowFor } from './domain/time'
-import type { Day, Problem, State, View } from './domain/types'
+import { dayOf, nowFor } from './domain/time'
+import type { Day, State, View } from './domain/types'
 import { viewFor } from './domain/view'
 import { cleanName, fileUrl, sendFile, type SendOptions } from './files'
 import type { Failure } from './labels'
 import { dataUrl } from './ui/photos'
+import { forgetPlaces } from './ui/place'
+import { belongTo, dropKept, keep, readKept } from './ui/typed'
 
 // What the screens use. The live one talks to the server. The example one runs the same rules in this tab.
 
@@ -34,6 +37,10 @@ interface Store {
   signOut?: () => Promise<boolean>
   /** Another company is on its way. What `view` has is still the one before: only its names may show. */
   opening?: { company: string; failed: boolean; retry: () => Promise<unknown> }
+  /** Their session ended while they were writing. The page keeps the words, and they sign in over it. `later` closes that until they try to save. */
+  ended?: { asks: boolean; later: () => void }
+  /** Changes when somebody else comes in this tab. */
+  round?: number
   /** The example preview only: look at it as another person, or as the customer. */
   become?: (id: string) => void
   /** The example preview only: what the customers received. */
@@ -120,138 +127,187 @@ export function DemoStore({ children }: { children: ReactNode }) {
   return <Context value={store}>{children}</Context>
 }
 
-/** The company somebody looked at last, on this phone. */
-const remembered = {
-  get: () => { try { return localStorage.getItem('company') } catch { return null } },
-  set: (id: string | null) => { try { if (id) localStorage.setItem('company', id); else localStorage.removeItem('company') } catch { /* private mode */ } },
-}
+/** What the browser keeps, when it can. */
+const saved = (where: () => Storage, key: string) => ({
+  get: () => { try { return where().getItem(key) } catch { return null } },
+  set: (value: string | null) => { try { if (value === null) where().removeItem(key); else where().setItem(key, value) } catch { /* private mode */ } },
+})
+/** The company of this tab, and the one that somebody chose last on this phone. Two tabs can be in two companies. */
+const here = saved(() => sessionStorage, 'company'), last = saved(() => localStorage, 'company')
+/** Whose things this tab has: a company and a person. */
+const person = saved(() => sessionStorage, 'person')
+/** Somebody of a company used this phone and did not sign out. The customer's page does not count a tap by them. */
+const inside = saved(() => localStorage, 'inside')
+/** Somebody signed out, here or in another tab. Without storage nobody knows. */
+const signedOut = () => { try { return localStorage.getItem('inside') === null } catch { return false } }
+const address = () => location.hash.slice(1) || 'today'
 
-async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'input' | 'noRoom' | 'gone' | 'locked' | 'offline'> {
+type Refusal = 'signed-out' | 'left' | 'input' | 'noRoom' | 'gone' | 'locked' | 'offline'
+async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | Refusal> {
   try {
     const r = await fetch(path, { ...init, headers: { ...init?.headers, ...(company && { 'x-company': company }) }, signal: AbortSignal.timeout(seconds * 1000) })
-    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : r.status === 404 ? 'gone' : r.status === 409 ? 'locked' : r.status === 507 ? 'noRoom' : 'offline'
+    if (r.status === 401) return ((await r.json()) as { error?: string }).error === 'left' ? 'left' : 'signed-out'
+    return r.ok ? ((await r.json()) as Reply) : r.status === 400 ? 'input' : r.status === 404 ? 'gone' : r.status === 409 ? 'locked' : r.status === 507 ? 'noRoom' : 'offline'
   } catch { return 'offline' }
 }
 
-export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => Promise<void>) => ReactNode; waiting: (failed: boolean, retry: () => Promise<unknown>) => ReactNode }) {
-  const [reply, draw] = useState<Reply | null>(null)
-  const newest = useRef<Reply | null>(null)
-  const setReply = useCallback((r: Reply | null) => { newest.current = r; draw(r) }, [])
-  const [out, setOut] = useState(false)
-  const [failed, setFailed] = useState(false)
+interface Now {
+  /** Null without a page of the company on the screen. */
+  reply: Reply | null
+  /** out: nobody is in. ended: their session ended, and the page is gone. over: it ended while they were writing, so they sign in over the page. later: they closed that. */
+  door: 'out' | 'ended' | 'over' | 'later' | null
+  failed: boolean
   /** The company that somebody asked for, until it comes. */
-  const [next, setNext] = useState<string | null>(null)
-  /** Counts requests, so a slow old answer never replaces a newer one or signs anybody out. */
-  const turn = useRef(0)
-  /** Changes on their way. A reading that starts meanwhile could show the time before them, so it waits for the last one. */
-  const changes = useRef({ going: 0, again: false })
+  next: string | null
+  /** Changes when somebody else comes, so nothing of the one before stays open. */
+  round: number
+}
+/** The session of this tab, outside of React: answers come between two drawings. */
+function live(draw: (next: (now: Now) => Now) => void) {
+  let now: Now = { reply: null, door: null, failed: false, next: null, round: 0 }
+  const put = (change: Partial<Now>) => { now = { ...now, ...change }; draw(() => now) }
+  /** It stays when the page is gone, for something that was still on its way. */
+  let newest: Reply | null = null
   /** Null asks for the first one. The answer says which one it was. */
-  const company = useRef(remembered.get())
+  let company = here.get() ?? last.get()
+  /** How far the clock of this phone is from the one of the server. */
+  let ahead = 0
 
-  const receive = useCallback(<F extends string>(mine: number, r: Reply | F): F | Problem | null => {
-    const last = mine === turn.current
-    if (r === 'signed-out' && last) { setOut(true); setReply(null) }
-    if (typeof r === 'string') return r
-    // An upload can end after somebody went to another company.
-    if (last && (company.current ?? r.view.companyId) === r.view.companyId) { company.current = r.view.companyId; setReply(r); setNext(null); setOut(false) }
-    return r.problem ?? null
-  }, [setReply])
-  const refresh = useCallback(async () => {
-    if (changes.current.going) { changes.current.again = true; return null }
-    const mine = ++turn.current
-    let r = await call(company.current, '/api/work')
-    // Perhaps they only left the company that this phone remembers. Ids mean something else in the next one.
-    if (r === 'signed-out' && company.current && mine === turn.current) {
-      company.current = null
-      remembered.set(null)
-      r = await call(null, '/api/work')
-      if (typeof r !== 'string') location.hash = 'today'
+  const order = inOrder<Reply, Failure>(async () => {
+    const asked = company, r = await call(asked, '/api/work')
+    if (r !== 'left' || !asked || asked !== company) return r
+    // They only left the company that this tab remembers. Ids mean something else in the next one.
+    company = null
+    for (const place of [here, last]) if (place.get() === asked) place.set(null)
+    const other = await call(null, '/api/work')
+    if (typeof other !== 'string') location.hash = 'today'
+    return other
+  }, (r) => {
+    if (r === 'signed-out' || r === 'left') {
+      if (r === 'left' || signedOut()) return leave('out')
+      // Their words are in the page, so it waits for them under the sign-in.
+      return now.reply && keep(address()) ? put({ door: 'over', failed: false }) : leave('ended')
     }
-    // Until the answer comes, a page without a connection still says so, and its button works.
-    const failure = receive(mine, r)
-    setFailed(failure === 'offline')
-    return failure
-  }, [receive])
-  useEffect(() => {
-    void refresh()
-    const back = () => { if (document.visibilityState === 'visible') void refresh() }
-    document.addEventListener('visibilitychange', back)
-    addEventListener('hashchange', back)
-    return () => { document.removeEventListener('visibilitychange', back); removeEventListener('hashchange', back) }
-  }, [refresh])
+    if (typeof r === 'string') return put({ failed: r === 'offline' })
+    const { companyId, me } = r.view, who = `${companyId} ${me.id}`, before = person.get(), other = before !== null && before !== who && now.next !== companyId
+    if (other) forgetPlaces()
+    person.set(who)
+    belongTo(who)
+    const kept = readKept()
+    if (now.reply) { if (now.door) dropKept() } else if (kept && kept.at !== address()) history.replaceState(null, '', `#${kept.at}`)
+    company = companyId
+    here.set(company)
+    inside.set('1')
+    ahead = Date.now() - r.at
+    newest = r
+    put({ reply: r, door: null, failed: false, next: null, round: now.round + Number(other) })
+  })
+  const { refresh } = order
 
-  /** Somebody taken out of one company may still work in another. Only the reading decides who has to sign in. */
-  const turnedAway = useCallback(async () => {
-    await refresh()
-    return company.current ? 'left' as const : 'signed-out' as const
-  }, [refresh])
-  const change = useCallback(async (path: string, init: RequestInit, seconds?: number) => {
-    const mine = ++turn.current
-    const now = changes.current
-    // Two at once can answer in the other order, so the end is read again.
-    if (now.going++) now.again = true
-    const r = await call(company.current, path, { method: 'POST', ...init }, seconds)
-    now.going--
-    if (r === 'signed-out') return turnedAway()
-    const failure = receive(mine, r)
-    // Without an answer, perhaps it was saved.
-    if (!now.going && (now.again || r === 'offline')) { now.again = false; void refresh() }
-    return failure
-  }, [receive, refresh, turnedAway])
+  /** Takes the page away. After signing out, nothing of the company stays on the screen or in this browser. */
+  function leave(door: 'out' | 'ended') {
+    order.restart()
+    if (door === 'out') {
+      company = null
+      for (const place of [here, last, person, inside]) place.set(null)
+      dropKept()
+      forgetPlaces()
+    }
+    put({ reply: null, door, failed: false, next: null })
+  }
 
-  const rest = useMemo(() => ({
-    // Nothing on a page asks before there is a first answer.
-    latest: () => newest.current!.view,
-    send: (action: Action) => change('/api/work', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }),
-    addPhoto: async (visit: string, id: string, picture: Blob) => {
-      const failure = await change(`/api/photo?id=${id}&visit=${visit}`, { headers: { 'content-type': 'image/jpeg' }, body: picture }, 60)
-      return failure === 'offline' || failure === 'input' ? 'photo' as const : failure
-    },
-    // A picture cannot send a header.
-    photo: (id: string) => `/api/photo?id=${id}&company=${company.current}`,
-    addFile: (file: File, where: Omit<SendOptions, 'company'>) => {
-      const { done, stop } = sendFile(file, { ...where, company: company.current! })
-      const end = async (r: Awaited<typeof done>): Promise<Failure | null> => {
-        if (r === 'signed-out') return turnedAway()
-        if (typeof r === 'string') return r
-        // A change on its way brings a newer view than this one.
-        if (changes.current.going) { changes.current.again = true; return null }
-        // Somebody went to another company meanwhile, and that one is on its way.
-        if (r.view.companyId !== company.current) return null
-        return receive<never>(++turn.current, r)
-      }
-      return { done: done.then(end), stop }
-    },
-    fileUrl: (id: string) => fileUrl(id, company.current!),
-    switchCompany: (id: string) => {
-      company.current = id
-      remembered.set(id)
-      setNext(id)
-      setFailed(false)
-      location.hash = 'today'
-      changes.current = { going: 0, again: false }
+  /** Somebody taken out of one company may still work in another. Only a reading decides who has to sign in. */
+  const turnedAway = async (): Promise<Failure> => {
+    const was = company, r = await refresh()
+    return company && company !== was ? 'left' : r === 'signed-out' || r === 'left' ? 'signed-out' : 'offline'
+  }
+  const change = async (send: () => Promise<Reply | Failure>): Promise<Failure | null> => {
+    const r = await order.change(send)
+    return r === 'signed-out' || r === 'left' ? turnedAway() : typeof r === 'string' ? r : r.problem ?? null
+  }
+  const post = (path: string, init: RequestInit, seconds?: number) => change(() => call(company, path, { method: 'POST', ...init }, seconds))
+
+  /** Another day began in the company since the last answer. */
+  const newDay = () => !!now.reply && dayOf(Date.now() - ahead, now.reply.view.zone) !== now.reply.today
+  return {
+    refresh,
+    /** The link worked. Without a connection now, the page says so and tries again. */
+    enter: async () => { if (await refresh() === 'offline') put({ door: null }) },
+    /** They closed the sign-in that was over their words. The next answer without a session opens it again. */
+    later: () => put({ door: 'later' }),
+    listen() {
       void refresh()
+      const seen = () => {
+        if (document.visibilityState === 'visible') { if (now.reply && !now.door) dropKept(); return void refresh() }
+        // A phone can take the page away while somebody looks at something else.
+        if (now.reply) keep(address())
+      }
+      const focused = () => { if (now.door || newDay()) void refresh(true) }
+      const moved = (e: HashChangeEvent) => {
+        // The link opened in this tab, in place of the page.
+        if (now.door && now.reply && address().startsWith('entrar-')) { keep(new URL(e.oldURL).hash.slice(1) || 'today'); return leave('ended') }
+        void refresh()
+      }
+      const elsewhere = (e: StorageEvent) => { if (now.reply && (e.key === 'inside' || e.key === null) && signedOut()) leave('out') }
+      document.addEventListener('visibilitychange', seen)
+      addEventListener('focus', focused)
+      addEventListener('hashchange', moved)
+      addEventListener('storage', elsewhere)
+      return () => { document.removeEventListener('visibilitychange', seen); removeEventListener('focus', focused); removeEventListener('hashchange', moved); removeEventListener('storage', elsewhere) }
     },
-    signOut: async () => {
-      const r = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
-      if (!r?.ok) return false
-      try { localStorage.removeItem('inside') } catch { /* It was never there. */ }
-      turn.current++
-      company.current = null
-      remembered.set(null)
-      setReply(null)
-      setNext(null)
-      setOut(true)
-      return true
+    /** Reads again when the day of the company changes. Only without a connection does it try again, once a minute. A phone that slept reads when it wakes. */
+    watchDay() {
+      let timer: ReturnType<typeof setTimeout>, over = false
+      const wait = () => { if (now.reply) timer = setTimeout(turn, newDay() ? 60_000 : untilNextDay(Date.now() - ahead, now.reply.view.zone) + 1000) }
+      const turn = async () => { await refresh(true); if (!over) wait() }
+      wait()
+      return () => { over = true; clearTimeout(timer) }
     },
-  }), [receive, refresh, change, turnedAway, setReply])
+    actions: {
+      // Nothing on a page asks before there is a first answer.
+      latest: () => newest!.view,
+      send: (action: Action) => post('/api/work', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }),
+      addPhoto: async (visit: string, id: string, picture: Blob) => {
+        const failure = await post(`/api/photo?id=${id}&visit=${visit}`, { headers: { 'content-type': 'image/jpeg' }, body: picture }, 60)
+        return failure === 'offline' || failure === 'input' ? 'photo' as const : failure
+      },
+      // A picture cannot send a header.
+      photo: (id: string) => `/api/photo?id=${id}&company=${company}`,
+      addFile: (file: File, where: Omit<SendOptions, 'company'>) => {
+        const { done, stop } = sendFile(file, { ...where, company: company! })
+        return { done: change(() => done), stop }
+      },
+      fileUrl: (id: string) => fileUrl(id, company!),
+      switchCompany: (id: string) => {
+        company = id
+        here.set(id)
+        last.set(id)
+        order.restart()
+        put({ next: id, failed: false })
+        location.hash = 'today'
+        void refresh()
+      },
+      signOut: async () => {
+        const r = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
+        if (!r?.ok) return false
+        leave('out')
+        return true
+      },
+    },
+  }
+}
 
-  // The customer's page of this browser does not count a tap by somebody of the company.
-  useEffect(() => { try { if (reply) localStorage.setItem('inside', '1') } catch { /* Without storage it counts. */ } }, [reply])
+export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => Promise<void>, ended: boolean) => ReactNode; waiting: (failed: boolean, retry: () => Promise<unknown>) => ReactNode }) {
+  const [now, draw] = useState<Now>({ reply: null, door: null, failed: false, next: null, round: 0 })
+  const [session] = useState(() => live(draw))
+  const { reply, failed, next, round } = now, today = reply?.today, zone = reply?.view.zone
+  useEffect(() => session.listen(), [session])
+  useEffect(() => session.watchDay(), [session, today, zone])
 
   // The sign-in page stays, with its button at work, until there is something to show in its place.
-  if (out) return door(async () => { if (await refresh() === 'offline') setOut(false) })
-  if (!reply) return waiting(failed, refresh)
-  const opening = next ? { company: reply.view.companies.find((c) => c.id === next)?.name ?? '', failed, retry: refresh } : undefined
-  return <Context value={{ today: reply.today, view: reply.view, opening, ...rest }}>{children}</Context>
+  if (!reply && now.door) return door(session.enter, now.door === 'ended')
+  if (!reply) return waiting(failed, session.refresh)
+  const opening = next ? { company: reply.view.companies.find((c) => c.id === next)?.name ?? '', failed, retry: session.refresh } : undefined
+  const ended = now.door ? { asks: now.door === 'over', later: session.later } : undefined
+  return <Context value={{ today: reply.today, view: reply.view, opening, ended, round, ...session.actions }}>{children}</Context>
 }

@@ -15,6 +15,8 @@ For small service companies anywhere in the United States. The mainland comes fi
 | Who is already somewhere else at that time? | `overlaps` in `src/domain/work.ts`, `clashes` in `src/domain/attention.ts`, and `src/sheets/clash.ts` for the forms |
 | What does a report send again after a lost answer? | `src/report.ts` |
 | What day is it? | `src/domain/time.ts` |
+| Which answer shows when several are on their way, and when does an open page read again? | `src/answers.ts`, used by `live` in `src/store.tsx` |
+| What happens to words that somebody typed when the session ends or the phone takes the page away? | `src/ui/typed.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |
 | How does it run online, and how is a database prepared? | `README.md`, `server/site.ts`, `server/vercel.ts` and `server/setup.ts` |
@@ -66,6 +68,10 @@ For small service companies anywhere in the United States. The mainland comes fi
 - The limits of every field are `MAX` in `src/domain/actions.ts`. The forms and `server/input.ts` use the same ones.
 - What an owner adds as a file starts private when its name speaks of money, or when nobody can tell what it is (`startsPrivate` in `src/domain/files.ts`). The server decides it, and the owner changes it in the file's row.
 - A new field needs a column in a new numbered file in `db/`, and its name in `server/data.ts`. Never edit a file that was already applied. The version that is live keeps answering while a new file runs, so the file must let it go on reading and saving (see the function in `db/008_due_dates.sql`, and its test in `server/setup.check.ts`). `applyFiles` runs them for tests and for real databases.
+- A change ends when the screen has it. Its answer shows only when it was asked after everything that is already there, and if not, the change waits for a reading (`inOrder`).
+- 401 says `signed-out` when there is no session and `left` when that person is not in the company any more. A session that ends keeps the page only while it has something typed (`keep`), and the sign-in opens over it. After signing out in any tab, after `left`, and when somebody else comes, nothing of the company stays on the screen or in the browser's storage. A new thing kept in the browser goes away in `leave` in `src/store.tsx` too.
+- `typed.ts` reads the forms themselves. A sheet that uses `Sheet`, and a form of a page, get it without doing anything. A field needs its label.
+- Each tab has its own company (`sessionStorage`). The phone remembers the last one that somebody chose, for a new tab.
 - Answers and logs never carry a database error's details, or say who may sign in.
 - Run all four test and build commands after a change. GitHub runs them too.
 

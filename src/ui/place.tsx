@@ -24,8 +24,11 @@ function enter() {
   places[here] = { address: address(), top: old?.top ?? 0, next: old?.next ?? '', kept: { ...old?.kept } }
   return { screen: address(), place: here, back: !!old }
 }
-const leave = () => { Object.assign(places[here], { top: main()?.scrollTop || scrollY, next: address() }) }
+const leave = () => { Object.assign(places[here] ?? {}, { top: main()?.scrollTop || scrollY, next: address() }) }
 const store = () => { try { sessionStorage.setItem('places', JSON.stringify(Object.fromEntries(Object.entries(places).slice(-50)))) } catch { /* Without storage it works until the page loads again. */ } }
+
+/** Somebody else comes, or this person signed out. What they were looking for is not for the next one. */
+export const forgetPlaces = () => { for (const place of Object.keys(places)) delete places[place]; try { sessionStorage.removeItem('places') } catch { /* It was never there. */ } }
 
 /** The page of the address, and whether the person came back to it. It puts the page at its height before anybody sees it. */
 export function useScreen() {
@@ -35,7 +38,7 @@ export function useScreen() {
     const before = history.scrollRestoration
     history.scrollRestoration = 'manual'
     const go = () => { leave(); setNow(enter()) }
-    const close = () => { Object.assign(places[here], { top: main()?.scrollTop || scrollY }); store() }
+    const close = () => { Object.assign(places[here] ?? {}, { top: main()?.scrollTop || scrollY }); store() }
     addEventListener('hashchange', go)
     addEventListener('pagehide', close)
     return () => { history.scrollRestoration = before; removeEventListener('hashchange', go); removeEventListener('pagehide', close) }

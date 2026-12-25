@@ -12,7 +12,7 @@ import type { Storage } from './storage.ts'
 // server/files.ts uses the same first steps for files.
 
 /** "problem" means that nothing was saved. */
-export interface Reply { today: Day; view: View; problem?: Problem }
+export interface Reply { today: Day; /** The time here, because the clock of a phone can be wrong. */ at: number; view: View; problem?: Problem }
 
 const MAX_BODY = 60_000
 /** Phones send about half a megabyte. Vercel stops at 4.5. */
@@ -41,11 +41,13 @@ export const guard = (work: (request: Request) => Promise<object>) => async (req
 
 export type Session = Pick<Auth, 'emailOf' | 'site'>
 export const signedOut = (): never => { throw new Refused(401, 'signed-out') }
+/** They are signed in, and that company does not have them any more. Only that person learns it. */
+export const left = (): never => { throw new Refused(401, 'left') }
 /** Who asks, and in which company. A picture or a download cannot send a header, so its address names the company. */
 export async function enter(pool: pg.Pool, auth: Session, request: Request): Promise<Caller> {
   const email = await auth.emailOf(request.headers)
   const asked = request.headers.get('x-company') ?? new URL(request.url).searchParams.get('company')
-  return (email && (await findCaller(pool, email, asked))) || signedOut()
+  return email ? (await findCaller(pool, email, asked)) ?? left() : signedOut()
 }
 /** Browsers name the page that sends a change. Another website is refused, whatever cookie comes with it. */
 export function sameSite(auth: Pick<Session, 'site'>, request: Request) {
@@ -61,7 +63,7 @@ export async function bodyOf(request: Request, max = MAX_BODY): Promise<unknown>
 }
 /** What a person receives after any request. The day is the one of this company. */
 export const reply = (at: number, state: State, me: Person, caller: Caller, problem?: Problem): Reply =>
-  ({ today: nowFor(state, at).today, view: viewFor(state, me, caller), ...(problem && { problem }) })
+  ({ today: nowFor(state, at).today, at, view: viewFor(state, me, caller), ...(problem && { problem }) })
 
 /** A page from before 009_papers.sql finishes a paper with only its id and day. It gets "gone", so it asks to load again, and nothing is saved. For this release only. */
 const isOld = (body: unknown) => {
@@ -76,21 +78,21 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
     const caller = await enter(pool, auth, request)
     if (request.method === 'GET') {
       const state = await load(pool, caller.company)
-      return reply(at, state, caller.me(state) ?? signedOut(), caller)
+      return reply(at, state, caller.me(state) ?? left(), caller)
     }
     if (request.method !== 'POST') throw new Refused(405, 'method')
     sameSite(auth, request)
     const body = await bodyOf(request)
     if (isOld(body)) {
       const state = await load(pool, caller.company)
-      return reply(at, state, caller.me(state) ?? signedOut(), caller, 'gone')
+      return reply(at, state, caller.me(state) ?? left(), caller, 'gone')
     }
     let action
     try { action = readAction(body) } catch (error) {
       if (error instanceof BadInput) throw new Refused(400, 'input')
       throw error
     }
-    const { me, result, state } = (await change(pool, caller, action, at)) ?? signedOut()
+    const { me, result, state } = (await change(pool, caller, action, at)) ?? left()
     // Only after the row is gone for good. The person does not wait for a retry: sending it again removes it again.
     if (action.do === 'removeFile' && result.ok) await storage?.remove(`${caller.company}/${action.id}`).catch((error) => console.error('nevora-field: a removed file is still stored:', error instanceof Error ? error.message : 'unknown error'))
     return reply(at, state, me, caller, result.ok ? undefined : result.problem)
@@ -107,7 +109,7 @@ export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =
 
     if (request.method === 'GET') {
       const state = await load(pool, company)
-      const seen = viewFor(state, caller.me(state) ?? signedOut(), caller)
+      const seen = viewFor(state, caller.me(state) ?? left(), caller)
       if (!seen.photos.some((p) => p.id === photo)) throw new Refused(404, 'photo')
       const { rows } = await pool.query('select data from photos where company = $1 and id = $2', [company, photo])
       return new Response(new Uint8Array(rows[0].data), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } })
@@ -122,7 +124,7 @@ export const createPhotoApi = (pool: pg.Pool, auth: Session, clock = Date.now) =
     if (request.headers.get('content-type') !== 'image/jpeg' || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new Refused(415, 'type')
     return locked(pool, company, async (db) => {
       const before = await load(db, company)
-      const me = caller.me(before) ?? signedOut()
+      const me = caller.me(before) ?? left()
       const seen = viewFor(before, me, caller)
       const v = before.visits.find((x) => x.id === visit), coming = !!v?.coming.includes(photo)
       const announced = v?.by === me.id && (coming || before.photos.some((p) => p.id === photo && p.visit === visit))

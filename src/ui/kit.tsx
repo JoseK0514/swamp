@@ -12,6 +12,7 @@ import { Face } from './bits'
 import { OnBack } from './back'
 import { from, Grow } from './flow'
 import { Button, useWrong, Wrong } from './form'
+import { opened } from './typed'
 
 export { Amount, Button, Choices, Fact, Facts, Field, Opened, Select } from './form'
 
@@ -103,6 +104,7 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
     return () => seen.disconnect()
   }, [inside])
   useEffect(() => { if (written) inside.written = true }, [inside, written])
+  useEffect(() => opened(whole.current!), [])
   return (
     <form ref={whole} className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto rounded-[inherit]" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2.5 pr-3 pl-5">
@@ -135,7 +137,7 @@ function Trouble({ failure, busy }: { failure: { why: Failure } | null; busy: bo
 }
 /** Sends actions one after the other and keeps the first problem in view. */
 export function useSave() {
-  const { send } = useStore()
+  const { send, ended } = useStore()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ why: Failure } | null>(null)
   const save = async (...actions: (Action | (() => Promise<Failure | null>))[]) => {
@@ -152,7 +154,7 @@ export function useSave() {
     setBusy(false)
     return !found
   }
-  return { save, busy, trouble: <Trouble failure={failure} busy={busy} /> }
+  return { save, busy, /* Once they signed in again, that is over. */ trouble: <Trouble failure={failure?.why === 'signed-out' && !ended ? null : failure} busy={busy} /> }
 }
 
 /** For `from`: what a form showed, and each thing that it sends. An answer can get lost, so what is saved now may be something from here. */
