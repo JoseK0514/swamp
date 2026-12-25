@@ -140,8 +140,8 @@ function Row({ list, children }: { list: { first: boolean; many: boolean }; chil
 
 /** Slides what is in `of` to its new place when `order` changes. What left fades first, and then the others take its room. For something that cannot be a Flow, such as the rows of a table: put it around them. */
 export class Places extends Component<{ of: RefObject<HTMLElement | null>; order: string; /** The rows of a Flow close by themselves. */ flow?: boolean; children: ReactNode }> {
-  getSnapshotBeforeUpdate = (before: { order: string }) => (before.order === this.props.order ? null : new Map([...this.props.of.current?.children ?? []].map((x) => [x, x.getBoundingClientRect().top])))
-  componentDidUpdate(_: unknown, __: unknown, tops: Map<Element, number> | null) {
+  getSnapshotBeforeUpdate = (before: { order: string }) => (before.order === this.props.order ? null : new Map([...this.props.of.current?.children ?? []].map((x) => [x, x.getBoundingClientRect()])))
+  componentDidUpdate(_: unknown, __: unknown, tops: Map<Element, DOMRect> | null) {
     const up = this.props.of.current, was = [...tops?.keys() ?? []] as HTMLElement[]
     // From the last one, so each row finds the one that was under it.
     for (const { el, next } of gone.filter((g) => g.up === up && !g.el.isConnected).reverse()) {
@@ -163,11 +163,13 @@ export class Places extends Component<{ of: RefObject<HTMLElement | null>; order
     }
     this.slide(tops)
   }
-  slide(tops: Map<Element, number> | null) {
-    const here = [...tops ?? []].filter(([x]) => x.isConnected && !(x as HTMLElement).inert) as [HTMLElement, number][]
+  slide(tops: Map<Element, DOMRect> | null) {
+    const here = [...tops ?? []].filter(([x]) => x.isConnected && !(x as HTMLElement).inert) as [HTMLElement, DOMRect][]
     // One that is still on its way starts from where somebody sees it now.
     for (const [el] of here) if (el.dataset.sliding !== undefined) Object.assign(el.style, { transition: 'none', translate: '' })
-    const by = here.map(([el, top]) => top - el.getBoundingClientRect().top)
+    // A long list moves only what somebody can see, and one screen more on each side for whoever scrolls meanwhile.
+    const near = ({ top, bottom }: DOMRect) => bottom > -innerHeight && top < innerHeight * 2
+    const by = here.map(([el, old]) => { const now = el.getBoundingClientRect(); return near(old) || near(now) ? old.top - now.top : 0 })
     here.forEach(([el], i) => {
       if (Math.abs(by[i]) > 1) { el.dataset.sliding = ''; Object.assign(el.style, { transition: 'none', translate: `0 ${by[i]}px` }) } else { delete el.dataset.sliding; el.style.transition = '' }
     })
