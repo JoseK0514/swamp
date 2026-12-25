@@ -8,9 +8,11 @@ For small service companies anywhere in the United States. The mainland comes fi
 | What does each person receive? | `src/domain/view.ts` |
 | What may be a file, and who sees it? | `src/domain/files.ts` |
 | Where does a job, an estimate or an invoice stand? | `src/domain/work.ts` and `src/domain/money.ts` |
+| What does a finished paper keep, and what does its customer get? | `src/domain/freeze.ts` and `src/domain/paper.ts` |
+| What answers the customer's page? | `server/paper.ts`. The page is `p/index.html` and `src/customer/`, and its words are `src/paperWords.ts` |
 | What does Today say, and which job needs what? | `src/domain/attention.ts` gives codes. `src/words.ts` turns them into both languages, without React. |
 | When may a due date move, and when does a hold come back? | `src/domain/due.ts` |
-| Who is already somewhere else at that time? | `clashes` in `src/domain/attention.ts`, and `src/sheets/clash.ts` for the forms |
+| Who is already somewhere else at that time? | `overlaps` in `src/domain/work.ts`, `clashes` in `src/domain/attention.ts`, and `src/sheets/clash.ts` for the forms |
 | What day is it? | `src/domain/time.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |
@@ -42,7 +44,17 @@ For small service companies anywhere in the United States. The mainland comes fi
 - The page of a job has Details, Customer, Price and payments and Files, each a heading and one card. A row of Details has its name, its value and, at the right, the picture of what changes it. The whole row is the button. `notesOf` in `src/words.ts` says each fact in one row only.
 - Lines in Due dates go: late, not known, then by date. On the same day a problem goes first, and its icon says which. An amount is typed in `Amount` (`src/ui/kit.tsx`), never in a number field. A visit counts for a clash and for Schedule only while its job is open.
 - Before the first job, Today shows only Get started (`startRows`). Never say that all is well while a job has no date.
-- An estimate or an invoice gets its number when the owner finishes it (E2026-001 and 2026-001). The code calls that `sent`, but the owner sends the paper, not the program, so no button or message says that the program sent it. After that it never changes: the owner makes another. One job never has two estimates waiting for an answer.
+- An estimate or an invoice gets its number when the owner finishes it (E2026-001 and 2026-001). The code calls that `sent`, but the owner shares the paper, not the program, so no button or message says that the program sent it.
+- A finished paper keeps its own copy of all that it says (`paper`, made by `freeze`). It never changes, whatever happens to the settings, the customer or the job, and a trigger in the database refuses it too. The print, the owner's screen and the customer's page all draw `paperOf`, in the language of the customer.
+- To finish one is a single action with the whole draft. `total` is what the screen says, `from` is the saved draft that the form opened, and an invoice also sends `seen` (`moneyOf`). When something else is there now, the answer is `total` and nothing is saved.
+- One job never has two estimates waiting. A new one takes the place of the one that waits. After an approval the owner says whether a new one replaces it or is extra work (`replaces`). Ask `estimateState` and `finishedOf` where an estimate stands, never the order of the list.
+- A link (`links`) opens one paper. Its key travels after # and in a header, never in an address, a reply or a log. A wrong key and a stopped one get the same answer. Only a tap on the page makes it Opened, and sharing makes it Shared: never say Sent, Delivered or Signed. A link never works again once an owner stops it.
+- An answer by link goes through `answerByLink`, which uses the same rule as the owner's. It has no person: `by` is null and the lines say it with `byWhom`. An email about it never has the amount, the name or the words.
+- A deposit is an invoice of the kind `deposit`: no tax, and it is not work. The next invoice for the work subtracts it (`credits`). Every screen takes the money of a job from `moneyOf`, and never adds it up again.
+- The id of a payment is saved once. The same id with something else is `changed`, and one that somebody removed does not come back.
+- A first report has `from: null`. It arrives once and never writes over another one, a correction or a task that somebody opened again. `coming` are its photos that have not arrived, and only whoever wrote the report may send those after the job closes.
+- A visit may have a length (`minutes`). Two visits that overlap only warn. Nothing refuses them.
+- The crew gets a customer without the email and the language. A manager gets both.
 - Nobody types a percent. Progress is the number of finished tasks.
 - `moveOrder` moves a card. `begun` says that the work started. A visit from before the approval never sets it. `phaseOf` only reads it.
 - A change to a job writes its own line in `notes`, as a code and values, never a sentence. Lines about money are private.
@@ -57,7 +69,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 ## Design
 
 - The code says `order` and `place`. The screens say Job / Trabajo and Customer / Cliente.
-- Build with what is here: `src/components/ui` (shadcn on Radix), `src/ui/kit.tsx` for forms, `src/ui/bits.tsx` for screens. For something new, find a real component on 21st.dev, keep its behavior, use our tokens and write its address in the file.
+- Build with what is here: `src/components/ui` (shadcn on Radix), `src/ui/kit.tsx` for forms, `src/ui/bits.tsx` for screens. `src/ui/form.tsx` has the parts that know nothing of the store, and `src/customer/` uses only those. For something new, find a real component on 21st.dev, keep its behavior, use our tokens and write its address in the file.
 - Icons come from Phosphor. Filled marks the active place. No second icon set.
 - The page is a gray canvas with one white surface. Green is for the main button and what is chosen. Red is only for late or lost. Take colors, sizes and corners from `src/styles.css`.
 - A status is `PhaseMark` and its words. The lily pad is the logo and fills as the job moves. No pills, gradients or tinted notice boxes. A notice is a plain sentence.

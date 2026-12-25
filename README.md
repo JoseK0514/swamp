@@ -12,9 +12,12 @@ It needs Node 22.18 or later.
 | --- | --- |
 | `npm run demo` | Both sides with two made-up companies and no server |
 | `npm run dev` | The real software. Without `DATABASE_URL` it starts a temporary database with made-up data. The sign-in link appears in the terminal. |
+| `npm run preview` | The same as `npm run dev` with the finished site of `npm run build` and the headers of `vercel.json`, so what they block shows here |
 | `npm test` | The rules in `src/domain`, the language and how a file is sent |
 | `npm run test:db` | The server and the database commands, with a temporary Postgres 15 or later |
 | `npm run build` and `npm run build:demo` | The site, and one HTML file with the example |
+
+The site has two pages. `index.html` is the software. `p/index.html` is what a customer opens with a link, `/p/#` and a key, without signing in.
 
 GitHub runs the type check and the last three rows on every push and pull request (`.github/workflows/check.yml`). It uses no keys.
 
@@ -43,10 +46,12 @@ GitHub runs the type check and the last three rows on every push and pull reques
 - A job may have a due date. To move it later or remove it, the software asks why, once a day. The job keeps the first date and the history has every change.
 - A job on hold has a reason and a day to check it again. It comes back to Today on that day. Its due date does not move. Its planned visits stay, marked as on hold, unless somebody deletes them there.
 - When the crew of a job changes, its planned visits follow, and the form says who will go before it is saved.
-- The owner writes an estimate and finishes it. It gets a number such as E2026-001 and never changes. The owner prints it or saves the PDF, and sends it. A new price is a new estimate, and one job never has two waiting for an answer.
-- The owner records the customer's answer. The due date is confirmed with the approval. The owner can also start without one.
-- Invoices have their own numbers, such as 2026-001. The job shows how much of the approved amount is left to bill. A finished job stays in To bill until all of it is billed, or the owner says that nothing is left.
-- Estimates and invoices print from the browser, or save as PDF.
+- The owner writes an estimate and finishes it. It gets a number such as E2026-001 and never changes. The owner shares its link, or prints it. A new price is a new estimate. It takes the place of the one that waits, and that link says so.
+- With the link, the customer approves, asks for a change or says no, without an account. Nobody checks who they are. The owner gets an email that says only that there is an answer, and can record one by hand too. The due date is confirmed with the approval. The owner can also start without one.
+- After an approval, another estimate either replaces the approved price or adds extra work. The owner chooses.
+- An estimate can ask for a deposit. It is an invoice of its own, and the next invoice for the work subtracts it.
+- Invoices have their own numbers, such as 2026-001. The job shows how much is left to pay. A finished job stays in To bill until all of it is billed, or the owner says that nothing is left.
+- Estimates and invoices print from the browser, or save as PDF, in the language of the customer. A finished one keeps the name, address and words of its day.
 
 ## Prepare a database
 
@@ -61,6 +66,8 @@ Put `DATABASE_URL` in `.env.local`, or before the command.
 Run `db:apply` before the new version goes live. Nothing runs it for you.
 
 `008_due_dates.sql` may run while the version before it is still answering. The column `days` stays, unused, and a small function in the database turns what that version saves into the new columns. Make a backup, run the file and put the new version live. Every job keeps the end date that it showed. A job that waits for its approval had only a number of days, which goes to its private note, such as "Agreed: 20 days after approval". The holds from before show as "other" and ask to be checked the same day. A page that was open since before may answer that a change was not saved, until somebody loads it again.
+
+`009_papers.sql` only adds. First run the file, then put the new version live. Each paper that was finished before gets its own copy with today's names, once, and the total that it had. Those have no last day and no link until an owner makes one. The version before it goes on reading and saving meanwhile. A page that was open since before cannot finish a paper until somebody loads it again.
 
 ## Put it online
 
@@ -80,5 +87,7 @@ It runs on Vercel with a Neon database and a private Vercel Blob store. Vercel b
 
 ## Not here yet
 
-- It does not email estimates or invoices. The owner prints or saves them, sends them and records it.
+- It does not email estimates or invoices to customers. The owner shares the link from the phone, or prints the paper.
+- It takes no payments. The owner records them.
+- It does not work without internet.
 - It has no import from Excel, no public sign-up and no billing for the companies that use it.
