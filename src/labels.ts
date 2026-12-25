@@ -1,5 +1,5 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
-import { estimateState, finishedOf, invoiceState, paidOf, type Billing } from './domain/money'
+import { estimateState, finishedOf, invoiceState, type Billing } from './domain/money'
 import { linkOf, type LinkState } from './domain/paper'
 import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, State, Task, Visit } from './domain/types'
 import { dayOf, zoneOf } from './domain/time'
@@ -7,7 +7,7 @@ import { alone, lateBy, unknownBy, waiting } from './domain/work'
 import type { FileFailure } from './files'
 import { useLang } from './lang'
 import { clashesWith } from './sheets/clash'
-import { statesFor } from './states'
+import { endOf, statesFor } from './states'
 import { useStore } from './store'
 import { usd, wordsFor } from './words'
 
@@ -138,10 +138,11 @@ export function useLabels() {
   }
   const taskDay = (t: Pick<Task, 'done' | 'due'>): Said | null => t.done ? { text: tx(`hecha ${short(t.done)}`, `done ${short(t.done)}`), bad: false }
     : t.due ? { text: t.due === today ? tx('para hoy', 'due today') : t.due < today ? tx(`era para el ${short(t.due)}`, `was due ${short(t.due)}`) : tx(`para el ${short(t.due)}`, `due ${short(t.due)}`), bad: t.due < today } : null
-  /** `from` has its payments: the owner's copy, or the one that brought an older job. */
+  /** How an invoice ended, and what stayed. Null while it does not. `from` has its payments: the owner's copy, or the one that brought an older job. */
+  const invoiceEnd = (i: Invoice, from: Pick<State, 'payments' | 'refunds'> = view.owner!) => endOf(tx, i, from, today)
+  /** One that is a draft, or that somebody owes. */
   const invoiceLine = (i: Invoice, from: Pick<State, 'payments' | 'refunds'> = view.owner!): Said => {
-    const { payments, refunds } = from, state = invoiceState(payments, i, today), back = paidOf(refunds, i.id)
-    if (state === 'closed' || back) return { text: `${invoice[state]}. ${tx(`Pagaron ${usd(paidOf(payments, i.id))}`, `${usd(paidOf(payments, i.id))} paid`)}${back ? tx(`, devueltos ${usd(back)}`, `, ${usd(back)} returned`) : ''}`, bad: false }
+    const state = invoiceState(from.payments, i, today)
     if (state === 'late') return { text: tx(`Venció el ${short(i.due!)}`, `Was due ${short(i.due!)}`), bad: true }
     return { text: (state === 'sent' || state === 'partial') && i.due ? `${invoice[state]}, ${tx('vence', 'due')} ${short(i.due)}` : invoice[state], bad: false }
   }
@@ -157,7 +158,7 @@ export function useLabels() {
     return tx(`${names(n.people)} ya ${many ? 'tienen' : 'tiene'} otra visita a esa hora: ${other}.`, `${names(n.people)} already ${many ? 'have' : 'has'} another visit at that time: ${other}.`)
   }
   return {
-    words, only, alreadyAt, waitsFor, due, taskDay, invoiceLine, role, roleAbout,
+    words, only, alreadyAt, waitsFor, due, taskDay, invoiceEnd, invoiceLine, role, roleAbout,
     /** The day to look again at a job on hold. */
     checkOn: (day: Day) => tx(`Se revisa el ${short(day)}`, `Check on ${short(day)}`),
     /** Before a job goes to be checked or closed: the visits that are still to come. Closed, it leaves the schedule. */
