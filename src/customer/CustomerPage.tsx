@@ -180,7 +180,7 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
                 <div key="done" className="arrive flex items-start gap-x-4 gap-y-3 py-3 max-[19rem]:flex-wrap">
                   <Done big />
                   <div className="min-w-0 space-y-3">
-                    <p ref={said} tabIndex={-1} className="outline-none"><span className="block text-title font-semibold tracking-[-0.02em]">{arrived}</span> <span className="mt-1 block text-base">{news}</span></p>
+                    <p ref={said} tabIndex={-1}><span className="block text-title font-semibold tracking-[-0.02em]">{arrived}</span> <span className="mt-1 block text-base">{news}</span></p>
                     {state === 'approved' && b.deposit && <p>{w.depositComes(b.deposit)}</p>}
                     <p>{w.page.mistake}</p>
                     {call}
