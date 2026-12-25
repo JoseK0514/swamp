@@ -1,6 +1,6 @@
 import { CaretRightIcon, CheckCircleIcon, WarningIcon } from '@phosphor-icons/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { byTime, clashesOf, scheduleOf } from '../domain/attention'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { byTime, clashesAhead, scheduleOf, type Clash } from '../domain/attention'
 import { addDays } from '../domain/time'
 import { RECENT, runs, type Visit } from '../domain/types'
 import { alone, isOpen, lateBy, waiting } from '../domain/work'
@@ -18,8 +18,8 @@ import { useKept } from '../ui/place'
 import { WaitRows } from '../ui/Waiting'
 import { Hold } from './Jobs'
 
-/** One visit, in a list or in a day of the week (`small`). With a report it is finished, so it is quieter and leaves out how to get there. `next` is one of another day, among those of today. */
-export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit; dated?: boolean; next?: boolean; small?: boolean; onReport?: () => void }) {
+/** One visit, in a list or in a day of the week (`small`). With a report it is finished, so it is quieter and leaves out how to get there. `next` is one of another day, among those of today. `clashes` are the ones of the whole list. */
+export function VisitRow({ visit, clashes, dated, next, small, onReport }: { visit: Visit; clashes: Clash[]; dated?: boolean; next?: boolean; small?: boolean; onReport?: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { short, late: daysLate, words } = useLabels()
@@ -29,7 +29,7 @@ export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit
   const late = !done && job.stage === 'open' ? lateBy(view, job, today) : 0
   const missing = !done && visit.day < today && isOpen(job)
   const changed = done ? null : words.changed(visit), off = !!visit.was[view.me.id]?.off
-  const clash = done ? undefined : clashesOf(view, job.id, today).find((c) => c.visits.includes(visit.id))
+  const clash = done ? undefined : clashes.find((c) => c.visits.includes(visit.id))
   const at = useSettle<HTMLDivElement>(`${done} ${visit.day} ${visit.time} ${visit.minutes} ${visit.people}`)
   return (
     <div ref={at} className={cn('relative text-sm', small ? cn('rounded-md border border-transparent p-2.5', done ? 'bg-muted' : 'bg-white shadow-card hover:shadow-lift') : 'px-4 py-3.5 hover:bg-muted/60')}>
@@ -65,7 +65,8 @@ export function Schedule() {
   const older = useOlder(start <= addDays(today, -RECENT) ? { week: start } : null), was = older.list && { ...older.list.view, orders: older.jobs }
   const past = was ? scheduleOf(was, today).filter((v) => was.orders.some((o) => o.id === v.job)) : [], here = new Set(current(view, view.orders).map((o) => o.id))
   const visits = [...scheduleOf(view, today).filter((v) => here.has(v.job)), ...past].sort(byTime)
-  const row = (v: Visit, more: { small?: boolean; onReport?: () => void }) => (was && past.includes(v) ? <With key={v.id} view={was}><VisitRow visit={v} {...more} /></With> : <VisitRow key={v.id} visit={v} {...more} />)
+  const clashes = useMemo(() => clashesAhead(view, today), [view, today])
+  const row = (v: Visit, more: { small?: boolean; onReport?: () => void }) => (was && past.includes(v) ? <With key={v.id} view={was}><VisitRow visit={v} clashes={clashes} {...more} /></With> : <VisitRow key={v.id} visit={v} clashes={clashes} {...more} />)
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((day) => ({ day, visits: visits.filter((v) => v.day === day) }))
   const any = days.some((d) => d.visits.length)
   // The days that passed stay above, and the page opens on today. Somebody who comes back finds it as it was.

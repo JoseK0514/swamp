@@ -166,11 +166,14 @@ export function dueList(s: Work, today: Day): DueList {
   return { lines, late: lines.filter((l) => l.state === 'late').length, until, noDate: s.orders.filter((o) => isLive(o) && !o.due).map((o) => o.id) }
 }
 
-/** The same person in two places at once, from today to seven days ahead. A visit of yesterday counts too, because it can end today. One line for each pair of visits, with everybody in it. */
-export function clashes(s: Work, today: Day): Extract<Need, { why: 'clash' }>[] {
-  const from = addDays(today, -1), until = addDays(today, SOON), job = (v: Visit) => s.orders.find((o) => o.id === v.job)!
-  const visits = s.visits.filter((v) => v.report === null && v.time && v.day >= from && v.day <= until && isOpen(job(v))).sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
-  return visits.flatMap((a, i) => visits.slice(i + 1).flatMap((b) => {
+export type Clash = Extract<Need, { why: 'clash' }>
+/** The same person in two places at once, from today to seven days ahead, or to any day with `until: null`. A visit of yesterday counts too, because it can end today. One line for each pair of visits, with everybody in it. */
+export function clashes(s: Work, today: Day, until: Day | null = addDays(today, SOON)): Clash[] {
+  const from = addDays(today, -1), jobs = new Map(s.orders.map((o) => [o.id, o])), job = (v: Visit) => jobs.get(v.job)!
+  const visits = s.visits.filter((v) => v.report === null && v.time && v.day >= from && (!until || v.day <= until) && isOpen(job(v))).sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
+  // No visit is longer than a day, so the ones after the next day cannot overlap.
+  const near = (i: number) => { const last = addDays(visits[i].day, 1); let to = i + 1; while (to < visits.length && visits[to].day <= last) to++; return visits.slice(i + 1, to) }
+  return visits.flatMap((a, i) => near(i).flatMap((b) => {
     const people = b.day >= today && overlaps(a, b) && job(a).place !== job(b).place ? a.people.filter((p) => b.people.includes(p) && isActive(s, p)) : []
     return people.length ? [{ why: 'clash' as const, key: `clash ${a.id} ${b.id}`, job: b.job, jobs: [a.job, b.job] as [string, string], visits: [a.id, b.id] as [string, string], people, day: a.day < today ? b.day : a.day, days: [a.day, b.day] as [Day, Day], times: [a.time!, b.time!] as [string, string], minutes: [a.minutes, b.minutes] as [number | null, number | null] }] : []
   }))
@@ -261,6 +264,8 @@ export function lineOf(v: View, o: CrewOrder, today: Day): { due: DueLine; need:
 
 /** The visits of this job that have somebody who is somewhere else at that time. Only for an owner or a manager. */
 export const clashesOf = (v: View, job: string, today: Day) => (runs(v.me) ? clashes(v, today).filter((c) => c.jobs.includes(job)) : [])
+/** The ones of every visit to come, for the rows of Schedule and of a job. Ask once for a whole list. */
+export const clashesAhead = (v: View, today: Day) => (runs(v.me) ? clashes(v, today, null) : [])
 
 /** What is still open in a job that somebody is about to send to be checked or to close: its tasks, and its visits from today on. */
 export const leftIn = (s: Work, job: string, today: Day) => ({ tasks: openTasks(s, job).length, visits: visitsOf(s, job).filter((v) => v.report === null && v.day >= today) })
