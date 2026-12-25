@@ -93,33 +93,66 @@
   label:has(> input[type='radio']:checked)::after, [role='progressbar'] > * { forced-color-adjust: none; background: Highlight !important; }
 }
 
-/* The client's copy of an estimate or invoice (ui/Paper.tsx). It is a sibling of the app, so hiding the app also hides its open sheet.
-   Lines are borders, because browsers leave backgrounds out of the print. The page has no margin, so the browser's own title and address find no room. */
-body > .paper { display: none; }
-@page paper { size: letter; margin: 0; }
+/* A finished paper (ui/PaperDoc.tsx): a white sheet on the screen, and the same one in the print. Its sizes are in em, so both keep the same proportions.
+   Lines are borders, because browsers leave backgrounds out of the print. */
+.paper {
+  --rule: var(--border); --label: var(--muted-foreground);
+  .lines { white-space: pre-line; }
+  > * + * { margin-top: 1.75em; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75em 1em; }
+  header > div { flex: 1 1 11em; min-width: 0; }
+  .company { font-size: 1.45em; font-weight: 650; line-height: 1.2; letter-spacing: -0.015em; margin-bottom: 0.25em; }
+  .number { color: var(--label); }
+  .number strong { display: block; color: var(--ink); font-size: 1.45em; font-weight: 650; line-height: 1.2; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+  dl { display: grid; grid-template-columns: 1fr 1fr; gap: 1.1em 2em; padding-top: 1.4em; border-top: 2px solid var(--ink); }
+  dl > div { min-width: 0; }
+  dt, thead th { color: var(--label); font-size: 0.867em; font-weight: 400; }
+  strong { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 0.6em 0; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: left; vertical-align: top; }
+  thead th { padding-top: 0; }
+  :is(th, td):last-child { padding-left: 1.25em; text-align: right; white-space: nowrap; }
+  td.lines { overflow-wrap: anywhere; }
+  .sums tr { break-inside: avoid; break-after: avoid; }
+  .total > * { border-bottom-color: var(--ink); font-size: 1.133em; font-weight: 650; }
+  tbody:last-child > :last-child > * { border-bottom: 0; padding-bottom: 0; }
+  .legal { color: var(--label); font-size: 0.867em; }
+}
+@media screen {
+  .paper { --ink: var(--foreground); padding: 1.25rem; border-radius: var(--radius-lg); background: #fff; box-shadow: var(--shadow-card); }
+  .paper .sign { display: none; }
+  /* The one for the print waits at the end of the body (ui/Paper.tsx). */
+  body > .paper { display: none; }
+}
+@media screen and (min-width: 40rem) { .paper { padding: 2rem; } .paper .number { text-align: right; } }
+@media screen and (max-width: 30rem) { .paper dl > .wide { grid-column: 1 / -1; } }
+/* Large text on a phone: an amount goes under its words before it leaves the sheet. */
+@media screen and (max-width: 19rem) {
+  .paper dl { grid-template-columns: 1fr; }
+  .paper :is(table, thead, tbody) { display: block; }
+  .paper tr { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1em; padding: 0.5em 0; border-bottom: 1px solid var(--rule); }
+  .paper .total { border-bottom-color: var(--ink); }
+  .paper tbody:last-child > :last-child { border-bottom: 0; }
+  .paper :is(th, td), .paper :is(th, td):last-child { flex: 1 1 auto; padding: 0; border: 0; }
+}
+/* The answers stay in view under the paper, so the keyboard does not lose its place behind them. */
+html:has(.answers) { scroll-padding-bottom: 9rem; }
+
 /* The live site refuses the styles that the dialogs write by themselves, so this one stops the page behind. */
 body[data-scroll-locked] { overflow: hidden; }
+/* The page has no margin, so the browser's own title and address find no room. */
+@page paper { size: letter; margin: 0; }
 @media print {
   html, body { background: #fff; }
+  /* The paper to print is a sibling of the app, so hiding the app also hides its open sheet. */
   html:has(> body > .paper) { overflow: visible; }
   body:has(> .paper) { overflow: visible !important; }
   body:has(> .paper) > :not(.paper:last-of-type) { display: none; }
-  .paper:last-of-type { display: block; page: paper; padding: 0.65in; -webkit-box-decoration-break: clone; box-decoration-break: clone; background: #fff; color: #000; font-size: 10pt; line-height: 1.45; }
-  .paper .lines { white-space: pre-line; orphans: 3; widows: 3; }
-  .paper header { display: flex; justify-content: space-between; align-items: flex-end; gap: 0.4in; padding-bottom: 0.2in; border-bottom: 2.5pt solid #000; }
-  .paper h1 { font-size: 20pt; }
-  .paper h2 { margin-top: 0.3in; padding-bottom: 0.06in; margin-bottom: 0.1in; border-bottom: 1pt solid #000; font-size: 10pt; break-after: avoid; }
-  .paper .number { flex: none; text-align: right; }
-  .paper .number strong { display: block; font-size: 16pt; line-height: 1.2; }
-  .paper dl { grid-template-columns: 1fr 1fr; margin-top: 0.25in; border: solid #000; border-width: 1pt 0 0 1pt; }
-  .paper dl > div { min-width: 0; padding: 0.08in 0.12in 0.1in; border: solid #000; border-width: 0 1pt 1pt 0; }
-  .paper dl > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .paper dt { font-size: 9pt; }
-  .paper dt + dd { font-weight: 700; }
-  .paper table { width: 3.6in; margin: 0.3in 0 0 auto; border-collapse: collapse; break-inside: avoid; }
-  .paper th, .paper td { padding: 0.06in 0.12in; border: 1pt solid #000; font-weight: 400; text-align: left; }
-  .paper td { text-align: right; white-space: nowrap; }
-  .paper .strong > * { border-top-width: 2pt; font-weight: 700; }
+  .paper:last-of-type { --ink: #000; --label: #333; --rule: #999; display: block; page: paper; padding: 0.65in; -webkit-box-decoration-break: clone; box-decoration-break: clone; background: #fff; color: #000; font-size: 10.5pt; line-height: 1.45; }
+  .paper .lines { orphans: 3; widows: 3; }
+  .paper .number { text-align: right; }
+  .paper h2 { font-size: 1em; break-after: avoid; }
+  .paper section { break-inside: avoid; }
   .paper .sign { display: grid; grid-template-columns: 2fr 1fr; gap: 0.4in; margin-top: 0.9in; break-inside: avoid; }
   .paper .sign p { padding-top: 0.06in; border-top: 1pt solid #000; font-size: 9pt; }
 }
