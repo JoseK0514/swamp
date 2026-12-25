@@ -23,7 +23,17 @@ const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIc
 
 /** `fresh`: it was written while somebody looks. */
 function Line({ note, fresh }: { note: Note; fresh: boolean }) {
-  const { view } = useStore()
+  const { view, send } = useStore()
+  /** It stays marked while they look, also once it counts as read. */
+  const [isNew] = useState(note.unseen), at = useRef<HTMLLIElement>(null)
+  // Read means that it was on the screen for a moment. Opening the job is not enough: this list is far down on a phone.
+  useEffect(() => {
+    if (!note.unseen) return
+    let wait = 0
+    const seen = new IntersectionObserver(([x]) => { clearTimeout(wait); if (x.isIntersecting) wait = window.setTimeout(() => void send({ do: 'seeComments', id: note.job }), 1000) }, { threshold: 0.6 })
+    seen.observe(at.current!)
+    return () => { clearTimeout(wait); seen.disconnect() }
+  }, [note.unseen])
   const { tx } = useLang()
   const { event, when, byWhom } = useLabels()
   const [asking, setAsking] = useState(false)
@@ -39,10 +49,10 @@ function Line({ note, fresh }: { note: Note; fresh: boolean }) {
     )
   }
   return (
-    <li className={cn('group relative flex gap-3 pb-5 data-sliding:bg-transparent', fresh && 'arrive')}>
+    <li ref={at} id={`note-${note.id}`} className={cn('group relative flex scroll-my-6 gap-3 pb-5 data-sliding:bg-transparent', fresh && 'arrive')}>
       <Face id={note.by ?? ''} className="z-1 size-7 ring-4 ring-white" />
       <div className="min-w-0 grow">
-        <p className="flex min-h-7 items-center gap-2 text-sm max-[19rem]:flex-wrap"><span className="font-medium max-[19rem]:basis-full">{name}</span><time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx(`Borrar el comentario de ${name}, ${when(note.at)}`, `Delete the comment by ${name}, ${when(note.at)}`)} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
+        <p className="flex min-h-7 items-center gap-2 text-sm max-[19rem]:flex-wrap"><span className="font-medium max-[19rem]:basis-full">{name}</span>{isNew && <span className="text-xs font-medium text-brand">{tx('Sin leer', 'Unread')}</span>}<time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx(`Borrar el comentario de ${name}, ${when(note.at)}`, `Delete the comment by ${name}, ${when(note.at)}`)} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
         {note.private && <p className="flex items-center gap-1 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{mine}</p>}
         <p className="text-sm whitespace-pre-line">{note.text}</p>
       </div>
@@ -94,7 +104,7 @@ export function Activity({ job }: { job: string }) {
   return (
     <Part title={tx('Actividad', 'Activity')} action={<Tabs label={tx('Mostrar', 'Show')} value={only} onChange={setOnly} items={[{ value: 'all', label: tx('Todo', 'All') }, { value: 'comments', label: tx('Comentarios', 'Comments') }]} />}>
       <form ref={box} className="mb-6 rounded-lg border border-input bg-white has-[textarea:focus-visible]:border-brand has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void send() }}>
-        <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo ven los dueños', 'A note only owners see') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={MAX.comment} value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
+        <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo ven los dueños', 'A note only owners see') : view.me.role === 'crew' ? tx('Escríbele a la oficina y al equipo', 'Write to the office and crew') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={MAX.comment} value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
           {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft pointer-coarse:min-h-11"><Switch checked={secret} onCheckedChange={(on) => write({ secret: on })} />{tx('Solo dueños', 'Owners only')}</label> : <span />}
           <Button look="main" type="submit" size="icon-sm" busy={busy} disabled={!text.trim()} aria-label={tx('Comentar', 'Send comment')}><ArrowUpIcon weight="bold" /></Button>

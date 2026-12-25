@@ -43,6 +43,8 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Whoever goes to a visit joins the crew. Whoever is taken off a visit, and is still on the job, learns of it from `was`, with `off`.
 - `planVisit` with `people: null` keeps who goes. A form sends it while nobody touched the names, so it does not undo a change of the crew. A report may name anybody of the company, because somebody who went can be off the crew by then.
 - `was` in a visit holds what each person knew before a change, until that person opens it (`seeVisit`). Nobody in the crew learns who has not looked.
+- A comment of the crew is `unseen` until it has been on the screen of an owner or a manager for a second (`seeComments`). Today shows the last one of each job, and `#job-ID-note-ID` goes to it.
+- A phone number of the United States is saved by `phoneOf` (`src/phone.ts`), so all of them read the same.
 - In a company with one active person (`alone`), nothing asks who goes, and it is always that person (`orAlone`).
 - The number of a job is optional. One customer cannot have it twice.
 - Today has two lists: Due dates (what has a day) and Needs you (what somebody must decide). A job is in one of them only. A to-do that this person has or gave shows its day in that list and not in Due dates. A new line there is a code with its place in the order, its words in `src/words.ts` and its tests: on a weekend, in two time zones, without a date, with one person and with no jobs.

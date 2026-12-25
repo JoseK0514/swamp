@@ -6,6 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { linkOf, linkState, paperOf, type PaperView } from '../domain/paper'
 import type { Estimate, Invoice, Lang } from '../domain/types'
+import { invoiceState } from '../domain/money'
 import { titleOf, useLabels, usd } from '../labels'
 import { Speak, useLang } from '../lang'
 import { cn } from '../lib/utils'
@@ -59,9 +60,10 @@ export function Missing({ invoice, keep }: { invoice?: boolean; keep?: () => Pro
   const { view } = useStore()
   const { tx } = useLang()
   const set = view.owner!.settings[0]
-  const says = [!set?.phone && tx('Falta tu teléfono. Tus clientes lo buscan en el papel.', 'Your phone is missing. Customers look for it on the paper.'), invoice && !set?.howToPay && tx('Falta decir cómo pagarte.', 'Say how to pay you.')].filter(Boolean)
-  if (!says.length) return null
-  return <div className="text-sm"><p>{says.join(' ')}</p><Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={async () => { if (!keep || await keep()) goTo('settings') }}>{keep ? tx('Guardar borrador y abrir Ajustes', 'Save draft and open Settings') : tx('Abrir Ajustes', 'Open Settings')}</Button></div>
+  const phone = !set?.phone, pay = !!invoice && !set?.howToPay
+  if (!phone && !pay) return null
+  const says = phone && pay ? tx('Va a salir sin tu teléfono y sin cómo pagarte.', 'Your phone and how to pay you will be missing.') : phone ? tx('Va a salir sin tu teléfono.', 'Your phone number will be missing.') : tx('Va a salir sin cómo pagarte.', 'How to pay you will be missing.')
+  return <div><p className="font-medium">{says}</p><Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={async () => { if (!keep || await keep()) goTo('settings') }}>{keep ? tx('Guardar borrador y abrir Ajustes', 'Save draft and open Settings') : tx('Abrir Ajustes', 'Open Settings')}</Button></div>
 }
 
 /** A name and its answer on one line. The last one can be the strongest. */
@@ -131,14 +133,14 @@ export function PaperMenu({ row, children }: { row: Estimate | Invoice; children
   )
 }
 
-/** Share link, Share again or Create link, whichever comes next for this paper. A new link keeps the focus on the button, which now shares it. */
+/** Share link, Share again, Share a reminder or Create link, whichever comes next for this paper. A new link keeps the focus on the button, which now shares it. */
 export function LinkButton({ row, look }: { row: Estimate | Invoice; look?: 'main' | 'plain' }) {
   const { tx } = useLang()
   const act = useAct()
-  const { paper, link } = usePaper(row)
+  const { owner, paper, link } = usePaper(row), { today } = useStore()
   // Pressed again after a lost answer, it is the same new link.
   const [fresh, setFresh] = useState(newId), [made, setMade] = useState(false)
-  if (link) return <ShareButton link={link} paper={paper} look={look} again={!!link.shared} autoFocus={made} />
+  if (link) return <ShareButton link={link} paper={paper} look={look} again={!!link.shared} late={'due' in row && invoiceState(owner.payments, row, today) === 'late'} autoFocus={made} />
   return <Button look={look} onClick={async () => { setMade(true); if (await act({ do: 'makeLink', id: fresh, ...('due' in row ? { invoice: row.id } : { estimate: row.id }) })) setFresh(newId()) }}>{tx('Crear enlace', 'Create link')}</Button>
 }
 

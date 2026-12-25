@@ -216,8 +216,8 @@ function Pages() {
     return () => removeEventListener('keydown', key)
   }, [])
   const owner = !!view.owner
-  // #job-ID, or #job-ID-paper-ID with one of its papers open.
-  const [, job, paper] = screen.match(/^job-([\w-]+?)(?:-paper-([\w-]+))?$/) ?? []
+  // #job-ID, or #job-ID-paper-ID with one of its papers open, or #job-ID-note-ID at one of its comments.
+  const [, job, paper] = screen.match(/^job-([\w-]+?)(?:-(?:paper|note)-([\w-]+))?$/) ?? []
   const places: [string, string, Picture][] = [
     ['today', tx('Hoy', 'Today'), SunHorizonIcon], ['jobs', tx('Trabajos', 'Jobs'), KanbanIcon], ['schedule', tx('Agenda', 'Schedule'), CalendarBlankIcon],
     ...(runs(view.me) ? [['customers', tx('Clientes', 'Customers'), AddressBookIcon]] as [string, string, Picture][] : []),

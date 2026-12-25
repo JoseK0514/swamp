@@ -132,11 +132,12 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     switch (n.why) {
       case 'reply': return { ...row(n.answer === 'approved' ? tx(`${n.who || 'El cliente'} aprobó ${n.number} por ${usd(n.total)}`, `${n.who || 'The customer'} approved ${n.number} for ${usd(n.total)}`)
         : (n.answer === 'changes' ? tx(`Piden un cambio en ${n.number}`, `They want a change in ${n.number}`) : tx(`No aprobaron ${n.number}`, `They declined ${n.number}`)) + quoted(n.said)), to: `job-${n.job}-paper-${n.estimate}` }
+      case 'comment': return { ...row(tx(`${name(n.by)} escribió`, `${name(n.by)} wrote`) + quoted(n.text)), to: `job-${n.job}-note-${n.note}` }
       case 'clash': {
         const many = n.people.length > 1
         return { ...row(`${upper(dated(n.day))}: ${names(n.people)} ${tx(many ? 'tienen dos visitas que se cruzan' : 'tiene dos visitas que se cruzan', many ? 'have two visits that overlap' : 'has two visits that overlap')}`), about: n.jobs.map((j, i) => `${order(j).title}, ${hoursOn(n.day, n.days[i], { time: n.times[i], minutes: n.minutes[i] })}`).join('. ').replaceAll('.. ', '. ') }
       }
-      case 'lateInvoices': return n.job ? { ...row(tx(`Cobra ${usd(n.owed)}`, `Collect ${usd(n.owed)}`), tx(`Venció el ${short(n.due)}`, `It was due ${short(n.due)}`)), bad: true }
+      case 'lateInvoices': return n.job ? { ...row(tx(`Cobra ${usd(n.owed)}`, `Collect ${usd(n.owed)}`), tx(`Venció el ${short(n.due)}`, `It was due ${short(n.due)}`) + (n.reminded ? tx(`. Recordatorio compartido el ${short(n.reminded)}`, `. Reminder shared ${short(n.reminded)}`) : '')), bad: true }
         : { fact: tx(`${n.count} facturas vencidas, ${usd(n.owed)}`, `${n.count} overdue invoices, ${usd(n.owed)}`), rest: null, about: tx(`La más antigua venció el ${short(n.due)}`, `The oldest was due ${short(n.due)}`), bad: true, quiet: true, to: 'money' }
       case 'review': return row(grouped.review, n.due && (n.due < today ? wasDue(n.due) : until(n.due)))
       case 'hold': return row(with_(checkNow(n.since), holdShort(order(n.job))))
@@ -169,7 +170,11 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       case 'done': return tx('Dar por terminado', 'Mark as done')
       case 'back': return tx('Falta algo', 'Something is missing')
       case 'report': return tx('Escribir informe', 'Write report')
-      case 'plan': return s.visit ? tx('Cambiar visita', 'Change visit') : tx('Planear visita', 'Plan a visit')
+      case 'plan': {
+        // The page can show several visits, so it says which one.
+        const visit = s.visit && view.visits.find((v) => v.id === s.visit)
+        return !visit ? tx('Planear visita', 'Plan a visit') : visit.day === today ? tx('Cambiar visita de hoy', 'Change today’s visit') : tx(`Cambiar visita del ${short(visit.day)}`, `Change ${short(visit.day)} visit`)
+      }
       case 'estimate': return s.paper ? tx('Terminar estimado', 'Finish estimate') : tx('Hacer estimado', 'Create estimate')
       case 'answer': return tx('Anotar la respuesta', 'Record the answer')
       case 'share': return s.kind === 'estimate' ? tx('Compartir estimado', 'Share estimate') : tx('Compartir factura', 'Share invoice')

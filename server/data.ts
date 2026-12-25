@@ -22,7 +22,7 @@ const TABLES = {
   invoices: ['id', 'job', 'number', 'what', 'amount', 'taxRate', 'sent', 'due', 'void', 'kind', 'paper'],
   payments: ['id', 'invoice', 'day', 'amount', 'how'],
   links: ['id', 'key', 'estimate', 'invoice', 'shared', 'opened', 'off'],
-  notes: ['id', 'job', 'by', 'at', 'kind', 'text', 'data', 'private'],
+  notes: ['id', 'job', 'by', 'at', 'kind', 'text', 'data', 'private', 'unseen'],
   files: ['id', 'job', 'folder', 'name', 'type', 'size', 'by', 'at', 'private', 'ready'],
 } satisfies { [K in keyof State]: (keyof State[K][number])[] }
 type Name = keyof typeof TABLES

@@ -69,6 +69,8 @@ Run `db:apply` before the new version goes live. Nothing runs it for you.
 
 `009_papers.sql` only adds. First run the file, then put the new version live. Each paper that was finished before gets its own copy with today's names, once, and the total that it had. Those have no last day and no link until an owner makes one. The version before it goes on reading and saving meanwhile. A page that was open since before cannot finish a paper until somebody loads it again.
 
+`010_unread_comments.sql` adds one column. First run the file, then put the new version live. What the crew wrote before counts as read.
+
 ## Put it online
 
 It runs on Vercel with a Neon database and a private Vercel Blob store. Vercel builds the site and the addresses in `api/`.

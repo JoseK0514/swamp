@@ -62,12 +62,12 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
   /** An invoice that somebody finished while this form was open. It often bills the same work. */
   const [known] = useState(() => liveOf(owner, job).map((i) => i.id)), other = liveOf(owner, job).filter((i) => i.id !== id && !known.includes(i.id)).at(-1)
   const hint = first ? price === null ? undefined : tx(`Precio aprobado: ${usd(price)}`, `Approved price: ${usd(price)}`)
-    : approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`
+    : approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : undefined
   return (
     <Sheet
       title={first ? tx('Factura de depósito', 'Deposit invoice') : old ? tx('Borrador de factura', 'Draft invoice') : tx('Nueva factura', 'New invoice')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
-      note={tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}
+      note={<><Missing invoice keep={!!old || invoice.amount > 0 || invoice.what !== title ? () => save(draft) : undefined} /><p>{tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}</p></>}
       footer={<>
         {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropDraft', id })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
         {other ? <>
@@ -82,7 +82,7 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
       <p className="text-soft">{titleOf(order)}</p>
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={first ? 2 : 4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
-        <Amount label={first ? tx('Depósito, $', 'Deposit, $') : tx('Precio, $', 'Price, $')} required missing={first ? tx('Escribe el depósito.', 'Enter the deposit.') : tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={first ? toAsk || MAX.money : MAX.money} value={amount} onValue={setAmount} hint={hint} />
+        <Amount label={first ? tx('Depósito, $', 'Deposit, $') : tx('Precio, $', 'Price, $')} required missing={first ? tx('Escribe el depósito.', 'Enter the deposit.') : tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={first ? toAsk || MAX.money : MAX.money} value={amount} onValue={setAmount} hint={hint} offer={!first && approved === null ? order.limit : null} />
         {!first && <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />}
       </div>
       {first ? <p className="text-sm text-soft">{tx('Sale sin impuesto. Se resta de la factura del trabajo.', 'It has no tax. It is subtracted from the invoice for the work.')}</p>
@@ -93,7 +93,6 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
         <Field label={tx('Vence', 'Due')} type="date" required min={sent} value={due} onChange={(e) => setChosen(e.target.value)} />
       </More>
       <PrintsIn place={order.place} />
-      <Missing invoice keep={!!old || invoice.amount > 0 || invoice.what !== title ? () => save(draft) : undefined} />
       <Grow show>{other && <p role="alert" className="text-sm font-medium">{other.kind === 'deposit' ? tx(`Mientras tenías esto abierto se terminó la factura de depósito ${other.number}, de ${usd(totalOf(other))}.`, `Deposit invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`) : tx(`Mientras tenías esto abierto se terminó la factura ${other.number}, de ${usd(totalOf(other))}.`, `Invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`)}</p>}</Grow>
       {trouble}
     </Sheet>

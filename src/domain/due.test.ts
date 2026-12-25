@@ -240,7 +240,7 @@ describe('a hold', () => {
   it('from before, without a day, shows at once', () => {
     const old = world({ orders: [job('a', { hold: 'We still need the tile', holdWhy: 'other' })] })
     expect(needs(old, FRI)).toEqual(['On hold, check today: We still need the tile'])
-    const line = { id: 'n', job: 'a', by: 'ben', at: '2027-01-02T10:00:00.000Z', kind: 'event' as const, text: '', data: { code: 'hold' as const, hold: 'We still need the tile' }, private: false }
+    const line = { id: 'n', job: 'a', by: 'ben', at: '2027-01-02T10:00:00.000Z', kind: 'event' as const, text: '', data: { code: 'hold' as const, hold: 'We still need the tile' }, private: false, unseen: false }
     const off = run(old, ana, FRI, { do: 'setHold', id: 'a', hold: null })
     // Its line in the history is enough to put it back.
     expect(get(run({ ...off, notes: [line, ...off.notes] }, ana, FRI, hold(null, 'other', 'We still need the tile')), 'a')).toMatchObject({ holdWhy: 'other', holdCheck: null })
@@ -639,7 +639,7 @@ describe('a hold and an estimate', () => {
     expect(scheduleOf(viewFor(run(done, ana, FRI, { do: 'moveOrder', id: 'a', to: 'working', day: FRI }), ana), FRI).map((v) => v.id)).toEqual(['r', 'v', 'w'])
   })
   it('says why a late job is late, in the days of the company', () => {
-    const note = (day: Day, data: object, time = '17:00') => ({ id: day, job: 'a', by: 'max', at: `${day}T${time}:00.000Z`, kind: 'event' as const, text: '', data: data as never, private: false })
+    const note = (day: Day, data: object, time = '17:00') => ({ id: day, job: 'a', by: 'max', at: `${day}T${time}:00.000Z`, kind: 'event' as const, text: '', data: data as never, private: false, unseen: false })
     const notes = [note('2026-12-05', { code: 'hold', hold: 'We need the tile', why: 'material', check: null }), note('2026-12-17', { code: 'hold', hold: '' }, '03:00')]
     const says = (zone: Zone, more: Partial<Order> = {}, all = notes) => { const s = world({ orders: [job('a', { due: '2027-01-02', ...more })], notes: all }, zone), view = viewFor(s, ana); return wordsFor({ lang: 'en', view, today: FRI }).wasHeld(view.orders[0]) }
     expect(says('America/New_York')).toBe('On hold Dec 5 to Dec 16: material. We need the tile')
@@ -709,7 +709,7 @@ describe('two people at once', () => {
 })
 
 describe('the reason to move a date', () => {
-  const s = (zone: Zone = 'America/New_York') => world({ orders: [job('a', { due: '2027-01-20' })], notes: [{ id: 'n', job: 'a', by: 'ana', at: '2027-01-02T17:00:00.000Z', kind: 'event', text: '', data: { code: 'created' }, private: false }] }, zone)
+  const s = (zone: Zone = 'America/New_York') => world({ orders: [job('a', { due: '2027-01-20' })], notes: [{ id: 'n', job: 'a', by: 'ana', at: '2027-01-02T17:00:00.000Z', kind: 'event', text: '', data: { code: 'created' }, private: false, unseen: false }] }, zone)
   const set = (due: Day | null, why: 'weather' | null = null): Action => ({ do: 'setDue', id: 'a', due, why })
   it('cannot be skipped with one day earlier first, also on a weekend', () => {
     for (const day of [FRI, SAT]) {
@@ -801,6 +801,32 @@ describe('the lines about prices, by link and by hand', () => {
     expect(says(s({ answer: 'approved', answered: FRI, who: 'Rose', unseen: true }, { quote: true, started: FRI, stage: 'done', closed: FRI })).join()).not.toMatch(/Rose approved/)
     expect(needsOf(viewFor(news, max), FRI)).toEqual([])
     expect(needsOf(viewFor(run(news, ana, FRI, { do: 'seeAnswer', id: 'e' }), ana), FRI).map((n) => n.why)).toEqual(['changes'])
+  })
+  it('tells who runs the work what the crew wrote, until one of them reads it', () => {
+    const start = world({ orders: [job('a', { due: TUE, crew: ['ben'] })], visits: [visit('v', 'a', TUE)] })
+    const says = (state: State, id: string, text: string) => run(state, ben, FRI, { do: 'comment', id, job: 'a', text, private: false })
+    const asked = says(says(start, 'c1', 'I am here'), 'c2', 'What color\nis the grout?')
+    for (const me of [ana, max]) expect(needs(asked, FRI, 'en', me)[0]).toBe('Ben wrote: “What color is the grout?”')
+    expect(needs(asked, FRI, 'es')[0]).toBe('Ben escribió: “What color is the grout?”')
+    const need = needsOf(viewFor(asked, ana), FRI)[0]
+    expect(wordsFor({ lang: 'en', view: viewFor(asked, ana), today: FRI }).needLine(need).to).toBe('job-a-note-c2')
+    // The crew does not learn who has read it, and cannot say that it was read.
+    expect(viewFor(asked, ben).notes.some((n) => n.unseen)).toBe(false)
+    expect(problem(asked, ben, FRI, { do: 'seeComments', id: 'a' })).toBe('notAllowed')
+    for (const me of [ana, max]) expect(needs(run(asked, me, FRI, { do: 'seeComments', id: 'a' }), FRI)).toEqual(needs(start, FRI))
+    // What an owner or a manager writes is not news for them, and a comment that is gone is not either.
+    expect(needs(run(start, max, FRI, { do: 'comment', id: 'c', job: 'a', text: 'Go at 9', private: false }), FRI)).toEqual(needs(start, FRI))
+    expect(needs(run(asked, ben, FRI, { do: 'removeComment', id: 'c2' }), FRI)[0]).toBe('Ben wrote: “I am here”')
+  })
+  it('says when the customer got a reminder of a late invoice', () => {
+    const says = (shared: string | null) => needs(world({ orders: [job('a', { stage: 'done', closed: '2026-12-01' })], invoices: [{ id: 'i', job: 'a', number: '2027-001', what: '', amount: 50, taxRate: null, sent: '2026-12-01', due: '2027-01-04', void: false, ...BILL }], links: [{ id: 'l', key: 'k', estimate: null, invoice: 'i', shared, opened: null, off: false }] }), FRI)
+    expect(says(null)).toEqual(['*Collect $50.00. It was due Jan 4'])
+    expect(says('2026-12-01T15:00:00.000Z')).toEqual(['*Collect $50.00. It was due Jan 4'])
+    expect(says('2027-01-07T15:00:00.000Z')).toEqual(['*Collect $50.00. It was due Jan 4. Reminder shared Jan 7'])
+  })
+  it('says which visit the main button changes', () => {
+    const w = (day: Day, lang: 'en' | 'es' = 'en') => wordsFor({ lang, view: viewFor(world({ orders: [job('a')], visits: [visit('v', 'a', day)] }), ana), today: FRI }).step({ do: 'plan', visit: 'v' })
+    expect([w(FRI), w(MON), w(FRI, 'es'), w(MON, 'es')]).toEqual(['Change today’s visit', 'Change Jan 11 visit', 'Cambiar visita de hoy', 'Cambiar visita del 11 ene'])
   })
   it('says how long a visit is, and what is left to bill', () => {
     const w = wordsFor({ lang: 'en', view: viewFor(world(), ana), today: FRI }), es = wordsFor({ lang: 'es', view: viewFor(world(), ana), today: FRI })

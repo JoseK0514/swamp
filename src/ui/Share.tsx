@@ -66,7 +66,7 @@ export function useShare(link: Link | undefined, paper: PaperView | null, again?
 }
 
 /** Opens the phone's menu with the link of a paper, or copies it. `full` names the paper, where nothing else on the screen does. An owner's page only. */
-export function ShareButton({ link, paper, again, look, full, autoFocus }: { link: Link; paper: PaperView; again?: boolean; look?: 'main' | 'plain'; full?: boolean; autoFocus?: boolean }) {
+export function ShareButton({ link, paper, again, late, look, full, autoFocus }: { link: Link; paper: PaperView; again?: boolean; /** Its day to pay passed. */ late?: boolean; look?: 'main' | 'plain'; full?: boolean; autoFocus?: boolean }) {
   const { tx } = useLang()
   const say = useSay()
   const { share, field } = useShare(link, paper, again)
@@ -75,7 +75,7 @@ export function ShareButton({ link, paper, again, look, full, autoFocus }: { lin
   /** Everything that it can say here, so it has the room of the longest one from the start and nothing beside it moves. */
   const all = !hasMenu() ? [tx('Copiar enlace', 'Copy link'), ...(full ? [] : [<span className="inline-flex items-center gap-1.5"><Done className="size-4" />{tx('Enlace copiado', 'Link copied')}</span>])]
     : full ? [paper.kind === 'estimate' ? tx('Compartir estimado', 'Share estimate') : tx('Compartir factura', 'Share invoice')]
-    : [tx('Compartir enlace', 'Share link'), tx('Compartir otra vez', 'Share again')]
+    : [tx('Compartir enlace', 'Share link'), late ? tx('Compartir recordatorio', 'Share a reminder') : tx('Compartir otra vez', 'Share again')]
   const label = all[(hasMenu() ? again : copied) && !full ? 1 : 0]
   // It often takes the place of the button that finished the paper, and the second press of a double tap must not share it.
   // On a job the button changes to the next step at once, so a message says it.

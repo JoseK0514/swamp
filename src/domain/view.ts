@@ -43,7 +43,7 @@ export function viewFor(s: State, person: Person, { company, companies }: { comp
     tasks: tasks.map(({ id, job, position, what, done, doneBy, who, due, by }) => ({ id, job, position, what, done, doneBy, who, due, by })),
     visits: visits.map(({ id, job, day, time, people, plan, report, by, was, minutes, coming }) => ({ id, job, day, time, people, plan, report, by, was: all ? was : own(was, person.id), minutes, coming })),
     photos: s.photos.filter((p) => seen.has(p.visit)).map(({ id, visit }) => ({ id, visit })),
-    notes: notes.map(({ id, job, by, at, kind, text, data, private: hidden }) => ({ id, job, by, at, kind, text, data, private: hidden })),
+    notes: notes.map(({ id, job, by, at, kind, text, data, private: hidden, unseen }) => ({ id, job, by, at, kind, text, data, private: hidden, unseen: all && unseen })),
     files: files.map(({ id, job, folder, name, type, size, by, at, private: hidden, ready }) => ({ id, job, folder, name, type, size, by, at, private: hidden, ready })),
     owner: owner ? (tasks.length < s.tasks.length ? { ...s, tasks } : s) : null,
   }

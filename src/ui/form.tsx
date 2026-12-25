@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { placesOf, readAmount } from '../domain/amount'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
+import { usd } from '../paperWords'
 import { bring, Grow, settled } from './flow'
 import { Icon, type IconName } from './Icon'
 
@@ -77,7 +78,7 @@ export function useWrong(missing?: string) {
 export const Wrong = ({ id, children }: { id: string; children: string | null }) => <Grow className="pt-1.5">{children && <p id={id} data-wrong className="scroll-my-4 text-sm font-medium text-bad">{children}</p>}</Grow>
 
 /** `missing` says what to write when it is empty. `wrong` is a rule of the form itself, and stops it until it is gone. */
-type FieldProps = { label: string; hint?: string; lines?: number; optional?: boolean; missing?: string; wrong?: string | false } & Omit<ComponentProps<'input'>, 'ref'>
+type FieldProps = { label: string; hint?: ReactNode; lines?: number; optional?: boolean; missing?: string; wrong?: string | false } & Omit<ComponentProps<'input'>, 'ref'>
 export function Field({ label, hint, lines, optional, missing, wrong: rule, className = '', onChange, ...rest }: FieldProps) {
   const id = useId()
   const { tx } = useLang()
@@ -87,8 +88,8 @@ export function Field({ label, hint, lines, optional, missing, wrong: rule, clas
   // The browser takes spaces as words, and an email without a dot. The server does not.
   const own = rule || (required && value && !value.trim() ? missing ?? tx('Falta este dato.', 'Fill this in.') : rest.type === 'email' && value.trim() && !EMAIL.test(value.trim()) ? 'email' : '')
   useEffect(() => at.current?.setCustomValidity(own), [own])
-  // It is not asked for any more, or only now.
-  useEffect(clear, [required])
+  // It is not asked for any more, or only now. Or something else wrote in it.
+  useEffect(clear, [required, value])
   const props = {
     ...(rest.type === 'date' && { min: FIRST_DAY, max: LAST_DAY }), ...rest, id, ref: at, required, onInvalid, 'aria-invalid': wrong ? true : undefined,
     'aria-describedby': [wrong && `${id}w`, hint && `${id}h`].filter(Boolean).join(' ') || undefined,
@@ -104,7 +105,8 @@ export function Field({ label, hint, lines, optional, missing, wrong: rule, clas
   )
 }
 /** Money, a percent or a count. It is a text field: the wheel over a number field changes its value without a word, and that field refuses "1,200". `onValue` gets plain digits, or what was typed while it is not an amount, and then the form stops. */
-export function Amount({ value, onValue, min = 0, max, places = 2, ...rest }: Omit<FieldProps, 'value' | 'onChange' | 'type' | 'min' | 'max' | 'wrong' | 'lines'> & { value: string; onValue: (v: string) => void; min?: number; max: number; places?: number }) {
+/** `offer`: a price that one tap writes. */
+export function Amount({ value, onValue, min = 0, max, places = 2, offer, hint, ...rest }: Omit<FieldProps, 'value' | 'onChange' | 'type' | 'min' | 'max' | 'wrong' | 'lines'> & { value: string; onValue: (v: string) => void; min?: number; max: number; places?: number; offer?: number | null }) {
   const { tx } = useLang()
   const [typed, setTyped] = useState(value)
   const read = readAmount(typed, max), now = read ?? typed
@@ -117,7 +119,8 @@ export function Amount({ value, onValue, min = 0, max, places = 2, ...rest }: Om
     : Number(amount) < min ? tx(`Tiene que ser ${n(min)} o más.`, `It must be ${n(min)} or more.`)
     : Number(amount) > max ? tx(`Tiene que ser ${n(max)} o menos.`, `It must be ${n(max)} or less.`)
     : placesOf(amount) > places && (places ? tx(`Usa hasta ${places} decimales.`, `Use up to ${places} decimals.`) : tx('Escribe un número entero.', 'Enter a whole number.'))
-  return <Field {...rest} inputMode={places ? 'decimal' : 'numeric'} autoComplete="off" value={text} wrong={wrong} onChange={(e) => { setTyped(e.target.value); onValue(readAmount(e.target.value, max) ?? e.target.value) }} onBlur={() => { if (amount !== null) setTyped(amount) }} />
+  const use = offer != null && Number(amount) !== offer && <Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={() => onValue(offer.toFixed(places))}>{tx(`Usar el precio sugerido, ${usd(offer)}`, `Use the suggested ${usd(offer)}`)}</Button>
+  return <Field {...rest} hint={use || hint} inputMode={places ? 'decimal' : 'numeric'} autoComplete="off" value={text} wrong={wrong} onChange={(e) => { setTyped(e.target.value); onValue(readAmount(e.target.value, max) ?? e.target.value) }} onBlur={() => { if (amount !== null) setTyped(amount) }} />
 }
 /** The phone's own list, which is the easiest one to use with a thumb. */
 export function Select({ label, missing, className = '', children, onChange, ...rest }: { label: string; missing?: string } & ComponentProps<'select'>) {

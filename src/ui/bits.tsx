@@ -7,6 +7,7 @@ import type { Action } from '../domain/actions'
 import { addDays } from '../domain/time'
 import type { Day, SeenPlace, Visit } from '../domain/types'
 import { addressOf, useLabels } from '../labels'
+import { phoneOf } from '../phone'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { useStore } from '../store'
@@ -51,7 +52,7 @@ export function MapLink({ place, short, className }: { place: SeenPlace; short?:
   return <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-3 max-w-full', className)}><NavigationArrowIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{tx('Cómo llegar', 'Directions')}: {short ? place.address || place.town : addressOf(place)}</span></a>
 }
 export const PhoneLink = ({ place, className }: { place: SeenPlace; className?: string }) => place.phone ? (
-  <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-3', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
+  <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-3', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{phoneOf(place.phone)}</span></a>
 ) : null
 
 /** How many photos of a report have not arrived. After a week nobody waits for them. */

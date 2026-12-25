@@ -259,9 +259,11 @@ describe('the board and the conversation', () => {
     for (const action of [{ do: 'moveOrder', id: 'o4', to: 'working', day: today }, { do: 'comment', id: 'c1', job: 'o4', text: 'Voy de camino', private: false }] as Action[]) await Promise.all([send(ivan, action), send(ivan, action)])
     const s = await load(pool)
     expect(s.notes.slice(seed(today).notes.length)).toEqual([
-      { id: expect.any(String), job: 'o4', by: 'ivan', at: new Date(now).toISOString(), kind: 'event', text: '', data: { code: 'moved', from: 'todo', to: 'working' }, private: false },
-      { id: 'c1', job: 'o4', by: 'ivan', at: new Date(now).toISOString(), kind: 'comment', text: 'Voy de camino', data: null, private: false },
+      { id: expect.any(String), job: 'o4', by: 'ivan', at: new Date(now).toISOString(), kind: 'event', text: '', data: { code: 'moved', from: 'todo', to: 'working' }, private: false, unseen: false },
+      { id: 'c1', job: 'o4', by: 'ivan', at: new Date(now).toISOString(), kind: 'comment', text: 'Voy de camino', data: null, private: false, unseen: true },
     ])
+    await send(elena, { do: 'seeComments', id: 'o4' })
+    expect((await load(pool)).notes.at(-1)).toMatchObject({ id: 'c1', text: 'Voy de camino', unseen: false })
     expect(await card('o4')).toMatchObject({ begun: today, hold: '', urgent: false })
   })
   it('saves why it stopped, and who does a task until when', async () => {

@@ -90,6 +90,8 @@ export type Action =
   /** This person opened a visit that had changed. */
   | { do: 'seeVisit'; id: string }
   | { do: 'comment'; id: string; job: string; text: string; private: boolean }
+  /** Somebody who runs the work read what the crew wrote in this job. */
+  | { do: 'seeComments'; id: string }
   | { do: 'removeComment'; id: string }
   | { do: 'removeFile'; id: string }
 /** Where a card can be moved. Only an approval, or the owner, takes a job out of `quote`. */
@@ -97,7 +99,7 @@ export type Goal = Exclude<Phase, 'quote' | 'cancelled'>
 
 export const CREW_ACTIONS: Action['do'][] = ['moveOrder', 'setHold', 'setTask', 'reportVisit', 'seeVisit', 'comment', 'removeComment', 'removeFile']
 /** What a manager may do, for every job. Nothing about money, people, settings, starting without an approval or cancelling. */
-export const MANAGER_ACTIONS: Action['do'][] = [...CREW_ACTIONS, 'addOrder', 'editOrder', 'setDue', 'addTask', 'editTask', 'removeTask', 'saveTodo', 'planVisit', 'removeVisit', 'savePlace']
+export const MANAGER_ACTIONS: Action['do'][] = [...CREW_ACTIONS, 'addOrder', 'editOrder', 'setDue', 'addTask', 'editTask', 'removeTask', 'saveTodo', 'planVisit', 'removeVisit', 'savePlace', 'seeComments']
 export const may = (me: Pick<Person, 'role'>, what: Action['do']) => me.role === 'owner' || (me.role === 'manager' ? MANAGER_ACTIONS : CREW_ACTIONS).includes(what)
 
 const no = (problem: Problem): Result => ({ ok: false, problem })
@@ -447,10 +449,11 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const old = find(s.notes, a.id)
       if (old && (old.kind !== 'comment' || old.job !== a.job || old.by !== me.id)) return no('gone')
       // The same id again, after a lost answer. The last words are the ones that count.
-      if (old) return yes(old.text === a.text && old.private === a.private ? {} : { notes: put(s.notes, { ...old, text: a.text, private: a.private }) })
-      const row: Note = { id: a.id, job: a.job, by: me.id, at: now.at, kind: 'comment', text: a.text, data: null, private: a.private }
+      if (old) return yes(old.text === a.text && old.private === a.private ? {} : { notes: put(s.notes, { ...old, text: a.text, private: a.private, unseen: me.role === 'crew' }) })
+      const row: Note = { id: a.id, job: a.job, by: me.id, at: now.at, kind: 'comment', text: a.text, data: null, private: a.private, unseen: me.role === 'crew' }
       return yes({ notes: [...s.notes, row] })
     }
+    case 'seeComments': return yes(s.notes.some((n) => n.job === a.id && n.unseen) ? { notes: s.notes.map((n) => (n.job === a.id && n.unseen ? { ...n, unseen: false } : n)) } : {})
     case 'removeComment': {
       const n = find(s.notes, a.id)
       if (!n) return yes({})

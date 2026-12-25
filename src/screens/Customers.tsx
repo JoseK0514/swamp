@@ -5,6 +5,7 @@ import type { Lang, Place, SeenPlace } from '../domain/types'
 import { byNeed, isOpen } from '../domain/work'
 import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
+import { phoneOf } from '../phone'
 import { newId, useStore } from '../store'
 import { goTo } from '../ui/back'
 import { Bar, Mail, MapLink, PhoneLink, Quiet, Rows, useSay } from '../ui/bits'
@@ -25,7 +26,7 @@ export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onC
   const located = [p.address, p.town, p.zip].some((x) => x.trim())
   const changed = useChanges<PlaceFields>(place && { name: place.name, town: place.town, state: place.state, zip: place.zip, address: place.address, contact: place.contact, phone: place.phone, active: place.active, email: place.email ?? null, lang: place.lang ?? 'en' })
   const submit = async () => {
-    const send = changed({ name: p.name.trim(), town: p.town.trim(), state: located ? p.state.trim().toUpperCase() : '', zip: p.zip.trim(), address: p.address.trim(), contact: p.contact.trim(), phone: p.phone.trim(), active: p.active, email: email.trim() || null, lang })
+    const send = changed({ name: p.name.trim(), town: p.town.trim(), state: located ? p.state.trim().toUpperCase() : '', zip: p.zip.trim(), address: p.address.trim(), contact: p.contact.trim(), phone: phoneOf(p.phone), active: p.active, email: email.trim() || null, lang })
     if (!send) return onClose()
     if (!await save({ do: 'savePlace', id, place: send.set, from: send.from })) return
     onSaved?.(id)

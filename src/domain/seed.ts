@@ -20,8 +20,8 @@ export function seed(today: Day): State {
   /** Central time in winter. In summer it reads one hour later, still on the same day. */
   const at = (day: number, time: string) => new Date(`${d(day)}T${time}:00-06:00`).toISOString()
   let n = 0
-  const comment = (job: string, by: string, day: number, time: string, text: string, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'comment', text, data: null, private: secret })
-  const event = (job: string, by: string, day: number, time: string, data: Event, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'event', text: '', data, private: secret })
+  const comment = (job: string, by: string, day: number, time: string, text: string, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'comment', text, data: null, private: secret, unseen: false })
+  const event = (job: string, by: string, day: number, time: string, data: Event, secret = false): Note => ({ id: `n${++n}`, job, by, at: at(day, time), kind: 'event', text: '', data, private: secret, unseen: false })
   const file = (id: string, job: string | null, folder: Folder, name: string, type: string, size: number, by: string, day: number, secret = false): File => ({ id, job, folder, name, type, size, by, at: at(day, '15:20'), private: secret, ready: true })
   const invoice = (id: string, job: string, n: number | null, what: string, amount: number, sent: number | null, more: Partial<Invoice> = {}): Invoice =>
     ({ id, job, kind: 'work', number: n ? `${year}-${String(n).padStart(3, '0')}` : null, what, amount, taxRate: 7, sent: sent === null ? null : d(sent), due: sent === null ? null : d(sent + 30), void: false, paper: null, ...more })

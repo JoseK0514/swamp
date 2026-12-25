@@ -68,7 +68,7 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
     <Sheet
       title={old ? tx('Borrador de estimado', 'Draft estimate') : tx('Nuevo estimado', 'New estimate')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
-      note={tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}
+      note={<><Missing keep={!!old || estimate.amount > 0 || estimate.what !== (again?.what ?? order.title) ? () => save(draft) : undefined} /><p>{tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}</p></>}
       footer={<>
         {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropEstimate', id })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
         <Button onClick={async (e) => { flushSync(() => setFinishing(false)); if (!complete(e) || !await save(draft)) return; onClose(); say(tx('Borrador guardado', 'Draft saved')) }}>{tx('Guardar borrador', 'Save draft')}</Button>
@@ -79,7 +79,7 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
       {was === 'changes' && <p className="whitespace-pre-line">{tx('Pidieron este cambio:', 'They asked for this change:')} “{last!.said}”</p>}
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
-        <Amount label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={MAX.money} value={amount} onValue={setAmount} hint={again ? tx(`${again.number} era por ${usd(again.amount)}`, `${again.number} was for ${usd(again.amount)}`) + (again.taxRate ? tx(', sin impuesto', ', before tax') : '') : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
+        <Amount label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={MAX.money} value={amount} onValue={setAmount} hint={again ? tx(`${again.number} era por ${usd(again.amount)}`, `${again.number} was for ${usd(again.amount)}`) + (again.taxRate ? tx(', sin impuesto', ', before tax') : '') : undefined} offer={again ? null : order.limit} />
         <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
         <Amount label={tx('Depósito para empezar, $', 'Deposit to start, $')} optional min={0.01} max={total || MAX.money} value={deposit} onValue={setDeposit} />
       </div>
@@ -93,7 +93,6 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
         <Field label={tx('Válido hasta', 'Valid until')} type="date" required min={sent} value={chosen ?? until} onChange={(e) => setChosen(e.target.value)} />
       </More>
       <PrintsIn place={order.place} />
-      <Missing keep={!!old || estimate.amount > 0 || estimate.what !== (again?.what ?? order.title) ? () => save(draft) : undefined} />
       {trouble}
     </Sheet>
   )

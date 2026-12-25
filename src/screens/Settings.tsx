@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { changes, MAX, type PersonFields, type SettingsFields } from '../domain/actions'
 import { DEFAULTS, ZONES, type Person, type Zone } from '../domain/types'
 import { useLabels } from '../labels'
+import { phoneOf } from '../phone'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, Face, Mail, Part, Rows, useSay } from '../ui/bits'
@@ -64,7 +65,7 @@ const wordsOf = (s: Partial<SettingsFields>): Words => {
   const all = { ...DEFAULTS, company: '', ...s }
   return { company: all.company, contact: all.contact, phone: all.phone, howToPay: all.howToPay, legal: all.legal, zone: all.zone, state: all.state, taxName: all.taxName, taxRate: all.taxRate?.toString() ?? '', payDays: all.payDays.toString() }
 }
-const fieldsOf = (w: Words): SettingsFields => ({ company: w.company.trim(), contact: w.contact.trim(), phone: w.phone.trim(), howToPay: w.howToPay.trim(), legal: w.legal.trim(), zone: w.zone as Zone, state: w.state.trim().toUpperCase(), taxName: w.taxName.trim(), taxRate: w.taxRate === '' ? null : Number(w.taxRate), payDays: Number(w.payDays) })
+const fieldsOf = (w: Words): SettingsFields => ({ company: w.company.trim(), contact: w.contact.trim(), phone: phoneOf(w.phone), howToPay: w.howToPay.trim(), legal: w.legal.trim(), zone: w.zone as Zone, state: w.state.trim().toUpperCase(), taxName: w.taxName.trim(), taxRate: w.taxRate === '' ? null : Number(w.taxRate), payDays: Number(w.payDays) })
 
 /** `typed`: only the fields that somebody touched. `shown`: what was saved in each one then. `sent` as in `changes`. */
 interface Unsaved { typed: Partial<Words>; shown: Partial<Words>; sent: Partial<SettingsFields>[] }

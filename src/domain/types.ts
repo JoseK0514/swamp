@@ -133,8 +133,8 @@ export type Event =
   | { code: 'answer'; number: string; answer: Estimate['answer']; who?: string; said?: string; link?: true }
   | { code: 'invoice'; number: string; total: number; void: boolean }
   | { code: 'payment'; number: string; amount: number; removed: boolean; payment?: string }
-/** The conversation and the history of a job. A comment has `text`, an event has `data`. The crew never receives a private one. `by` is null when it was the customer. */
-export interface Note { id: string; job: string; by: string | null; at: string; kind: 'comment' | 'event'; text: string; data: Event | null; private: boolean }
+/** The conversation and the history of a job. A comment has `text`, an event has `data`. The crew never receives a private one. `by` is null when it was the customer. `unseen`: the crew wrote it, and no owner or manager has read it yet. */
+export interface Note { id: string; job: string; by: string | null; at: string; kind: 'comment' | 'event'; text: string; data: Event | null; private: boolean; unseen: boolean }
 
 /** `taxName` is what the business calls its tax on paper. The software never decides if something is taxed. */
 export interface Settings { id: string; company: string; contact: string; zone: Zone; state: string; taxName: string; taxRate: number | null; payDays: number; /** On every paper, and the customer can call it. */ phone: string; /** A license or other words for every paper. */ legal: string; howToPay: string }

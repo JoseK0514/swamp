@@ -61,9 +61,11 @@ export interface DueList {
 export type Need =
   /** A customer answered by link and no owner opened it yet. It comes before everything. */
   | { why: 'reply'; key: string; job: string; estimate: string; number: string; answer: NonNullable<Estimate['answer']>; who: string; said: string; total: number }
+  /** What the crew wrote in a job, until an owner or a manager reads it. `note` is the last one. */
+  | { why: 'comment'; key: string; job: string; note: string; by: string | null; text: string }
   | { why: 'clash'; key: string; job: string; jobs: [string, string]; visits: [string, string]; people: string[]; day: Day; /** They differ when the first one ends after midnight. */ days: [Day, Day]; times: [string, string]; minutes: [number | null, number | null] }
   /** One invoice has its `job` and `due`. Two or more have none, and open Money. */
-  | { why: 'lateInvoices'; key: string; job: string | null; count: number; owed: number; due: Day }
+  | { why: 'lateInvoices'; key: string; job: string | null; count: number; owed: number; due: Day; /** The day of a reminder after `due`, for one invoice. */ reminded: Day | null }
   /** `due` is its date, which still matters to the customer. */
   | { why: 'review'; key: string; job: string; due: Day | null }
   /** `since` is null on the day to look again, or without one. */
@@ -212,6 +214,8 @@ function allNeeds(v: View, today: Day, taken: (string | null)[]): Exclude<Need, 
   const late = owner ? owner.invoices.filter((i) => invoiceState(owner.payments, i, today) === 'late').sort((a, b) => a.due!.localeCompare(b.due!)) : []
   // About money, so they have their own line even when their job has one.
   const extra = owner ? orders.filter((o) => isOpen(o) && !waiting(o)).flatMap((o) => { const need = askNeed(owner, o, today); return need && (need.why === 'answer' || need.why === 'changes' || need.why === 'expired') ? [{ ...need, by: null }] : [] }) : []
+  const unread = v.notes.filter((n) => n.unseen && orders.some((o) => o.id === n.job)), comments = unread.filter((n) => !unread.some((x) => x.job === n.job && x !== n && (x.at > n.at || (x.at === n.at && x.id > n.id)))).map((n) => ({ why: 'comment' as const, key: `comment ${n.job}`, job: n.job, note: n.id, by: n.by, text: n.text }))
+  const again = owner && late.length === 1 ? linkOf(owner, late[0].id)?.shared : null, reminded = again ? dayOf(Date.parse(again), zoneOf(owner!)) : null
   const deposits = owner ? orders.filter(isOpen).flatMap((o) => { const e = depositDue(owner, o.id); return e ? [{ why: 'deposit' as const, key: `deposit ${o.id}`, job: o.id, draft: !!depositDraft(owner, o.id), amount: e.deposit! }] : [] }) : []
   // An approval is old news once its job is done. Then the bill comes first.
   const replies = owner ? owner.estimates.filter((e) => e.unseen && e.answer && !(e.answer === 'approved' && !orders.some((o) => o.id === e.job && isOpen(o)))).map((e) => ({ why: 'reply' as const, key: `reply ${e.id}`, job: e.job, estimate: e.id, number: e.number!, answer: e.answer!, who: e.who, said: e.said, total: totalOf(e) })) : []
@@ -222,8 +226,9 @@ function allNeeds(v: View, today: Day, taken: (string | null)[]): Exclude<Need, 
   const said = (n: { why: string; job: string | null }) => ['changes', 'declined', 'deposit'].includes(n.why) && replies.some((r) => r.job === n.job)
   return [
     ...replies,
+    ...comments,
     ...clashes(v, today),
-    ...(late.length ? [{ why: 'lateInvoices' as const, key: 'lateInvoices', job: late.length > 1 ? null : late[0].job, count: late.length, owed: sum(late.map((i) => balanceOf(owner!.payments, i))), due: late[0].due! }] : []),
+    ...(late.length ? [{ why: 'lateInvoices' as const, key: 'lateInvoices', job: late.length > 1 ? null : late[0].job, count: late.length, owed: sum(late.map((i) => balanceOf(owner!.payments, i))), due: late[0].due!, reminded: reminded && reminded > late[0].due! ? reminded : null }] : []),
     ...[...jobs, ...extra, ...deposits, ...bills].filter((n) => !said(n)).sort((a, b) => place(a) - place(b)),
   ]
 }

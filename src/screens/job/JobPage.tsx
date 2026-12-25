@@ -19,7 +19,7 @@ import { CrewSheet, JobSheet } from '../../sheets/JobSheet'
 import { PlanSheet, ReportSheet } from '../../sheets/VisitSheets'
 import { newId, useStore } from '../../store'
 import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct, useSay, useSoon } from '../../ui/bits'
-import { Grow, useSettle } from '../../ui/flow'
+import { bring, Grow, useSettle } from '../../ui/flow'
 import { Icon as Named } from '../../ui/Icon'
 import { Ask, Button, Field, Sheet, useSave } from '../../ui/kit'
 import { PhaseMark, TaskCount } from '../../ui/Mark'
@@ -208,7 +208,7 @@ function useStays() {
 }
 
 /** The report stays open with its words when the job goes away or its visit is deleted meanwhile. */
-export function JobPage({ id, paper }: { id: string; /** An estimate or an invoice to open at once. */ paper?: string }) {
+export function JobPage({ id, paper }: { id: string; /** An estimate or an invoice to open at once, or a comment to go to. */ paper?: string }) {
   const [report, setReport] = useState<{ visit?: Visit } | null>(null)
   return <><Page id={id} paper={paper} onReport={(visit) => setReport({ visit })} />{report && <ReportSheet job={id} visit={report.visit} onClose={() => setReport(null)} />}</>
 }
@@ -227,11 +227,12 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
   const [estimate, setEstimate] = useState<{ id: string; fields?: boolean } | null>(null)
   /** `deposit`: a new one asks for the deposit of this estimate. */
   const [invoice, setInvoice] = useState<{ id: string; fields?: boolean; deposit?: string } | null>(null)
-  // Only an owner has papers. For the others the address opens the job.
+  // Only an owner has papers. For the others that address opens the job.
   useEffect(() => {
     if (!paper) return
     // It opens once. Afterwards this is the address of the job, also for Back.
     history.replaceState(history.state, '', `#job-${id}`)
+    if (view.notes.some((n) => n.id === paper && n.job === id)) requestAnimationFrame(() => { const line = document.getElementById(`note-${paper}`); if (line) bring(line) })
     if (view.owner?.estimates.some((e) => e.id === paper && e.job === id)) setEstimate({ id: paper })
     if (view.owner?.invoices.some((i) => i.id === paper && i.job === id)) setInvoice({ id: paper })
   }, [paper])

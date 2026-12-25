@@ -115,11 +115,11 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
       <div ref={body} className={cn('min-h-24 grow overflow-y-auto overscroll-contain px-5 py-5', second && 'arrive')}>
         {/* Not in the box that scrolls: it would count the gap over a closed part as more to scroll. */}
         <div className="space-y-5">{children}</div>
-        {note && <p className="pt-5 text-sm min-[19rem]:hidden">{note}</p>}
+        {note && <div className="space-y-2 pt-5 text-sm min-[19rem]:hidden">{note}</div>}
       </div>
       <ToastRoom />
       <footer ref={buttons} className="sticky bottom-0 shrink-0 border-t border-line bg-white px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="max-[19rem]:hidden"><Grow className="pb-3">{note && <p className="text-sm">{note}</p>}</Grow></div>
+        <div className="max-[19rem]:hidden"><Grow className="pb-3">{note && <div className="space-y-2 text-sm">{note}</div>}</Grow></div>
         <div className="flex flex-wrap items-center justify-end gap-2 *:max-w-full *:[button]:h-auto *:[button]:min-h-9 *:[button]:whitespace-normal pointer-coarse:*:[button]:min-h-11">{footer}</div>
       </footer>
     </form>
