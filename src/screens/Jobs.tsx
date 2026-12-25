@@ -5,10 +5,10 @@ import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { MAX, type Goal } from '../domain/actions'
-import { billingOf } from '../domain/money'
+import { billedOf, billingOf, leftToBill } from '../domain/money'
 import type { CrewOrder } from '../domain/types'
 import { byNeed, clockOf, isOpen, phaseOf, PHASES, tasksOf, waiting, type Phase } from '../domain/work'
-import { useLabels } from '../labels'
+import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { JobSheet } from '../sheets/JobSheet'
@@ -31,10 +31,11 @@ export function useMove() {
   const say = useSay()
   const [asking, setAsking] = useState<{ id: string; left: number } | null>(null)
   const undo = async (job: CrewOrder, to: Goal) => {
-    const from = phaseOf(job)
+    const from = phaseOf(job), settled = view.owner?.orders.some((o) => o.id === job.id && o.settled)
     if (!await act({ do: 'moveOrder', id: job.id, to: from === 'quote' ? 'todo' : from as Goal, day: job.closed ?? job.begun ?? today })) return
     if (from === 'quote') await act({ do: 'holdOrder', id: job.id })
     if (job.hold && to === 'done') await act({ do: 'setHold', id: job.id, hold: job.hold })
+    if (settled) await act({ do: 'settleOrder', id: job.id, settled: true })
   }
   const refuse = (why: string) => { toast.error(why); return false }
   /** The answer says if the job moved. */
@@ -120,10 +121,13 @@ export function Due({ job, icon = true, bare }: { job: CrewOrder; icon?: boolean
 export function Billing({ id }: { id: string }) {
   const { view: { owner }, today } = useStore()
   const { billing } = useLabels()
+  const { tx } = useLang()
   const job = owner?.orders.find((o) => o.id === id)
   if (!owner || !job) return null
   const state = billingOf(owner, job, today)
-  return state === 'none' ? null : <span className={state === 'late' ? 'font-medium text-bad' : 'text-soft'}>{billing[state]}</span>
+  // After a deposit, "not billed" would not be true.
+  const left = state === 'toBill' && billedOf(owner, id) > 0 ? leftToBill(owner, id) ?? 0 : null, rest = left && usd(left)
+  return state === 'none' ? null : <span className={state === 'late' ? 'font-medium text-bad' : 'text-soft'}>{rest ? tx(`Quedan ${rest} por facturar`, `${rest} left to bill`) : left === 0 ? tx('Factura sin terminar', 'Invoice not finished') : billing[state]}</span>
 }
 const Hold = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
@@ -195,7 +199,7 @@ export function Jobs() {
   const matches = view.orders.filter((o) => (!who || o.crew.includes(who)) && search([o.number, o.title, view.places.find((p) => p.id === o.place)?.name].join(' ')).includes(search(words.trim())))
   const at = (p: Phase) => matches.filter((o) => phaseOf(o) === p).sort((a, b) => (p === 'done' || p === 'cancelled' ? (b.closed ?? '').localeCompare(a.closed ?? '') : byNeed(a, b)))
   // A finished job stays on the board for 30 days, and until it is paid. The list has all of them.
-  const recent = (o: CrewOrder) => !o.closed || Date.parse(today) - Date.parse(o.closed) < 30 * 86400_000 || (!!view.owner && billingOf(view.owner, view.owner.orders.find((x) => x.id === o.id)!, today) !== 'paid')
+  const recent = (o: CrewOrder) => !o.closed || Date.parse(today) - Date.parse(o.closed) < 30 * 86400_000 || (!!view.owner && !['paid', 'none'].includes(billingOf(view.owner, view.owner.orders.find((x) => x.id === o.id)!, today)))
   const empty: Record<Phase, string> = { quote: tx('Ningún estimado por hacer.', 'No estimates to make.'), todo: tx('Nada por empezar.', 'Nothing left to start.'), working: tx('Arrastra aquí un trabajo cuando empiece.', 'Drag a job here when work starts.'), review: tx('Nada por revisar.', 'Nothing to check.'), done: tx('Nada en los últimos 30 días.', 'Nothing in the last 30 days.'), cancelled: '' }
   const choose = (v: 'board' | 'list') => { setList(v === 'list'); try { localStorage.setItem('jobs', v) } catch { /* private mode */ } }
   const clear = () => { setWords(''); setWho('') }

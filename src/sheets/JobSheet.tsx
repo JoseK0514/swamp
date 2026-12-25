@@ -1,11 +1,13 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useState } from 'react'
-import { MAX, type Action, type OrderFields } from '../domain/actions'
+import { MAX, visitsAfter, type Action, type OrderFields } from '../domain/actions'
 import type { Order } from '../domain/types'
+import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { PlaceSheet } from '../screens/Customers'
 import { newId, useStore } from '../store'
+import { goTo } from '../ui/back'
 import { Button, Field, People, Select, Sheet, Tick, useSave } from '../ui/kit'
 
 /** The number after the highest one, with the same letters: A-1056 gives A-1057. The first job is 1001. */
@@ -17,6 +19,7 @@ function nextJob(orders: Pick<Order, 'number'>[]) {
 export function JobSheet({ order, onClose }: { order?: Order; onClose: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
+  const { names, short } = useLabels()
   const { save, busy, trouble } = useSave()
   const owner = view.owner!
   const [id] = useState(() => order?.id ?? newId())
@@ -31,6 +34,9 @@ export function JobSheet({ order, onClose }: { order?: Order; onClose: () => voi
   const put = (change: Partial<OrderFields>) => set({ ...f, ...change })
   const number = (v: string) => (v === '' ? null : Number(v))
   const lines = tasks.split('\n').map((t) => t.trim()).filter(Boolean)
+  // The visits follow the crew. This says how before it is saved.
+  const now = owner.orders.find((o) => o.id === order?.id)
+  const coming = now && f.crew.join() !== was.crew.join() ? visitsAfter(owner.visits, now, f.crew, today).filter((v) => v.job === now.id && v.report === null && v.day >= today) : []
   const long = lines.findIndex((t) => t.length > MAX.task) + 1
   const submit = async () => {
     const clean = { number: f.number.trim(), place: f.place, title: f.title.trim(), about: f.about.trim(), issued: f.issued, days: f.days, crew: f.crew, urgent: f.urgent, limit: f.limit, note: f.note.trim() }
@@ -45,13 +51,13 @@ export function JobSheet({ order, onClose }: { order?: Order; onClose: () => voi
     ]
     if (!await save(...actions)) return
     onClose()
-    if (!order) location.hash = `job-${id}`
+    if (!order) goTo(`job-${id}`)
   }
   return (
     <>
-      <Sheet title={order ? tx('Editar trabajo', 'Edit job') : tx('Trabajo nuevo', 'New job')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{order ? tx('Guardar', 'Save') : tx('Crear trabajo', 'Create job')}</Button>}>
+      <Sheet title={order ? tx('Editar trabajo', 'Edit job') : tx('Trabajo nuevo', 'New job')} onClose={onClose} written={f.place !== was.place} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{order ? tx('Guardar', 'Save') : tx('Crear trabajo', 'Create job')}</Button>}>
         <Field label={tx('¿Qué hay que hacer?', 'What needs doing?')} required missing={tx('Escribe qué hay que hacer.', 'Write what needs doing.')} maxLength={MAX.title} placeholder={tx('Reparar la puerta del frente', 'Repair the front door')} value={f.title} onChange={(e) => put({ title: e.target.value })} />
-        <Select label={tx('¿Dónde?', 'Where?')} required missing={tx('Escoge un cliente.', 'Choose a customer.')} value={f.place} onChange={(e) => (e.target.value === '+' ? setAddingPlace(true) : put({ place: e.target.value }))}>
+        <Select label={tx('¿Dónde?', 'Where?')} required missing={tx('Escoge un cliente.', 'Choose a customer.')} value={f.place} onChange={(e) => { if (e.target.value !== '+') return put({ place: e.target.value }); /* Nothing is written yet. */ e.stopPropagation(); setAddingPlace(true) }}>
           <option value="" disabled>{tx('Escoge un cliente', 'Choose a customer')}</option>
           {owner.places.filter((p) => p.active || p.id === f.place).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           <option value="+">{tx('Añadir un cliente nuevo', 'Add a new customer')}</option>
@@ -63,6 +69,7 @@ export function JobSheet({ order, onClose }: { order?: Order; onClose: () => voi
           ))}</div>
         </fieldset>}
         <People label={tx('¿Quién está en el equipo?', 'Who’s on the crew?')} from={owner.people.filter((p) => p.active || f.crew.includes(p.id))} value={f.crew} onChange={(crew) => put({ crew })} />
+        {coming.length > 0 && <div className="text-sm"><p className="font-medium">{tx('Quién irá a las visitas', 'Who will go to the visits')}</p><ul>{coming.map((v) => <li key={v.id}>{short(v.day)}: {v.people.length ? names(v.people) : tx('nadie', 'no one')}</li>)}</ul></div>}
         {!order && <fieldset>
           <legend className="mb-2.5 text-sm font-medium">{tx('Primera visita', 'First visit')} <span className="font-normal text-soft">{tx('opcional', 'optional')}</span></legend>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-5 gap-y-4">

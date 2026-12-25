@@ -14,7 +14,7 @@ const TABLES = {
   settings: ['id', 'company', 'contact', 'zone', 'state', 'taxName', 'taxRate', 'payDays'],
   people: ['id', 'name', 'email', 'role', 'active'],
   places: ['id', 'name', 'town', 'state', 'zip', 'address', 'contact', 'phone', 'active'],
-  orders: ['id', 'number', 'place', 'title', 'about', 'issued', 'days', 'crew', 'quote', 'started', 'begun', 'stage', 'closed', 'hold', 'urgent', 'limit', 'note'],
+  orders: ['id', 'number', 'place', 'title', 'about', 'issued', 'days', 'crew', 'quote', 'started', 'begun', 'stage', 'closed', 'hold', 'urgent', 'limit', 'note', 'settled'],
   tasks: ['id', 'job', 'position', 'what', 'done', 'doneBy', 'who', 'due'],
   visits: ['id', 'job', 'day', 'time', 'people', 'plan', 'report', 'by'],
   photos: ['id', 'visit'],

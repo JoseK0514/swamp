@@ -1,4 +1,4 @@
-import { balanceOf, billingOf, invoiceState, sum } from './money.ts'
+import { balanceOf, invoiceState, sum, toBill } from './money.ts'
 import { daysBetween } from './time.ts'
 import type { CrewOrder, Day, State, View, Visit } from './types.ts'
 import { clockOf, isOpen, phaseOf, waiting } from './work.ts'
@@ -27,7 +27,7 @@ export function needsOf(s: State, today: Day): Need[] {
     ...open.flatMap((o): Need[] => { const late = clockOf(o, today)?.late; return late ? [{ why: 'lateWork', job: o.id, days: late }] : [] }),
     ...all('review', s.orders.filter((o) => o.stage === 'review')),
     ...all('hold', s.orders.filter((o) => o.stage === 'open' && o.hold)),
-    ...all('toBill', s.orders.filter((o) => billingOf(s, o, today) === 'toBill')),
+    ...all('toBill', s.orders.filter((o) => toBill(s, o))),
     ...quotes.filter(({ sent }) => sent.every((e) => e.answer)).map(({ o, sent }): Need => ({ why: sent.at(-1)?.answer === 'declined' ? 'declined' : 'estimate', job: o.id })),
     ...all('unassigned', open.filter((o) => !o.crew.length)),
     ...all('noVisit', open.filter((o) => o.crew.length && !o.hold && unplanned(s, o))),
@@ -49,6 +49,6 @@ export function moneyNow(s: State, today: Day) {
     owed: sum(live.map((i) => balanceOf(s.payments, i))),
     late: sum(live.filter((i) => invoiceState(s.payments, i, today) === 'late').map((i) => balanceOf(s.payments, i))),
     collected: sum(s.payments.filter((p) => p.day.startsWith(year)).map((p) => p.amount)),
-    toBill: s.orders.filter((o) => billingOf(s, o, today) === 'toBill').length,
+    toBill: s.orders.filter((o) => toBill(s, o)).length,
   }
 }

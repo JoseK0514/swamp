@@ -71,7 +71,12 @@ function DialogContent(props: ContentProps) {
 // Drawn each time that it opens. These dialogs open from state, without a DialogTrigger, so Radix does not know where the focus was.
 // When it closes, the keyboard goes back to what opened it, or to the title of the page.
 function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, onCloseAutoFocus, ...props }: ContentProps) {
-  const [from] = React.useState(opener)
+  const [from] = React.useState(() => {
+    const el = opener(), below = inside(el, "dialog")
+    // The button can go away before its dialog does.
+    if (el && below) openers.set(el, below)
+    return el
+  })
   return (
     <DialogPrimitive.Content
       data-slot="dialog-content"
@@ -88,8 +93,9 @@ function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, o
         if (e.defaultPrevented) return
         e.preventDefault()
         let el = from
-        while (el && !el.isConnected) el = openers.get(inside(el, "dialog") ?? el) ?? null
+        while (el && !el.isConnected) el = openers.get(el) ?? openers.get(inside(el, "dialog") ?? el) ?? null
         if (!el || el === document.body) { el = document.querySelector<HTMLElement>("#main h1"); el?.setAttribute("tabindex", "-1") }
+        if (el?.getAttribute("role") === "dialog") el = el.querySelector("button")
         const open = [...document.querySelectorAll("[role=dialog]")].at(-1)
         if (!open || open.contains(el)) el?.focus({ preventScroll: el.tagName === "H1" })
       }}

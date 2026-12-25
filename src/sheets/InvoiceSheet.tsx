@@ -6,7 +6,7 @@ import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Sheet, useSave } from '../ui/kit'
+import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 
 /** A draft can be edited. A finished invoice only takes payments, or is voided. `paying` opens the fields of a payment at once. */
@@ -82,10 +82,8 @@ function Sent({ id, onClose, paying = false }: { id: string; onClose: () => void
     onClose()
     say(tx(`Pago de ${usd(Number(amount))} guardado`, `Payment of ${usd(Number(amount))} saved`), { do: 'removePayment', id: fresh })
   }
-  if (ask === 'void') return <Ask title={tx('Anular la factura', 'Void the invoice')} yes={tx('Anular factura', 'Void invoice')} action={{ do: 'voidInvoice', id }} onClose={() => setAsk(null)} onDone={onClose}>{tx(`La factura ${i.number} deja de contar y su número no se usa otra vez. No se puede deshacer.`, `Invoice ${i.number} stops counting and its number is never used again. This can’t be undone.`)}</Ask>
-  if (ask) return <Ask title={tx('Quitar el pago', 'Remove the payment')} yes={tx('Quitar pago', 'Remove payment')} action={{ do: 'removePayment', id: ask.remove }} onClose={() => setAsk(null)} onDone={onClose}>{tx('El balance de la factura vuelve a subir.', 'The invoice’s balance goes back up.')}</Ask>
   return (
-    <Sheet
+    <><Sheet
       title={`${tx('Factura', 'Invoice')} ${i.number}`} onClose={onClose} onSubmit={open ? pay : undefined}
       footer={<>
         {state !== 'void' && !paid.length && !open && <Button look="quiet" className="mr-auto text-bad" onClick={() => setAsk('void')}>{tx('Anular', 'Void')}</Button>}
@@ -113,5 +111,8 @@ function Sent({ id, onClose, paying = false }: { id: string; onClose: () => void
       </Opened>}
       {trouble}
     </Sheet>
+    {ask === 'void' && <Over><Ask title={tx('Anular la factura', 'Void the invoice')} yes={tx('Anular factura', 'Void invoice')} action={{ do: 'voidInvoice', id }} onClose={() => setAsk(null)} onDone={onClose}>{tx(`La factura ${i.number} deja de contar y su número no se usa otra vez. No se puede deshacer.`, `Invoice ${i.number} stops counting and its number is never used again. This can’t be undone.`)}</Ask></Over>}
+    {ask && ask !== 'void' && <Over><Ask title={tx('Quitar el pago', 'Remove the payment')} yes={tx('Quitar pago', 'Remove payment')} action={{ do: 'removePayment', id: ask.remove }} onClose={() => setAsk(null)} onDone={open ? undefined : onClose}>{tx('El balance de la factura vuelve a subir.', 'The invoice’s balance goes back up.')}</Ask></Over>}
+    </>
   )
 }

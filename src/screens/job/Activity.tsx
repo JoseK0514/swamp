@@ -1,5 +1,5 @@
 import { ArrowUpIcon, CheckIcon, CurrencyDollarIcon, FileIcon, LockSimpleIcon, PauseIcon, PlusIcon, TrashIcon, UsersIcon, VanIcon, type Icon as Picture } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
@@ -47,28 +47,42 @@ function Line({ note }: { note: Note }) {
   )
 }
 
+interface Draft { text: string; secret: boolean; id: string; /** It was sent once, and the answer may be lost. */ tried: boolean }
+const blank = (secret = false): Draft => ({ text: '', secret, id: newId(), tried: false })
+/** A comment that nobody sent yet, for each person and job. It waits here while they look at something else. */
+const unsent = new Map<string, Draft>()
+
 export function Activity({ job }: { job: string }) {
   const { view } = useStore()
   const { tx } = useLang()
   const act = useAct()
-  const [text, setText] = useState('')
-  const [secret, setSecret] = useState(false)
-  const [id, setId] = useState(newId)
+  const mine = `${view.companyId} ${view.me.id} ${job}`
+  const [draft, setDraft] = useState(() => unsent.get(mine) ?? blank())
+  const { text, secret, id } = draft
+  const write = (change: Partial<Draft>) => { const next = { ...(unsent.get(mine) ?? draft), ...change }; unsent.set(mine, next); setDraft(next) }
+  // Words that were sent may already be saved. Other words are another comment, or they would take the place of the first.
+  const type = (words: string) => write({ text: words, ...((unsent.get(mine) ?? draft).tried && words.trim() !== text.trim() && { id: newId(), tried: false }) })
   const [busy, setBusy] = useState(false)
+  /** That comment is saved, so the box is for the next one. */
+  const done = (sent: string) => { const now = unsent.get(mine) ?? draft; if (now.id === sent) write(blank(now.secret)); else setDraft(now) }
+  // The answer can come late, or to another visit of this page. Then the list says that it was saved.
+  const posted = view.notes.some((n) => n.id === id)
+  useEffect(() => { if (posted) done(id) }, [posted, id])
   const [only, setOnly] = useState<'all' | 'comments'>('all')
   const notes = notesOf(view, job).filter((n) => only === 'all' || n.kind === 'comment').reverse()
   const send = async () => {
     if (!text.trim() || busy) return
     setBusy(true)
-    if (await act({ do: 'comment', id, job, text: text.trim(), private: secret })) { setText(''); setId(newId()) }
+    write({ tried: true })
+    if (await act({ do: 'comment', id, job, text: text.trim(), private: secret })) done(id)
     setBusy(false)
   }
   return (
     <Part title={tx('Actividad', 'Activity')} action={<Tabs label={tx('Mostrar', 'Show')} value={only} onChange={setOnly} items={[{ value: 'all', label: tx('Todo', 'All') }, { value: 'comments', label: tx('Comentarios', 'Comments') }]} />}>
       <form className="mb-6 rounded-lg border border-input bg-white has-[textarea:focus-visible]:border-brand has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void send() }}>
-        <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo ven los dueños', 'A note only owners see') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={MAX.comment} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
+        <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo ven los dueños', 'A note only owners see') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={MAX.comment} value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
-          {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft"><Switch checked={secret} onCheckedChange={setSecret} />{tx('Solo dueños', 'Owners only')}</label> : <span />}
+          {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft"><Switch checked={secret} onCheckedChange={(on) => write({ secret: on })} />{tx('Solo dueños', 'Owners only')}</label> : <span />}
           <Base type="submit" size="icon-sm" disabled={!text.trim() || busy} aria-label={tx('Comentar', 'Send comment')}><ArrowUpIcon weight="bold" /></Base>
         </div>
       </form>

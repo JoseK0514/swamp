@@ -91,10 +91,10 @@ const remembered = {
   set: (id: string | null) => { try { if (id) localStorage.setItem('company', id); else localStorage.removeItem('company') } catch { /* private mode */ } },
 }
 
-async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'input' | 'offline'> {
+async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'input' | 'noRoom' | 'offline'> {
   try {
     const r = await fetch(path, { ...init, headers: { ...init?.headers, ...(company && { 'x-company': company }) }, signal: AbortSignal.timeout(seconds * 1000) })
-    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : 'offline'
+    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : r.status === 507 ? 'noRoom' : 'offline'
   } catch { return 'offline' }
 }
 

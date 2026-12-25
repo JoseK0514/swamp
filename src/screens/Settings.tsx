@@ -5,23 +5,30 @@ import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, Face, Part, Rows } from '../ui/bits'
-import { Button, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
+import { Button, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
 
 function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
+  const { view } = useStore()
+  const me = person?.id === view.me.id
   const { tx } = useLang()
-  const { roleAbout } = useLabels()
+  const { roleAbout, problem } = useLabels()
   const { save, busy, trouble } = useSave()
   const [id] = useState(person?.id ?? newId())
   const [p, set] = useState<Omit<Person, 'id'>>({ name: person?.name ?? '', email: person?.email ?? '', role: person?.role ?? 'crew', active: person?.active ?? true })
   return (
     <Sheet title={person ? person.name : tx('Nueva persona', 'New person')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'savePerson', id, person: { ...p, name: p.name.trim(), email: p.email?.trim() || null } })) onClose() }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
       <Field label={tx('Nombre', 'Name')} required maxLength={80} value={p.name} onChange={(e) => set({ ...p, name: e.target.value })} />
+      {me ? <>
+        <Facts><Fact label={tx('Correo', 'Email')}><span className="break-words">{p.email}</span></Fact><Fact label={tx('Qué puede ver', 'What they can see')}>{roleAbout[p.role]}</Fact></Facts>
+        <p className="text-sm text-soft">{problem.ownAccess}{!view.owner!.people.some((x) => x.id !== person.id && x.role === 'owner' && x.active && x.email) && tx(' Primero añade a otro dueño.', ' Add another owner first.')}</p>
+      </> : <>
       <Field label={tx('Correo', 'Email')} type="email" optional value={p.email ?? ''} onChange={(e) => set({ ...p, email: e.target.value })} hint={tx('Con este correo entra al programa. Sin correo, solo aparece en las listas.', 'They sign in with this email. Without one, they only appear in the lists.')} />
       <Select label={tx('Qué puede ver', 'What they can see')} value={p.role} onChange={(e) => set({ ...p, role: e.target.value as Person['role'] })}>
         <option value="crew">{roleAbout.crew}</option>
         <option value="owner">{roleAbout.owner}</option>
       </Select>
       <Tick checked={p.active} onChange={(active) => set({ ...p, active })}>{tx('Trabaja aquí. Sin esta marca, no puede entrar.', 'Works here. Without this mark, they can’t sign in.')}</Tick>
+      </>}
       {trouble}
     </Sheet>
   )

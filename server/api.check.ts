@@ -67,6 +67,13 @@ describe('saving', () => {
     await Promise.all([send(elena, pay), send(elena, pay)])
     expect((await load(pool)).payments.filter((p) => p.id === 'x1')).toHaveLength(1)
   })
+  it('keeps that a finished job has nothing more to bill, and takes it back', async () => {
+    const settled = async () => (await load(pool)).orders.find((o) => o.id === 'o7')!.settled
+    await send(elena, { do: 'settleOrder', id: 'o7', settled: true })
+    expect(await settled()).toBe(today)
+    await send(elena, { do: 'settleOrder', id: 'o7', settled: false })
+    expect(await settled()).toBeNull()
+  })
   it('deletes a visit with its photos', async () => {
     await send(elena, { do: 'removeVisit', id: 'v3' })
     expect((await load(pool)).visits.some((v) => v.id === 'v3')).toBe(false)
@@ -89,9 +96,9 @@ describe('who gets in', () => {
 
 describe('the crew', () => {
   it('never receives a price, in a reading, after a change or after a refusal', async () => {
-    await admin.query(`update orders set "limit" = 98765, note = 'SECRETO' where company = 'main'; update invoices set amount = 98765, what = 'SECRETO' where company = 'main'; update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO' where company = 'main'`)
+    await admin.query(`update orders set "limit" = 98765, note = 'SECRETO', settled = '1987-06-05' where company = 'main'; update invoices set amount = 98765, what = 'SECRETO' where company = 'main'; update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO' where company = 'main'`)
     const texts = [await (await get(marta)).text(), await (await post(marta, { do: 'setTask', id: 'o1-t3', done: true })).text(), await (await post(marta, { do: 'moveOrder', id: 'o1', to: 'done', day: today })).text()]
-    for (const text of texts) expect(text).not.toMatch(/98765|SECRETO|taxRate|taxName|estimates|@example/)
+    for (const text of texts) expect(text).not.toMatch(/98765|SECRETO|1987-06-05|settled|taxRate|taxName|estimates|@example/)
     expect(JSON.parse(texts[2]).problem).toBe('notAllowed')
     expect(await (await get(elena)).text()).toMatch(/98765/)
   })
@@ -187,7 +194,9 @@ describe('several companies', () => {
   it('lets one email be the owner here and an employee there', async () => {
     otherChanges = true
     await sendTo(elena, { do: 'savePerson', id: 'm2', person: { name: 'Marta Cruz', email: marta, role: 'owner', active: true } })
-    await sendTo(elena, { do: 'savePerson', id: 'elena', person: { name: 'Elena Rosado', email: elena, role: 'crew', active: true } })
+    const less: Action = { do: 'savePerson', id: 'elena', person: { name: 'Elena Rosado', email: elena, role: 'crew', active: true } }
+    expect((await sendTo(elena, less)).problem).toBe('ownAccess')
+    await sendTo(marta, less)
     expect((await seen(marta, inOther)).owner).not.toBeNull()
     expect((await seen(marta)).owner).toBeNull()
     expect((await seen(elena, inOther)).owner).toBeNull()

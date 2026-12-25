@@ -40,6 +40,8 @@ export interface Order {
   /** Owner only: the price the client suggested, and a private note. */
   limit: number | null
   note: string
+  /** Owner only: the day they said that this finished job has nothing more to bill. */
+  settled: Day | null
 }
 export interface Task { id: string; job: string; position: number; what: string; done: Day | null; doneBy: string | null; who: string | null; due: Day | null }
 /** Planned while `report` is null. */
@@ -97,7 +99,7 @@ export interface State {
   files: File[]
 }
 
-export type CrewOrder = Omit<Order, 'limit' | 'note'>
+export type CrewOrder = Omit<Order, 'limit' | 'note' | 'settled'>
 export interface View {
   me: { id: string; name: string; role: Person['role'] }
   /** The name of the business. */
@@ -120,5 +122,5 @@ export interface View {
   owner: State | null
 }
 
-export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'future' | 'early' | 'waiting' | 'pending' | 'fileType' | 'fileSize' | 'full'
+export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'fileType' | 'fileSize' | 'full'
 export type Result = { ok: true; state: State } | { ok: false; problem: Problem }

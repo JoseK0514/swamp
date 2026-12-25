@@ -10,7 +10,7 @@ import { isOpen, phaseOf, waiting } from './work.ts'
 // A change to a job also writes its own line in the history, only when something really changed.
 
 /** The longest and largest values. The server refuses more, and the forms stop at the same place. */
-export const MAX = { number: 40, title: 120, about: 4000, days: 730, money: 9_999_999, hold: 200, task: 200, tasks: 60, plan: 1000, bill: 2000, who: 120, report: 4000, comment: 2000 }
+export const MAX = { number: 40, title: 120, about: 4000, days: 730, money: 9_999_999, hold: 200, task: 200, tasks: 60, plan: 1000, bill: 2000, who: 120, report: 4000, photos: 12, comment: 2000 }
 
 export type OrderFields = Pick<Order, 'number' | 'place' | 'title' | 'about' | 'issued' | 'days' | 'crew' | 'urgent' | 'limit' | 'note'>
 export type Action =
@@ -20,10 +20,12 @@ export type Action =
   /** Puts a job back to wait for an estimate. `setHold` is the one that says why the work is stopped. */
   | { do: 'holdOrder'; id: string }
   | { do: 'cancelOrder'; id: string }
+  /** Says that a finished job has nothing more to bill, or takes that back. */
+  | { do: 'settleOrder'; id: string; settled: boolean }
   | { do: 'addTask'; id: string; job: string; what: string }
   | { do: 'editTask'; id: string; set: Partial<Pick<Task, 'what' | 'who' | 'due'>> }
   | { do: 'removeTask'; id: string }
-  | { do: 'planVisit'; id: string; visit: Pick<Visit, 'job' | 'day' | 'time' | 'people' | 'plan'> }
+  | { do: 'planVisit'; id: string; visit: Pick<Visit, 'job' | 'day' | 'time' | 'plan'> & { /** Null leaves whoever goes now. */ people: string[] | null } }
   | { do: 'removeVisit'; id: string }
   | { do: 'saveEstimate'; id: string; estimate: Pick<Estimate, 'job' | 'what' | 'amount' | 'taxRate'> }
   | { do: 'dropEstimate'; id: string }
@@ -61,6 +63,19 @@ const drop = <T extends Row>(rows: T[], id: string) => rows.filter((r) => r.id !
 const find = <T extends Row>(rows: T[], id: string) => rows.find((r) => r.id === id)
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+/** Who goes to the visits of a job that are still to come, once its crew changes. An owner or somebody else from outside the crew always stays on theirs. */
+export function visitsAfter(visits: Visit[], o: Pick<Order, 'id' | 'crew'>, crew: string[], today: Day): Visit[] {
+  const added = crew.filter((id) => !o.crew.includes(id))
+  return visits.map((v) => {
+    if (v.job !== o.id || v.report !== null || v.day < today) return v
+    const others = v.people.filter((id) => !o.crew.includes(id)), went = o.crew.filter((id) => v.people.includes(id)), stay = went.filter((id) => crew.includes(id))
+    // All of the crew was going, or nobody at all: the new crew goes.
+    const all = went.length ? went.length === o.crew.length : !v.people.length
+    if (!all && stay.length === went.length) return v
+    return { ...v, people: [...new Set([...others, ...(all ? crew : stay.length ? stay : added.length ? added : crew)])] }
+  })
+}
+
 export function act(s: State, me: Person, a: Action, now: Now): Result {
   const { today } = now
   if (me.role !== 'owner' && !CREW_ACTIONS.includes(a.do)) return no('notAllowed')
@@ -84,13 +99,16 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
     return { ok: true, state: phaseOf(o) === 'todo' ? note(begun, me, now, o.id, { code: 'moved', from: 'todo', to: phaseOf(next) }) : begun }
   }
 
+  /** There is something to bill again, whatever the owner said before. */
+  const unsettle = (id: string) => s.orders.map((o) => (o.id === id && o.settled ? { ...o, settled: null } : o))
+
   switch (a.do) {
     case 'addOrder': {
       if (find(s.orders, a.id)) return yes({})
       if (!find(s.places, a.order.place) || !known(a.order.crew)) return no('missing')
       if (taken(a.order.number, a.id)) return no('sameNumber')
       const tasks = a.tasks.map((t, position) => ({ ...t, job: a.id, position, done: null, doneBy: null, who: null, due: null }))
-      const order: Order = { ...a.order, id: a.id, started: null, begun: null, stage: 'open', closed: null, hold: '' }
+      const order: Order = { ...a.order, id: a.id, started: null, begun: null, stage: 'open', closed: null, hold: '', settled: null }
       return { ok: true, state: note({ ...s, orders: [...s.orders, order], tasks: [...s.tasks, ...tasks] }, me, now, a.id, { code: 'created' }) }
     }
     case 'editOrder': {
@@ -105,6 +123,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!added.length && !removed.length) return { ok: true, state }
       // Somebody who left the job no longer has a task waiting in it.
       state.tasks = s.tasks.map((t) => (t.job === a.id && !t.done && t.who && removed.includes(t.who) ? { ...t, who: null } : t))
+      state.visits = visitsAfter(s.visits, o, crew, today)
       return { ok: true, state: note(state, me, now, a.id, { code: 'crew', added, removed }) }
     }
     case 'startOrder': {
@@ -135,7 +154,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (back && a.to !== 'todo' && a.to !== 'working') return no('locked')
       const begun = a.to === 'todo' ? null : o.begun ?? a.day
       if (a.to === 'done') return move(o, { stage: 'done', begun, closed: a.day, hold: '' })
-      return move(o, { stage: a.to === 'review' ? 'review' : 'open', begun, closed: null })
+      return move(o, { stage: a.to === 'review' ? 'review' : 'open', begun, closed: null, settled: null })
     }
     case 'setHold': {
       const o = find(s.orders, a.id)
@@ -155,6 +174,13 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
         estimates: s.estimates.map((e) => (e.job === a.id && e.sent && !e.answer ? { ...e, answer: 'withdrawn', answered: today } : e)),
       })
     }
+    case 'settleOrder': {
+      const o = find(s.orders, a.id)
+      if (!o) return no('gone')
+      if (a.settled === !!o.settled) return yes({})
+      if (o.stage !== 'done') return no('locked')
+      return yes({ orders: put(s.orders, { ...o, settled: a.settled ? today : null }) })
+    }
     case 'addTask': {
       if (!find(s.orders, a.job)) return no('gone')
       const old = find(s.tasks, a.id)
@@ -171,11 +197,12 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
     }
     case 'removeTask': return yes({ tasks: drop(s.tasks, a.id) })
     case 'planVisit': {
-      if (!find(s.orders, a.visit.job)) return no('gone')
-      if (!known(a.visit.people)) return no('missing')
-      const old = find(s.visits, a.id)
+      const o = find(s.orders, a.visit.job), old = find(s.visits, a.id)
+      if (!o) return no('gone')
+      const people = a.visit.people ?? old?.people ?? o.crew
+      if (!known(people)) return no('missing')
       if (old && old.report !== null) return no('locked')
-      return yes({ visits: put(s.visits, { ...a.visit, id: a.id, report: null, by: null }) })
+      return yes({ visits: put(s.visits, { ...a.visit, people, id: a.id, report: null, by: null }) })
     }
     case 'removeVisit': return yes({ visits: drop(s.visits, a.id), photos: s.photos.filter((p) => p.visit !== a.id) })
 
@@ -200,9 +227,8 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (old && old.job !== a.job) return no('gone')
       // A report belongs to whoever wrote it. The owner can correct any.
       if (me.role !== 'owner' && old?.by && old.by !== me.id) return no('notAllowed')
-      // The crew writes for the people on the job. The owner may add anyone.
-      const may = me.role === 'owner' ? s.people.map((p) => p.id) : [...o.crew, ...(old?.people ?? [])]
-      if (!a.people.length || !a.people.every((id) => may.includes(id))) return no('missing')
+      // Anybody of the company, because somebody who went can be off the crew by the time that this is saved.
+      if (!a.people.length || !a.people.every((id) => find(s.people, id))) return no('missing')
       const visit: Visit = { id: a.id, job: a.job, day: a.day, time: old?.time ?? null, plan: old?.plan ?? '', people: a.people, report: a.report, by: old?.by ?? me.id }
       const doneBy = a.people.includes(me.id) ? me.id : a.people[0]
       const finished = s.tasks.filter((t) => t.job === a.job && a.tasks.includes(t.id) && !t.done)
@@ -285,7 +311,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       return moved(o, {
         estimates: put(s.estimates, { ...e, answer: a.answer, answered: a.day, who: a.who }),
         notes: note(s, me, now, e.job, { code: 'answer', number: e.number!, answer: a.answer }).notes,
-        ...(a.answer === 'approved' && waiting(o) && { orders: put(s.orders, { ...o, started: a.day }) }),
+        ...(a.answer === 'approved' && { orders: waiting(o) ? put(s.orders, { ...o, started: a.day }) : unsettle(o.id) }),
       })
     }
     case 'undoAnswer': {
@@ -311,7 +337,7 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (o.stage === 'cancelled') return no('locked')
       const old = find(s.invoices, a.id)
       if (old && (old.sent || old.void)) return no('locked')
-      return yes({ invoices: put(s.invoices, { ...a.invoice, id: a.id, number: null, sent: null, due: null, void: false }) })
+      return yes({ invoices: put(s.invoices, { ...a.invoice, id: a.id, number: null, sent: null, due: null, void: false }), orders: unsettle(o.id) })
     }
     case 'dropDraft': return find(s.invoices, a.id)?.sent ? no('locked') : yes({ invoices: drop(s.invoices, a.id) })
     case 'sendInvoice': {
@@ -329,7 +355,9 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
       if (!i?.sent) return no('gone')
       if (i.void) return yes({})
       if (s.payments.some((p) => p.invoice === a.id)) return no('locked')
-      return { ok: true, state: note({ ...s, invoices: put(s.invoices, { ...i, void: true }) }, me, now, i.job, { code: 'invoice', number: i.number!, total: totalOf(i), void: true }) }
+      return { ok: true, state: note({
+        ...s, invoices: put(s.invoices, { ...i, void: true }), orders: unsettle(i.job),
+      }, me, now, i.job, { code: 'invoice', number: i.number!, total: totalOf(i), void: true }) }
     }
     case 'addPayment': {
       const old = find(s.payments, a.id)
@@ -352,6 +380,8 @@ export function act(s: State, me: Person, a: Action, now: Now): Result {
     case 'savePerson': {
       const email = a.person.email?.trim().toLowerCase() || null
       if (email && s.people.some((p) => p.id !== a.id && p.email === email)) return no('sameEmail')
+      // One wrong letter in their own email and nobody could let them in again.
+      if (a.id === me.id && (email !== me.email || a.person.role !== me.role || !a.person.active)) return no('ownAccess')
       const people = put(s.people, { ...a.person, email, id: a.id })
       // Somebody must still be able to open the money.
       if (!people.some((p) => p.role === 'owner' && p.active && p.email)) return no('lastOwner')

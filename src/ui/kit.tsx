@@ -12,6 +12,7 @@ import { useLabels, type Failure } from '../labels'
 import { useLang } from '../lang'
 import { useStore } from '../store'
 import { Face } from './bits'
+import { OnBack } from './back'
 import { Icon, type IconName } from './Icon'
 
 const looks = { main: 'default', plain: 'outline', quiet: 'ghost', danger: 'destructive' } as const
@@ -135,60 +136,85 @@ export function Tabs<T extends string>({ label, items, value, onChange }: { labe
   )
 }
 
-function Shell({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+/** Saves on their way. A sheet stays until it knows if its words were saved. */
+let saving = 0
+
+/** The sheet that a shell shows now. `written`: somebody put something in it that is not saved. */
+interface Inside { frame: boolean; close: () => void; leave: () => void; written: boolean }
+const InShell = createContext<Inside | null>(null)
+
+/** The X, Escape and Back leave the same way. With something written, they ask first. While it saves, they wait. */
+function Shell({ frame = false, children }: { frame?: boolean; children: ReactNode }) {
+  const { tx } = useLang()
+  const [asking, setAsking] = useState(false)
+  const [inside] = useState<Inside>(() => ({ frame, written: false, close: () => {}, leave: () => (saving ? undefined : inside.written ? setAsking(true) : inside.close()) }))
   // A message from before would cover the buttons of this one.
   useEffect(() => void toast.dismiss(), [])
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent showCloseButton={false} aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className="top-auto bottom-0 max-w-none translate-y-0 gap-0 rounded-t-xl rounded-b-none border-transparent p-0 shadow-lift sm:top-1/2 sm:bottom-auto sm:max-w-xl sm:-translate-y-1/2 sm:rounded-xl">{children}</DialogContent>
-    </Dialog>
+    <>
+      <OnBack leave={inside.leave} stays={() => inside.written || saving > 0} />
+      <Dialog open onOpenChange={(open) => { if (!open) inside.leave() }}>
+        <DialogContent showCloseButton={false} aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className="top-auto bottom-0 max-w-none translate-y-0 gap-0 rounded-t-xl rounded-b-none border-transparent p-0 shadow-lift sm:top-1/2 sm:bottom-auto sm:max-w-xl sm:-translate-y-1/2 sm:rounded-xl"><InShell value={inside}>{children}</InShell></DialogContent>
+      </Dialog>
+      {asking && <Over><Sheet title={tx('¿Salir sin guardar?', 'Leave without saving?')} onClose={() => setAsking(false)} footer={<><Button onClick={() => setAsking(false)}>{tx('Seguir editando', 'Keep editing')}</Button><Button look="danger" onClick={() => inside.close()}>{tx('Salir sin guardar', 'Leave without saving')}</Button></>}>
+        <p>{tx('Se pierde lo que no se guardó.', 'You’ll lose what isn’t saved.')}</p>
+      </Sheet></Over>}
+    </>
   )
 }
-/** How the sheet that a frame shows now goes back. */
-const InFrame = createContext<{ back: () => void } | null>(null)
 /** Shows one sheet after another in the same place, such as a draft and then its finished paper. */
-export function Frame({ children }: { children: ReactNode }) {
-  const [now] = useState({ back: () => {} })
-  return <Shell onClose={() => now.back()}><InFrame value={now}>{children}</InFrame></Shell>
-}
+export const Frame = ({ children }: { children: ReactNode }) => <Shell frame>{children}</Shell>
+/** A sheet over the one of a frame, such as a question. The one below keeps what was written. */
+export const Over = ({ children }: { children: ReactNode }) => <InShell value={null}>{children}</InShell>
 
+type SheetProps = { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; note?: ReactNode; /** Something changed without typing in it. */ written?: boolean; onSubmit?: () => void }
 /** A form over the page. On a phone it rises from the bottom, near the thumb. `note` is what to know before the main button. */
-export function Sheet({ title, onClose, children, footer, note, onSubmit }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; note?: ReactNode; onSubmit?: () => void }) {
+export const Sheet = (props: SheetProps) => (useContext(InShell)?.frame ? <Form {...props} /> : <Shell><Form {...props} /></Shell>)
+function Form({ title, onClose, children, footer, note, written, onSubmit }: SheetProps) {
   const { tx } = useLang()
-  const frame = useContext(InFrame)
-  useEffect(() => { if (frame) frame.back = onClose })
-  const form = (
-    <form className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
+  const inside = useContext(InShell)!
+  useEffect(() => { inside.close = onClose })
+  // The next one in the same frame starts with nothing written.
+  useEffect(() => { inside.written = false }, [inside])
+  useEffect(() => { if (written) inside.written = true }, [inside, written])
+  return (
+    <form className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2.5 pr-3 pl-5">
         <DialogTitle className="text-base leading-6">{title}</DialogTitle>
-        <Button look="quiet" icon="close" aria-label={tx('Cerrar', 'Close')} onClick={onClose} />
+        <Button look="quiet" icon="close" aria-label={tx('Cerrar', 'Close')} onClick={() => inside.leave()} />
       </header>
       {/* With large text the buttons take several rows. The fields keep some room, and then the whole form scrolls. */}
       <div className="min-h-24 grow space-y-5 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
       <footer className="flex shrink-0 *:max-w-full *:[button]:h-auto *:[button]:min-h-9 *:[button]:whitespace-normal pointer-coarse:*:[button]:min-h-11 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{note && <p className="w-full pb-1 text-sm">{note}</p>}{footer}</footer>
     </form>
   )
-  return frame ? form : <Shell onClose={onClose}>{form}</Shell>
 }
 /** For a button that is not the one that Enter presses. Shows what is missing, and says if the form can go on. */
 export const complete = (e: MouseEvent<HTMLButtonElement>) => e.currentTarget.form!.reportValidity()
 
+/** Each failure brings its words into view, also when the same one happens again. */
+function Trouble({ failure }: { failure: { why: Failure } }) {
+  const { problem } = useLabels()
+  const at = useRef<HTMLParagraphElement>(null)
+  useEffect(() => void at.current?.scrollIntoView({ block: 'nearest' }), [failure])
+  return <p ref={at} role="alert" className="scroll-my-5 text-sm font-medium text-bad">{problem[failure.why]}</p>
+}
 /** Sends actions one after the other and keeps the first problem in view. */
 export function useSave() {
   const { send } = useStore()
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<Failure | null>(null)
-  const { problem } = useLabels()
+  const [failure, setFailure] = useState<{ why: Failure } | null>(null)
   const save = async (...actions: (Action | (() => Promise<Failure | null>))[]) => {
     if (busy) return false
     setBusy(true)
+    saving++
     let found: Failure | null = null
-    for (const a of actions) { found = await (typeof a === 'function' ? a() : send(a)); if (found) break }
-    setFailure(found)
+    try { for (const a of actions) { found = await (typeof a === 'function' ? a() : send(a)); if (found) break } } finally { saving-- }
+    setFailure(found && { why: found })
     setBusy(false)
     return !found
   }
-  return { save, busy, trouble: failure && <p role="alert" className="text-sm font-medium text-bad">{problem[failure]}</p> }
+  return { save, busy, trouble: failure && <Trouble failure={failure} /> }
 }
 
 /** Asks before something that cannot be undone with one tap. */
@@ -196,7 +222,7 @@ export function Ask({ title, children, yes, action, onClose, onDone }: { title: 
   const { tx } = useLang()
   const { save, busy, trouble } = useSave()
   return (
-    <Sheet title={title} onClose={onClose} onSubmit={async () => { if (await save(action)) { onClose(); onDone?.() } }} footer={<><Button onClick={onClose}>{tx('Volver', 'Go back')}</Button><Button look="danger" type="submit" busy={busy}>{yes}</Button></>}>
+    <Sheet title={title} onClose={onClose} onSubmit={async () => { if (await save(action)) { onClose(); onDone?.() } }} footer={<><Button onClick={() => { if (!busy) onClose() }}>{tx('Volver', 'Go back')}</Button><Button look="danger" type="submit" busy={busy}>{yes}</Button></>}>
       <p>{children}</p>{trouble}
     </Sheet>
   )
@@ -205,7 +231,8 @@ export function Ask({ title, children, yes, action, onClose, onDone }: { title: 
 /** A part of a sheet that appears after a button. It takes the focus, so it is seen and read at once. */
 export function Opened({ title, children }: { title: string; children: ReactNode }) {
   const at = useRef<HTMLElement>(null)
-  useEffect(() => at.current?.focus(), [])
+  // A moment later, so the sheet first notes what opened it.
+  useEffect(() => { const next = requestAnimationFrame(() => at.current?.focus()); return () => cancelAnimationFrame(next) }, [])
   return <section ref={at} tabIndex={-1} aria-label={title} className="space-y-5 outline-none"><h3 className="border-b border-line pb-2 font-semibold">{title}</h3>{children}</section>
 }
 

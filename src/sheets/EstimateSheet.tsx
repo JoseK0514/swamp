@@ -7,7 +7,7 @@ import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Select, Sheet, useSave } from '../ui/kit'
+import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 
 /** A draft can be edited. A finished estimate only takes the client's answer: a new price is a new estimate. `answering` opens those fields at once. */
@@ -74,13 +74,13 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
   const [who, setWho] = useState('')
   const [undo, setUndo] = useState(false)
   const submit = async () => {
+    const { settled } = order
     if (!answer || !await save({ do: 'answerEstimate', id: e.id, answer, day, who: answer === 'withdrawn' ? '' : who.trim() })) return
     onClose()
-    say(tx('Respuesta guardada', 'Answer saved'), { do: 'undoAnswer', id: e.id })
+    say(tx('Respuesta guardada', 'Answer saved'), [{ do: 'undoAnswer', id: e.id }, ...(settled ? [{ do: 'settleOrder', id: order.id, settled: true } as const] : [])])
   }
-  if (undo) return <Ask title={tx('Deshacer la respuesta', 'Undo the answer')} yes={tx('Deshacer respuesta', 'Undo answer')} action={{ do: 'undoAnswer', id: e.id }} onClose={() => setUndo(false)}>{tx(`El estimado ${e.number} queda otra vez sin respuesta.`, `Estimate ${e.number} goes back to having no answer.`)}{e.answer === 'approved' && order.quote && order.started === e.answered && tx(' El trabajo también vuelve a esperar. Si alguien ya trabajó, no se puede deshacer.', ' The job waits again too. If somebody already worked, it can’t be undone.')}</Ask>
   return (
-    <Sheet
+    <><Sheet
       title={`${tx('Estimado', 'Estimate')} ${e.number}`} onClose={onClose} onSubmit={open ? submit : undefined}
       footer={<>
         {e.answer && order.stage !== 'cancelled' && <Button look="quiet" className="mr-auto" onClick={() => setUndo(true)}>{tx('Deshacer respuesta', 'Undo answer')}</Button>}
@@ -110,5 +110,7 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
       </Opened>}
       {trouble}
     </Sheet>
+    {undo && <Over><Ask title={tx('Deshacer la respuesta', 'Undo the answer')} yes={tx('Deshacer respuesta', 'Undo answer')} action={{ do: 'undoAnswer', id: e.id }} onClose={() => setUndo(false)}>{tx(`El estimado ${e.number} queda otra vez sin respuesta.`, `Estimate ${e.number} goes back to having no answer.`)}{e.answer === 'approved' && order.quote && order.started === e.answered && tx(' El trabajo también vuelve a esperar. Si alguien ya trabajó, no se puede deshacer.', ' The job waits again too. If somebody already worked, it can’t be undone.')}</Ask></Over>}
+    </>
   )
 }

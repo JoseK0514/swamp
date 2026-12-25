@@ -11,7 +11,7 @@ export function seed(today: Day): State {
   const d = (n: number) => addDays(today, n)
   const year = d(-60).slice(0, 4)
   const order = (id: string, number: string, place: string, title: string, issued: number, crew: string[], more: Partial<Order> = {}): Order =>
-    ({ id, number, place, title, about: '', issued: d(issued), days: 30, crew, quote: false, started: null, begun: null, stage: 'open', closed: null, hold: '', urgent: false, limit: null, note: '', ...more })
+    ({ id, number, place, title, about: '', issued: d(issued), days: 30, crew, quote: false, started: null, begun: null, stage: 'open', closed: null, hold: '', urgent: false, limit: null, note: '', settled: null, ...more })
   const task = (job: string, position: number, what: string, done?: number, doneBy = 'marta'): Task => ({ id: `${job}-t${position}`, job, position, what, done: done === undefined ? null : d(done), doneBy: done === undefined ? null : doneBy, who: null, due: null })
   const next = (job: string, position: number, what: string, who: string | null, due: number): Task => ({ ...task(job, position, what), who, due: d(due) })
   /** Central time in winter. In summer it reads one hour later, still on the same day. */

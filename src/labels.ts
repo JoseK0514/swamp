@@ -7,7 +7,7 @@ import { useLang } from './lang'
 import { useStore } from './store'
 
 /** input: the server refused a field. left: they no longer work in that company, but do in another one. */
-export type Failure = FileFailure | 'photo' | 'input' | 'left'
+export type Failure = FileFailure | 'photo' | 'noRoom' | 'input' | 'left'
 /** What a line says, and if it is late. */
 export interface Said { text: string; bad: boolean }
 
@@ -47,6 +47,7 @@ export function useLabels() {
       : tx('Este trabajo ya terminó y no se puede cambiar.', 'This job is done and can’t be changed.'),
     tooMuch: tx('El pago pasa de lo que falta por pagar.', 'The payment is more than what is left to pay.'),
     lastOwner: tx('Tiene que quedar al menos un dueño activo con correo.', 'At least one active owner with an email must remain.'),
+    ownAccess: tx('Tu propio correo y tu acceso los cambia otro dueño, para que no te quedes fuera.', 'Another owner has to change your own email and access, so you don’t get locked out.'),
     future: tx('La fecha no puede ser después de hoy.', 'The date can’t be after today.'),
     early: tx('La respuesta no puede ser antes de la fecha del estimado.', 'The answer can’t be before the date of the estimate.'),
     waiting: tx('El cliente todavía no ha aprobado este trabajo.', 'The customer hasn’t approved this job yet.'),
@@ -61,6 +62,7 @@ export function useLabels() {
     noStorage: tx('Este sitio todavía no puede guardar archivos.', 'This site can’t keep files yet.'),
     stopped: tx('Detuviste el envío.', 'You stopped the upload.'),
     photo: tx('Una foto no se pudo guardar. Inténtalo otra vez.', 'A photo could not be saved. Try again.'),
+    noRoom: tx('No caben más fotos. Quita las nuevas y guarda otra vez.', 'There’s no room for more photos. Remove the new ones and save again.'),
   }
   /** The same, after words that already say it was not saved. */
   const reason: Record<Failure, string> = { ...problem, input: misread, offline: again }

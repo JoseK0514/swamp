@@ -19,6 +19,7 @@ import { Today } from './screens/Today'
 import { SignIn } from './SignIn'
 import { DEMO, DemoStore, LiveStore, useStore } from './store'
 import { Face } from './ui/bits'
+import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
 import { Button } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
@@ -63,12 +64,13 @@ function Finder({ open, onClose, onCustomer }: { open: boolean; onClose: () => v
   const { tx } = useLang()
   const place = (id?: string) => view.places.find((p) => p.id === id)
   const job = (id: string | null) => view.orders.find((o) => o.id === id)
-  const go = (id: string) => { onClose(); location.hash = `job-${id}` }
+  const go = (id: string) => { onClose(); goTo(`job-${id}`) }
   const row = 'items-start gap-3 py-2.5'
   // The phone goes under the name when both do not fit.
   const words = (big: string, small?: string, phone?: string) => <span className="flex min-w-0 grow flex-wrap justify-between gap-x-3"><span className="min-w-[min(100%,8rem)] flex-1"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>{phone && <span className="tabular-nums">{phone}</span>}</span>
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
+      {open && <OnBack leave={onClose} />}
       <DialogContent aria-describedby={undefined} showCloseButton={false} className="top-[12%] translate-y-0 overflow-hidden rounded-xl border-transparent p-0 shadow-lift sm:max-w-xl">
         <DialogTitle className="sr-only">{tx('Buscar', 'Search')}</DialogTitle>
         <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
@@ -135,7 +137,7 @@ function Frame() {
     title?.focus({ preventScroll: true })
   }, [screen])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); /* A key held down repeats itself. */ if (!e.repeat) setFinding((on) => !on) } }
+    const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); /* A key held down repeats itself. Over an open sheet it would leave the page and what is written there. */ if (!e.repeat) setFinding((on) => !on && !document.querySelector('[role=dialog][data-state=open]')) } }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
@@ -164,7 +166,7 @@ function Frame() {
           <div className="mt-auto"><Account /></div>
         </div>
         <main id="main" ref={main} className="relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card">
-          {job ? <JobPage key={job} id={job} /> : here === 'jobs' ? <Jobs /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
+          {job ? <JobPage key={`${job} ${view.me.role}`} id={job} /> : here === 'jobs' ? <Jobs /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
         </main>
       </div>
       {/* Each place is as wide as its word. The words grow with the person's text size until the bar is full. */}

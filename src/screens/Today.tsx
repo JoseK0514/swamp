@@ -2,6 +2,7 @@ import { CalendarPlusIcon, CaretRightIcon, CheckCircleIcon, ClockIcon, FileTextI
 import { useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { moneyNow, needsOf, unreported, visitsNow, type Need } from '../domain/attention'
+import { billedOf, leftToBill } from '../domain/money'
 import { addDays } from '../domain/time'
 import type { Task, Visit } from '../domain/types'
 import { isOpen, phaseOf, tasksFor } from '../domain/work'
@@ -34,7 +35,7 @@ function NeedRow({ need }: { need: Need }) {
       case 'lateWork': return late(need.days)
       case 'review': return tx('Revisa el trabajo', 'Check the finished work')
       case 'hold': return tx(`En pausa: ${job.hold}`, `On hold: ${job.hold}`)
-      case 'toBill': return draft(owner.invoices) ? tx('Termina la factura', 'Finish the invoice') : tx('Haz la factura', 'Create the invoice')
+      case 'toBill': return draft(owner.invoices) ? tx('Termina la factura', 'Finish the invoice') : billedOf(owner, job.id) > 0 ? tx(`Factura lo que falta: ${usd(leftToBill(owner, job.id)!)}`, `Bill the remaining ${usd(leftToBill(owner, job.id)!)}`) : tx('Haz la factura', 'Create the invoice')
       case 'estimate': return draft(owner.estimates) ? tx('Termina el estimado', 'Finish the estimate') : tx('Haz el estimado', 'Create the estimate')
       case 'declined': return tx('No aprobaron el estimado', 'They declined the estimate')
       case 'unassigned': return tx('Asigna a alguien', 'Assign someone')

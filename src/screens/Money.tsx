@@ -1,7 +1,7 @@
 import { CaretDownIcon, CaretUpIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { moneyNow } from '../domain/attention'
-import { approvedOf, balanceOf, billingOf, invoiceState, totalOf } from '../domain/money'
+import { balanceOf, invoiceState, leftToBill, toBill, totalOf } from '../domain/money'
 import type { Day } from '../domain/types'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
@@ -31,19 +31,19 @@ export function Money() {
   const line = ({ i, state }: (typeof all)[number]): Line => ({ id: i.id, job: i.job, number: i.number, customer: customer(i.job), what: i.what, state: words[state], line: invoiceLine(i).text, bad: state === 'late', day: state === 'paid' || state === 'void' ? i.sent : i.due, amount: state === 'paid' || state === 'void' || state === 'draft' ? totalOf(i) : balanceOf(owner.payments, i), invoice: true })
   const drafts = all.filter((r) => r.state === 'draft')
   const lines: Record<Tab, Line[]> = {
-    toBill: [...owner.orders.filter((o) => billingOf(owner, o, today) === 'toBill' && !drafts.some((d) => d.i.job === o.id)).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: approvedOf(owner, o.id), invoice: false })), ...drafts.map(line)],
+    toBill: [...owner.orders.filter((o) => toBill(owner, o) && !drafts.some((d) => d.i.job === o.id)).map((o): Line => ({ id: o.id, job: o.id, number: null, customer: customer(o.id), what: o.title, state: tx('Terminado', 'Done'), line: `${tx('Terminado el', 'Done')} ${o.closed ? short(o.closed) : ''}`, bad: false, day: o.closed, amount: leftToBill(owner, o.id), invoice: false })), ...drafts.map(line)],
     owed: all.filter((r) => r.state === 'sent' || r.state === 'partial' || r.state === 'late').map(line),
     paid: all.filter((r) => r.state === 'paid' || r.state === 'void').map(line),
   }
   const shown = [...lines[tab]].sort((a, b) => (sort.key === 'amount' ? (a.amount ?? 0) - (b.amount ?? 0) : (a[sort.key] ?? '').localeCompare(b[sort.key] ?? '')) * (sort.up ? 1 : -1))
-  const heads: [Key | null, string][] = [['customer', tx('Cliente', 'Customer')], [null, tx('Factura', 'Invoice')], [null, tx('Estado', 'Status')], ['day', tab === 'owed' ? tx('Vence', 'Due') : tx('Fecha', 'Date')], ['amount', tab === 'owed' ? tx('Falta', 'Balance') : 'Total']]
-  const nothing = { toBill: tx('Todo lo terminado ya tiene factura.', 'Every done job has its invoice.'), owed: tx('Nadie te debe.', 'No one owes you money.'), paid: tx('Los pagos completos aparecen aquí.', 'Fully paid invoices show up here.') }
+  const heads: [Key | null, string][] = [['customer', tx('Cliente', 'Customer')], [null, tx('Factura', 'Invoice')], [null, tx('Estado', 'Status')], ['day', tab === 'owed' ? tx('Vence', 'Due') : tx('Fecha', 'Date')], ['amount', tab === 'owed' ? tx('Falta', 'Balance') : tab === 'toBill' ? tx('Monto', 'Amount') : 'Total']]
+  const nothing = { toBill: tx('No queda nada por facturar.', 'Nothing left to bill.'), owed: tx('Nadie te debe.', 'No one owes you money.'), paid: tx('Los pagos completos aparecen aquí.', 'Fully paid invoices show up here.') }
   return (
     <>
       <Bar title={<h1>{tx('Dinero', 'Money')}</h1>} below={<div className="px-4 md:px-6"><Tabs label={tx('Dinero', 'Money')} value={tab} onChange={setTab} items={[{ value: 'toBill', label: tx('Por facturar', 'To bill'), count: lines.toBill.length }, { value: 'owed', label: tx('Por cobrar', 'Unpaid'), count: lines.owed.length }, { value: 'paid', label: tx('Pagado', 'Paid'), count: lines.paid.length }]} /></div>} />
       <div className="px-4 py-6 md:px-6">
         <p className="mb-5 flex flex-wrap items-baseline gap-x-6 gap-y-1">
-          {tab === 'paid' ? <span><span className="text-title font-semibold tabular-nums">{usd(money.collected)}</span> <span className="text-soft">{tx('cobrado este año', 'collected this year')}</span></span> : tab === 'owed' ? <><span><span className="text-title font-semibold tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</> : <span className="text-soft">{tx('Trabajos terminados sin factura y facturas sin terminar.', 'Done jobs without an invoice, and invoices you haven’t finished.')}</span>}
+          {tab === 'paid' ? <span><span className="text-title font-semibold tabular-nums">{usd(money.collected)}</span> <span className="text-soft">{tx('cobrado este año', 'collected this year')}</span></span> : tab === 'owed' ? <><span><span className="text-title font-semibold tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</> : <span className="text-soft">{tx('Lo que falta por facturar de los trabajos terminados, y las facturas sin terminar.', 'What’s left to bill on done jobs, and invoices you haven’t finished.')}</span>}
         </p>
         {/* The heads of the table sort on a wide screen. A phone has no heads. */}
         {shown.length > 1 && <label className="mb-3 flex items-center gap-2 text-sm md:hidden"><span className="shrink-0 text-soft">{tx('Ordenar por', 'Sort by')}</span><span className="relative min-w-0"><select value={`${sort.key} ${sort.up}`} onChange={(e) => { const [key, up] = e.target.value.split(' '); setSort({ key: key as Key, up: up === 'true' }) }} className="h-11 w-full appearance-none bg-transparent pr-6 text-base font-medium">

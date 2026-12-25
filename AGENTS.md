@@ -21,7 +21,8 @@ For small service companies anywhere in the United States. The mainland comes fi
 - The crew never receives prices, private notes, estimates, invoices, payments, private comments or private files. `viewFor` writes the crew's copy field by field. Test any new field in `server/api.check.ts`.
 - "Today" and every stored day are the company's, from `nowFor` and its `zone`. Never use the zone of the server or the phone. `ZONES` in `src/domain/types.ts` is the list, and `view.zone` is for showing hours.
 - Tax is one optional percent with the name that the company wrote (`taxName`). Never decide whether something is taxed.
-- Work and money are separate. A job can be billed and unfinished, or finished and not billed.
+- Work and money are separate. A job can be billed and unfinished, or finished and not billed. `toBill` keeps a finished job in view until its whole approved price is billed, or the owner says that nothing is left (`settled`).
+- A planned visit follows the crew when the crew changes (`editOrder`). Nobody changes their own email or access.
 - A job can wait for an approved estimate (`quote`). `started` is the day it was approved or the owner began anyway, and its days count from there. While it waits, no task can be finished.
 - An estimate or an invoice gets its number when the owner finishes it (E2026-001 and 2026-001). The code calls that `sent`, but the owner sends the paper, not the program, so no button or message says that the program sent it. After that it never changes: the owner makes another. One job never has two estimates waiting for an answer.
 - Nobody types a percent. Progress is the number of finished tasks.
@@ -46,6 +47,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Every state, date and problem gets its words from `useLabels` in `src/labels.ts`. A field says what is missing in our words, under it (`missing` and `wrong` in `src/ui/kit.tsx`).
 - Only the checkbox finishes a task. The words open the job.
 - What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`).
+- A sheet with something written asks before it closes. The X, Escape and the phone's Back all go through `Shell` in `src/ui/kit.tsx`. Anything else that covers the page uses `OnBack` (`src/ui/back.ts`), so Back closes it and stays on the page.
 - A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`). Do not write it again in a screen.
 - Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case. Let fields and phone numbers wrap to a new line instead of giving them fixed columns.
 - Dragging is for a mouse. Everything it does is also in the card's menu and on the keyboard.
