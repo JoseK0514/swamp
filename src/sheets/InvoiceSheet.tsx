@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { MAX } from '../domain/actions'
-import { approvedOf, balanceOf, creditsFor, draftToPay, invoiceState, leftToBill, liveOf, moneyOf, paidOf, restsOf, sum, taxOf, toPayOf, totalOf } from '../domain/money'
+import { invoiceDraft, MAX } from '../domain/actions'
+import { approvedOf, balanceOf, creditsFor, draftToPay, gapsOf, invoiceState, leftToBill, liveOf, moneyOf, paidOf, restsOf, sum, taxOf, toPayOf, totalOf, usedOf, usersOf } from '../domain/money'
 import { addDays } from '../domain/time'
 import { DEFAULTS, type Invoice } from '../domain/types'
 import { titleOf, useLabels, usd } from '../labels'
@@ -13,6 +13,7 @@ import { useSay } from '../ui/bits'
 import { Grow } from '../ui/flow'
 import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
 import { CloseSheet } from './CloseSheet'
+import { Theirs, useInvoiceDraft } from './draft'
 import { Finished, Line, LinkButton, Missing, More, Numbered, PaperMenu, PrintsIn, usePaper, useWhoSees } from './Finished'
 import { equalPayment } from './standing'
 
@@ -54,12 +55,14 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
   const [chosen, setChosen] = useState<string | null>(null), due = chosen ?? addDays(sent || today, first ? Math.min(7, days) : days)
   const invoice = { job, kind, what: what.trim(), amount: Number(amount) || 0, taxRate: first || tax === '' ? null : Number(tax) }
   const toPay = draftToPay(owner, invoice), credits = creditsFor(owner, invoice), unpaid = credits.filter((c) => balanceOf(owner.payments, owner.invoices.find((i) => i.id === c.invoice)!) > 0)
-  const { asked, toAsk, price } = moneyOf(owner, order), now = { total: old ? totalOf(old) : null, seen: { asked, toAsk } }
+  const { asked, toAsk, price } = moneyOf(owner, order), now = { asked, toAsk }
   /** What this form showed when it opened. If another owner billed the same work meanwhile, finishing says so, and then this is what is there now. */
   const [from, setFrom] = useState<typeof now | null>(now)
   if (!from) setFrom(now)
-  const finish = async () => { onFinish(); if (!await save({ do: 'sendInvoice', id, invoice, day: sent, due, total: toPay, from: (from ?? now).total, seen: (from ?? now).seen })) setFrom(null) }
-  const draft = { do: 'saveDraft' as const, id, invoice }
+  const finish = async () => { onFinish(); if (!await save({ do: 'sendInvoice', id, invoice, day: sent, due, total: toPay, from: old ? totalOf(old) : null, seen: from ?? now, was: drafts() })) setFrom(null) }
+  const { other: theirs, was: drafts, take } = useInvoiceDraft(old), keep = () => save({ do: 'saveDraft', id, invoice, was: drafts(invoiceDraft(invoice)) })
+  /** What somebody else saved takes the place of what is written here. */
+  const use = () => { if (!old) return; setWhat(old.what); setAmount(old.amount ? old.amount.toFixed(2) : ''); setTax(old.taxRate?.toString() ?? ''); take() }
   /** An invoice that somebody finished while this form was open. It often bills the same work. */
   const [known] = useState(() => liveOf(owner, job).map((i) => i.id)), other = liveOf(owner, job).filter((i) => i.id !== id && !known.includes(i.id)).at(-1)
   const hint = first ? price === null ? undefined : tx(`Precio aprobado: ${usd(price)}`, `Approved price: ${usd(price)}`)
@@ -68,14 +71,14 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
     <Sheet
       title={first ? tx('Factura de depósito', 'Deposit invoice') : old ? tx('Borrador de factura', 'Draft invoice') : tx('Nueva factura', 'New invoice')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
-      note={<><Missing invoice keep={!!old || invoice.amount > 0 || invoice.what !== title ? () => save(draft) : undefined} /><p>{tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}</p></>}
+      note={<><Missing invoice keep={!!old || invoice.amount > 0 || invoice.what !== title ? keep : undefined} /><p>{tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}</p></>}
       footer={<>
-        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropDraft', id })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
+        {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropDraft', id, was: drafts() })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
         {other ? <>
           <Button onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar esta también', 'Finish this one too')}</Button>
           <Button look="main" onClick={() => { onClose(); goTo(`job-${job}-paper-${other.id}`) }}>{tx(`Ver ${other.number}`, `See ${other.number}`)}</Button>
         </> : <>
-          <Button onClick={async (e) => { if (!complete(e) || !await save(draft)) return; onClose(); say(tx('Borrador guardado', 'Draft saved')) }}>{tx('Guardar borrador', 'Save draft')}</Button>
+          <Button onClick={async (e) => { if (!complete(e) || !await keep()) return; onClose(); say(tx('Borrador guardado', 'Draft saved')) }}>{tx('Guardar borrador', 'Save draft')}</Button>
           <Button look="main" onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar factura', 'Finish invoice')}</Button>
         </>}
       </>}
@@ -94,6 +97,7 @@ function Draft({ id, job, deposit, onFinish, onClose }: Omit<Props, 'paying'> & 
         <Field label={tx('Vence', 'Due')} type="date" required min={sent} value={due} onChange={(e) => setChosen(e.target.value)} />
       </More>
       <PrintsIn place={order.place} />
+      <Theirs other={theirs} onUse={use} />
       <Grow show>{other && <p role="alert" className="text-sm font-medium">{other.kind === 'deposit' ? tx(`Mientras tenías esto abierto se terminó la factura de depósito ${other.number}, de ${usd(totalOf(other))}.`, `Deposit invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`) : tx(`Mientras tenías esto abierto se terminó la factura ${other.number}, de ${usd(totalOf(other))}.`, `Invoice ${other.number} for ${usd(totalOf(other))} was finished while you had this open.`)}</p>}</Grow>
       {trouble}
     </Sheet>
@@ -117,6 +121,10 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
   const returns = owner.refunds.filter((r) => r.invoice === i.id).sort((a, b) => a.day.localeCompare(b.day)), received = paidOf(owner.payments, i.id), kept = sum([received, -paidOf(owner.refunds, i.id)])
   /** On a closed one, only to correct what was written. */
   const mayPay = owed || (!!i.closed && received < toPayOf(i)), mayReturn = !owed && kept > 0
+  /** What a later invoice subtracts of this closed one and is not here any more. */
+  const gap = i.closed && order.stage !== 'cancelled' ? gapsOf(owner, i.job).find((g) => g.invoice === i.id)?.amount ?? 0 : 0, users = new Intl.ListFormat(lang === 'es' ? 'es-US' : 'en-US').format(usersOf(owner, i).map((x) => x.number!))
+  /** What the later ones would lose without a payment, and if one of them has to be voided first (the same rule as `removePayment`). */
+  const without = (payment: string) => { const lost = i.closed ? sum([usedOf(owner, i), -received, owner.payments.find((p) => p.id === payment)?.amount ?? 0, sum(returns.map((r) => r.amount))]) : 0; return { lost, first: lost > 0 ? usersOf(owner, i).find((x) => !owner.payments.some((p) => p.invoice === x.id)) : undefined } }
   const [opened, setOpen] = useState<'pay' | 'refund' | null>(paying ? 'pay' : null), open = (opened === 'pay' && mayPay) || (opened === 'refund' && mayReturn) ? opened : null, since = useRef(0)
   // Other buttons take the place of the one that opens the fields, and the second press of a double tap must not reach them.
   const start = (what: 'pay' | 'refund' = 'pay') => { since.current = Date.now(); setOpen(what) }, early = () => Date.now() - since.current < 500
@@ -127,7 +135,7 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
   const [typed, setAmount] = useState<string | null>(null), amount = typed ?? before.toFixed(2)
   const [day, setDay] = useState(today)
   const [how, setHow] = useState('')
-  const [ask, setAsk] = useState<{ remove: string; refund?: true } | 'void' | 'equal' | 'close' | null>(null)
+  const [ask, setAsk] = useState<{ remove: string; refund?: true } | 'void' | 'equal' | 'close' | null>(null), removing = typeof ask === 'object' && ask && !ask.refund ? without(ask.remove) : null
   const refund = async () => {
     if (early() || !await save({ do: 'addRefund', id: fresh, refund: { invoice: i.id, day, amount: Number(amount), how: how.trim() } })) return
     const rest = sum([before, -Number(amount)])
@@ -154,9 +162,10 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
     <><Sheet
       title={<Numbered name={i.kind === 'deposit' ? tx('Factura de depósito', 'Deposit invoice') : tx('Factura', 'Invoice')} number={i.number} />} onClose={onClose} onSubmit={open ? () => void (open === 'pay' ? pay(false) : refund()) : undefined} note={owed && !open && link ? who : undefined}
       footer={<>
-        <PaperMenu row={i}>{!i.void && !paid.length && <DropdownMenuItem variant="destructive" onSelect={() => setAsk('void')}>{tx('Anular', 'Void')}</DropdownMenuItem>}{!owed && mayPay && !open && <DropdownMenuItem onSelect={() => start()}>{tx('Anotar un pago', 'Record a payment')}</DropdownMenuItem>}</PaperMenu>
+        <PaperMenu row={i}>{!i.void && !paid.length && <DropdownMenuItem variant="destructive" onSelect={() => setAsk('void')}>{tx('Anular', 'Void')}</DropdownMenuItem>}{!owed && mayPay && !open && !gap && <DropdownMenuItem onSelect={() => start()}>{tx('Anotar un pago', 'Record a payment')}</DropdownMenuItem>}</PaperMenu>
         {/* With its own key: a button that turned into this one inside its own click would send the form. */}
         {open ? <><Button onClick={() => { if (!early()) setOpen(null) }}>{tx('Volver', 'Go back')}</Button><Button key="save" look="main" type="submit" busy={busy}>{open === 'pay' ? tx('Guardar pago', 'Save payment') : tx('Guardar devolución', 'Save refund')}</Button></>
+          : gap ? <><Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button><Button look="main" onClick={() => start()}>{tx('Anotar un pago', 'Record a payment')}</Button></>
           : !owed ? <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>
           : sharing ? <><Button look={first ? 'plain' : 'main'} onClick={() => start()}>{tx('Anotar un pago', 'Record a payment')}</Button><LinkButton key="link" row={i} look={first ? 'main' : 'plain'} /></>
           : <><LinkButton key="link" row={i} look="plain" /><Button look="main" onClick={() => start()}>{tx('Anotar un pago', 'Record a payment')}</Button></>}
@@ -182,13 +191,15 @@ function Sent({ i, fresh: finished, onClose, paying = false }: { i: Invoice; fre
         </Opened> : owed ? moneyOf(owner, order).paid > 0 && <Button key="close" look="quiet" size="sm" className="-ml-3 text-brand pointer-coarse:min-h-11" onClick={() => setAsk('close')}>{tx('Cerrar con lo pagado', 'Close with what was paid')}</Button>
           : mayReturn && <Button key="refund" look="quiet" size="sm" className="-ml-3 text-brand pointer-coarse:min-h-11" onClick={() => start('refund')}>{tx('Anotar una devolución', 'Record a refund')}</Button>}</Grow>
       </Finished>
+      {gap > 0 && <p>{tx(`La factura ${users} ya restó ${usd(gap)} que quitaste de aquí. Cuando te paguen otra vez, anótalo en esta factura.`, `Invoice ${users} already subtracted ${usd(gap)} that you removed from here. When they pay again, record it on this invoice.`)}</p>}
       {trouble}
     </Sheet>
     {ask === 'equal' && <Over><Sheet title={tx('¿Es otro pago?', 'Is this another payment?')} onClose={() => setAsk(null)} footer={<><Button onClick={() => setAsk(null)}>{tx('No, volver', 'No, go back')}</Button><Button look="main" busy={busy} onClick={() => pay(true)}>{tx('Sí, guardar otro', 'Yes, save another')}</Button></>}><p>{tx(`Ya anotaste ${usd(Number(amount))} ese día.`, `You already recorded ${usd(Number(amount))} that day.`)}</p></Sheet></Over>}
     {ask === 'void' && <Over><Ask title={tx('Anular la factura', 'Void the invoice')} yes={tx('Anular factura', 'Void invoice')} action={{ do: 'voidInvoice', id: i.id }} onClose={() => setAsk(null)}>{tx(`La factura ${i.number} deja de contar y su número no se usa otra vez. No se puede deshacer.`, `Invoice ${i.number} stops counting and its number is never used again. This can’t be undone.`)}</Ask></Over>}
     {ask === 'close' && <Over><CloseSheet job={i.job} onClose={() => setAsk(null)} onDone={onClose} /></Over>}
     {typeof ask === 'object' && ask && <Over>{ask.refund ? <Ask title={tx('Quitar la devolución', 'Remove the refund')} yes={tx('Quitar devolución', 'Remove refund')} action={{ do: 'removeRefund', id: ask.remove }} onClose={() => setAsk(null)}>{tx('Cuenta como si no hubieras devuelto ese dinero.', 'It counts as if you had not returned that money.')}</Ask>
-      : <Ask title={tx('Quitar el pago', 'Remove the payment')} yes={tx('Quitar pago', 'Remove payment')} action={{ do: 'removePayment', id: ask.remove }} onClose={() => setAsk(null)}>{i.closed ? tx('La factura sigue cerrada. Para pedir ese dinero otra vez, haz una factura nueva.', 'The invoice stays closed. To ask for that money again, make a new invoice.') : tx('Lo que falta por pagar vuelve a subir.', 'What is left to pay goes back up.')}</Ask>}</Over>}
+      : removing!.first ? <Sheet title={tx('Quitar el pago', 'Remove the payment')} onClose={() => setAsk(null)} footer={<><Button onClick={() => setAsk(null)}>{tx('Volver', 'Go back')}</Button><Button look="main" onClick={() => { onClose(); goTo(`job-${i.job}-paper-${removing!.first!.id}`) }}>{tx(`Ver ${removing!.first.number}`, `See ${removing!.first.number}`)}</Button></>}><p>{tx(`La factura ${removing!.first.number} ya resta este dinero. Anúlala primero, quita este pago y haz la factura otra vez.`, `Invoice ${removing!.first.number} already subtracts this money. Void it first, remove this payment, and then make the invoice again.`)}</p></Sheet>
+      : <Ask title={tx('Quitar el pago', 'Remove the payment')} yes={tx('Quitar pago', 'Remove payment')} action={{ do: 'removePayment', id: ask.remove }} onClose={() => setAsk(null)}>{removing!.lost > 0 ? tx(`La factura ${users} ya restó este dinero y tiene pagos, así que se queda igual. ${usd(Math.min(removing!.lost, owner.payments.find((p) => p.id === ask.remove)?.amount ?? 0))} vuelve a lo que falta por facturar del trabajo. Cuando te paguen otra vez, anótalo en la factura ${i.number}.`, `Invoice ${users} already subtracted this money and has payments, so it stays as it is. ${usd(Math.min(removing!.lost, owner.payments.find((p) => p.id === ask.remove)?.amount ?? 0))} goes back to what is left to bill on the job. When they pay again, record it on invoice ${i.number}.`) : i.closed ? tx('La factura sigue cerrada. Para pedir ese dinero otra vez, haz una factura nueva.', 'The invoice stays closed. To ask for that money again, make a new invoice.') : tx('Lo que falta por pagar vuelve a subir.', 'What is left to pay goes back up.')}</Ask>}</Over>}
     </>
   )
 }

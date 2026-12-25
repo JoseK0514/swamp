@@ -1,4 +1,4 @@
-import { balanceOf, billingOf, depositDue, estimateState, finishedOf, invoiceState, isOwed, moneyOf, pendingOf, sum, toBill, totalOf } from './money.ts'
+import { balanceOf, billingOf, depositDue, estimateState, finishedOf, invoiceState, isOwed, gapsOf, moneyOf, pendingOf, sum, toBill, totalOf } from './money.ts'
 import { linkOf } from './paper.ts'
 import { addDays, dayOf, daysBetween, zoneOf } from './time.ts'
 import { runs, type CrewOrder, type Day, type Estimate, type State, type Task, type View, type Visit } from './types.ts'
@@ -295,6 +295,9 @@ export function nextStep(v: View, o: CrewOrder, today: Day): Next | null {
     const bills = owner.invoices.filter((i) => i.job === o.id), owed = bills.filter((i) => isOwed(invoiceState(owner.payments, i, today))), late = owed.find((i) => invoiceState(owner.payments, i, today) === 'late')
     // A late payment comes before a new invoice.
     if (late) return only({ do: 'payment', paper: late.id })
+    // What a payment that went away left missing is written again on its closed invoice. Another invoice would bill that work twice.
+    const missing = !full.settled && gapsOf(owner, o.id)[0]
+    if (missing) return only({ do: 'payment', paper: missing.invoice })
     if (billingOf(owner, full, today) !== 'late' && toBill(owner, full)) return only({ do: 'invoice', paper: bills.find((i) => !i.sent && i.kind === 'work')?.id ?? null })
     const ready = owed.find((i) => fresh(i.id, i.sent))
     return ready ? only({ do: 'share', kind: 'invoice', paper: ready.id }) : owed.length ? only({ do: 'payment', paper: owed[0].id }) : null

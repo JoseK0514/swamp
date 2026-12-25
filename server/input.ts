@@ -75,6 +75,7 @@ export const fileName: Check<string> = (v) => { const name = text(200, 1)(v); re
 
 /** Many amounts together. */
 const added = number(0, Number.MAX_SAFE_INTEGER / 100, 2)
+const estimateDraft = object({ ...bill, until: orNull(day), deposit: orNull(cash), replaces: orNull(list(id, seen)) }), invoiceDraft = object({ ...bill, kind })
 
 const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do'>> } = {
   addOrder: object({ id, order: object({ ...order, quote: yes, due: orNull(day) }), tasks: list(object({ id, what: text(MAX.task, 1) }), MAX.tasks) }),
@@ -85,7 +86,7 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day, from: maybe(oneOf('todo', 'working', 'review', 'done')) }),
   setHold: object({ id, hold, from: maybe(list(hold, seen)) }),
   cancelOrder: object(only),
-  closeOrder: object({ id, seen: object({ paid: added, owed: added }) }),
+  closeOrder: object({ id, seen: object({ paid: added, owed: added, stage: maybe(oneOf('open', 'review', 'done', 'cancelled')), closes: maybe(list(id, 1000)), voids: maybe(list(id, 1000)), estimate: maybe(orNull(id)) }) }),
   settleOrder: object({ id, settled: yes }),
   addTask: object({ id, job: id, what: text(MAX.task, 1) }),
   editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),
@@ -93,15 +94,15 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   saveTodo: object({ id, todo, from: maybe(list(todo, seen)) }),
   planVisit: object({ id, visit: object({ job: id, day, time: orNull(time), people: orNull(list(id, 30)), plan: text(MAX.plan), minutes: maybe(minutes) }), from: maybe(list(planned, seen)) }),
   removeVisit: object({ id, from: maybe(list(planned, seen)) }),
-  saveEstimate: object({ id, estimate: object({ ...bill, until: maybe(orNull(day)), deposit: maybe(orNull(cash)), replaces: maybe(orNull(list(id, seen))) }) }),
-  dropEstimate: object(only),
-  sendEstimate: object({ id, estimate: object({ ...bill, until: orNull(day), deposit: orNull(cash), replaces: orNull(list(id, seen)) }), day, ...seenTotal }),
+  saveEstimate: object({ id, estimate: object({ ...bill, until: maybe(orNull(day)), deposit: maybe(orNull(cash)), replaces: maybe(orNull(list(id, seen))) }), was: maybe(list(orNull(estimateDraft), seen)) }),
+  dropEstimate: object({ id, was: maybe(list(orNull(estimateDraft), seen)) }),
+  sendEstimate: object({ id, estimate: estimateDraft, day, ...seenTotal, was: maybe(list(orNull(estimateDraft), seen)) }),
   answerEstimate: object({ id, answer: oneOf('approved', 'changes', 'declined', 'withdrawn'), day, who: text(MAX.who), said: maybe(text(MAX.said)), due: maybe(orNull(day)) }),
   undoAnswer: object({ id, line: maybe(orNull(id)) }),
   seeAnswer: object(only),
-  saveDraft: object({ id, invoice: object({ ...bill, kind: maybe(kind) }) }),
-  dropDraft: object(only),
-  sendInvoice: object({ id, invoice: object({ ...bill, kind }), day, due: day, ...seenTotal, seen: object({ asked: added, toAsk: added }) }),
+  saveDraft: object({ id, invoice: object({ ...bill, kind: maybe(kind) }), was: maybe(list(orNull(invoiceDraft), seen)) }),
+  dropDraft: object({ id, was: maybe(list(orNull(invoiceDraft), seen)) }),
+  sendInvoice: object({ id, invoice: invoiceDraft, day, due: day, ...seenTotal, seen: object({ asked: added, toAsk: added }), was: maybe(list(orNull(invoiceDraft), seen)) }),
   voidInvoice: object(only),
   addPayment: object({ id, payment: object({ invoice: id, day, amount: cash, how: text(MAX.who) }), again: maybe(yes) }),
   removePayment: object(only),

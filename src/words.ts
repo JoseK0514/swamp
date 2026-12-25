@@ -1,6 +1,6 @@
 import { lineOf, nextVisit, type DueLine, type DueList, type Group, type Need, type Snag, type StartRow, type Next } from './domain/attention.ts'
 import { roomState, type Room } from './domain/files.ts'
-import { moneyOf } from './domain/money.ts'
+import { gapsOf, moneyOf, sum } from './domain/money.ts'
 import { addDays, dayOf } from './domain/time.ts'
 import { CAUSES, type Cause, type CrewOrder, type Day, type Event, type Lang, type Task, type View, type Visit } from './domain/types.ts'
 import { alone, held, lateBy, waiting } from './domain/work.ts'
@@ -155,7 +155,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
       case 'deposit': return row(tx(`Pide el depósito de ${usd(n.amount)}`, `Ask for the ${usd(n.amount)} deposit`))
       case 'invoice': {
         // After a deposit or a first invoice, only the rest is left to bill.
-        const job = view.owner?.orders.find((o) => o.id === n.job), some = !n.draft && n.amount > 0 && !!view.owner && !!job && moneyOf(view.owner, job).asked > 0
+        const job = view.owner?.orders.find((o) => o.id === n.job), some = !n.draft && n.amount > 0 && !!view.owner && !!job && moneyOf(view.owner, job).asked > 0, missing = view.owner && n.job ? sum(gapsOf(view.owner, n.job).map((d) => d.amount)) : 0
+        if (missing) return row(tx(`Faltan ${usd(missing)} de un pago que quitaste`, `${usd(missing)} missing from a payment you removed`))
         return row(n.draft ? tx('Termina la factura', 'Finish the invoice') : some ? tx(`Factura lo que falta: ${usd(n.amount)}`, `Bill the remaining ${usd(n.amount)}`) : grouped.invoice)
       }
       case 'group': return { fact: `${grouped[n.of]}: ${jobs(n.jobs.length)}`, rest: null, about: listed(n.jobs.slice(0, 2).map((j) => order(j).title).concat(n.jobs.length > 2 ? tx(`${n.jobs.length - 2} más`, `${n.jobs.length - 2} more`) : [])), bad: false, quiet: true, to: `jobs-${n.of}` }

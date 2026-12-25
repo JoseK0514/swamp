@@ -295,7 +295,7 @@ describe('a finished paper', () => {
   const KEYS = ['kind', 'state', 'number', 'lang', 'company', 'zone', 'phone', 'howToPay', 'body']
   const BODY = ['date', 'contact', 'phone', 'legal', 'howToPay', 'customer', 'address', 'job', 'lines', 'subtotal', 'tax', 'total', 'before', 'until', 'deposit', 'answer', 'due', 'credits', 'toPay', 'payments', 'dropped', 'left', 'paidOn', 'returned']
   it('gives its customer exactly these fields, and nothing private', () => {
-    const base = run(paid(1350, 7), ...bill('i', 1350, 7), pay('x', 'i', 10), refund('r', 'd', 5))
+    const base = run(paid(1350, 7), refund('r', 'd', 5), ...bill('i', 1350, 7), pay('x', 'i', 10))
     const marked: State = {
       ...base, orders: base.orders.map((o) => ({ ...o, note: 'SECRET', limit: 987654, about: 'SECRET', hold: 'SECRET' })), people: base.people.map((p) => ({ ...p, name: 'SECRET', email: 'SECRET' })),
       places: base.places.map((p) => ({ ...p, contact: 'SECRET', phone: 'SECRET', email: 'SECRET' })), payments: base.payments.map((p) => ({ ...p, how: 'SECRET' })), refunds: base.refunds.map((p) => ({ ...p, how: 'SECRET' })), estimates: base.estimates.map((e) => ({ ...e, who: 'SECRET' })),

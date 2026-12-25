@@ -109,18 +109,18 @@ export function Field({ label, hint, lines, optional, missing, wrong: rule, clas
 export function Amount({ value, onValue, min = 0, max, places = 2, offer, hint, ...rest }: Omit<FieldProps, 'value' | 'onChange' | 'type' | 'min' | 'max' | 'wrong' | 'lines'> & { value: string; onValue: (v: string) => void; min?: number; max: number; places?: number; offer?: number | null }) {
   const { tx } = useLang()
   const [typed, setTyped] = useState(value)
-  const read = readAmount(typed, max), now = read ?? typed
+  const percent = places > 2, read = readAmount(typed, percent), now = read ?? typed
   // The form can put another value here. "12." and "12" are the same one.
   const text = (now === '') === (value === '') && Object.is(Number(now), Number(value)) ? typed : value
   const n = (x: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : places }).format(x)
-  const amount = readAmount(text, max)
+  const amount = readAmount(text, percent)
   const wrong = amount === null ? (places ? tx('Escribe solo el número, como 85.50.', 'Enter only the number, like 85.50.') : tx('Escribe un número entero.', 'Enter a whole number.'))
     : amount === '' ? false
     : Number(amount) < min ? tx(`Tiene que ser ${n(min)} o más.`, `It must be ${n(min)} or more.`)
     : Number(amount) > max ? tx(`Tiene que ser ${n(max)} o menos.`, `It must be ${n(max)} or less.`)
     : placesOf(amount) > places && (places ? tx(`Usa hasta ${places} decimales.`, `Use up to ${places} decimals.`) : tx('Escribe un número entero.', 'Enter a whole number.'))
   const use = offer != null && Number(amount) !== offer && <Button look="quiet" size="sm" className="-ml-3 h-auto min-h-8 text-left whitespace-normal text-brand pointer-coarse:min-h-11" onClick={() => onValue(offer.toFixed(places))}>{tx(`Usar el precio sugerido, ${usd(offer)}`, `Use the suggested ${usd(offer)}`)}</Button>
-  return <Field {...rest} hint={use || hint} inputMode={places ? 'decimal' : 'numeric'} autoComplete="off" value={text} wrong={wrong} onChange={(e) => { setTyped(e.target.value); onValue(readAmount(e.target.value, max) ?? e.target.value) }} onBlur={() => { if (amount !== null) setTyped(amount) }} />
+  return <Field {...rest} hint={use || hint} inputMode={places ? 'decimal' : 'numeric'} autoComplete="off" value={text} wrong={wrong} onChange={(e) => { setTyped(e.target.value); onValue(readAmount(e.target.value, percent) ?? e.target.value) }} onBlur={() => { if (amount !== null) setTyped(amount) }} />
 }
 /** The phone's own list, which is the easiest one to use with a thumb. */
 export function Select({ label, missing, className = '', children, onChange, ...rest }: { label: string; missing?: string } & ComponentProps<'select'>) {

@@ -38,13 +38,29 @@ export const liveOf = (s: Pick<State, 'invoices'>, job: string, kind?: Invoice['
 export const closedOf = (s: Pick<State, 'invoices'>, job: string) => s.invoices.filter((i) => i.job === job && i.closed)
 
 type Bills = Pick<State, 'invoices' | 'payments' | 'refunds'>
+/** What a closed invoice does not have any more and a later one already subtracted: its payment went away, as with a check that bounced late, and the later one had payments, so it stays. It is `amount`, of that closed invoice. A refund never makes one, because `addRefund` waits. */
+export function gapsOf(s: Pick<State, 'invoices' | 'payments'>, job: string): { invoice: string; number: string; amount: number }[] {
+  const closed = closedOf(s, job)
+  if (!closed.length) return []
+  return closed.map((d) => ({ invoice: d.id, number: d.number!, amount: sum([usedOf(s, d), -paidOf(s.payments, d.id)]) })).filter((d) => d.amount > 0)
+}
+/** The live invoices that subtract money of this one, and how much. */
+export const usersOf = (s: Pick<State, 'invoices'>, d: Pick<Invoice, 'id' | 'job'>) => liveOf(s, d.job, 'work').filter((i) => i.paper?.credits.some((c) => c.invoice === d.id))
+export const usedOf = (s: Pick<State, 'invoices'>, d: Pick<Invoice, 'id' | 'job'>) => sum(usersOf(s, d).flatMap((i) => i.paper!.credits.filter((c) => c.invoice === d.id).map((c) => c.amount)))
+/** What closing a job does to its invoices: each unpaid one, and each one that subtracts it, or it would say that a deposit that nobody will pay covers it. The ones with money close, and the others are voided. The screen that asks and the action both take it from here. */
+export function closingOf(s: Pick<State, 'invoices' | 'payments'>, job: string): { closes: Invoice[]; voids: Invoice[] } {
+  const live = liveOf(s, job), owed = live.filter((i) => balanceOf(s.payments, i) > 0)
+  const stops = [...owed, ...live.filter((i) => !owed.includes(i) && i.paper?.credits.some((c) => owed.some((d) => d.id === c.invoice)))]
+  return { closes: stops.filter((i) => paidOf(s.payments, i.id) > 0), voids: stops.filter((i) => paidOf(s.payments, i.id) <= 0) }
+}
+
 export type Billing = 'none' | 'toBill' | 'owed' | 'late' | 'part' | 'paid'
 /** One word about the money of a job. What was asked for and not paid comes before what is left to ask for. A paid deposit is not a paid job. `part`: they paid a part, and nobody asks for the rest. */
 export function billingOf(s: Pick<State, 'estimates' | 'invoices' | 'payments'>, o: Pick<Order, 'id' | 'stage' | 'settled'>, today: Day): Billing {
   const states = liveOf(s, o.id).map((i) => invoiceState(s.payments, i, today))
   if (states.includes('late')) return 'late'
   if (states.some(isOwed)) return 'owed'
-  if (toBill(s, o)) return 'toBill'
+  if (toBill(s, o) || (!o.settled && o.stage !== 'cancelled' && gapsOf(s, o.id).length)) return 'toBill'
   if ((o.settled || o.stage === 'cancelled') && closedOf(s, o.id).some((i) => paidOf(s.payments, i.id) > 0)) return 'part'
   return liveOf(s, o.id, 'work').length ? 'paid' : 'none'
 }
@@ -86,9 +102,10 @@ export function leftToBill(s: Pick<State, 'estimates' | 'invoices'>, job: string
   const approved = approvedOf(s, job)
   return approved === null ? null : Math.max(0, sum([approved, -billedOf(s, job)]))
 }
-/** A finished job with money that the owner has not asked for: no invoice for the work yet, one without its number, or less than the approved price. The owner can say that nothing is left. */
-export function toBill(s: Pick<State, 'estimates' | 'invoices'>, o: Pick<Order, 'id' | 'stage' | 'settled'>): boolean {
+/** A finished job with money that the owner has not asked for: no invoice for the work yet, one without its number, less than the approved price, or money that is missing (`gapsOf`). The owner can say that nothing is left. */
+export function toBill(s: Pick<State, 'estimates' | 'invoices' | 'payments'>, o: Pick<Order, 'id' | 'stage' | 'settled'>): boolean {
   if (o.stage !== 'done' || o.settled) return false
+  if (gapsOf(s, o.id).length) return true
   const own = s.invoices.filter((i) => i.job === o.id && !i.void && i.kind === 'work')
   return own.some((i) => !i.sent) || (leftToBill(s, o.id) ?? (own.length ? 0 : 1)) > 0
 }
@@ -119,12 +136,12 @@ export function restsOf(s: Pick<State, 'estimates' | 'invoices'>, job: string) {
     return amount > 0 ? [{ job, kind: 'work' as const, amount, taxRate }] : []
   })
 }
-/** Everything that a screen says about the money of a job, with tax. `asked` is the total of its live invoices, `toAsk` is what no invoice asks for yet, and `left` is what the customer still has to pay. `paid` is all that came in, also on closed invoices, and `returned` is what went back out of it. */
+/** Everything that a screen says about the money of a job, with tax. `asked` is the total of its live invoices, `toAsk` is what no invoice asks for yet, with what is missing (`gapsOf`), and `left` is what the customer still has to pay. `paid` is all that came in, also on closed invoices, and `returned` is what went back out of it. */
 export function moneyOf(s: Pick<State, 'estimates'> & Bills, o: Pick<Order, 'id' | 'settled' | 'stage'>) {
   const live = liveOf(s, o.id), closed = closedOf(s, o.id), price = priceOf(s, o.id), all = [...live, ...closed]
   const paid = sum(all.map((i) => paidOf(s.payments, i.id))), returned = sum(all.map((i) => paidOf(s.refunds, i.id))), owed = sum(live.map((i) => balanceOf(s.payments, i))), asked = sum(live.map(toPayOf))
   const open = openDeposits(s, o.id), deposits = sum(open.map((d) => d.amount))
-  const toAsk = o.settled || o.stage === 'cancelled' ? 0 : Math.max(0, sum([...restsOf(s, o.id).map(totalOf), -deposits]))
+  const toAsk = o.settled || o.stage === 'cancelled' ? 0 : sum([Math.max(0, sum([...restsOf(s, o.id).map(totalOf), -deposits])), ...gapsOf(s, o.id).map((d) => d.amount)])
   const over = Math.max(0, sum([paid, -returned, -Math.max(price ?? 0, sum([...liveOf(s, o.id, 'work').map(totalOf), ...open.filter((d) => d.paid).map((d) => d.amount)]))]))
   return { price, paid, returned, owed, asked, toAsk, left: sum([owed, toAsk]), over }
 }

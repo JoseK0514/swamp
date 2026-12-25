@@ -57,7 +57,7 @@ export const loadJob = async (db: Db, company: string, job: string) => readable(
 
 /** Jobs that closed before $2, without a visit since then and without a comment that nobody in the office read. */
 const PAST = `past as materialized (select id from orders o where company = $1 and closed < $2 and not exists (select from visits v where v.company = $1 and v.job = o.id and v.report is not null and v.day >= $2) and not exists (select from notes n where n.company = $1 and n.job = o.id and n.unseen))`
-/** The ones of them where an owner still has something to do about money, or where something happened since $2. It says the same as toBill, balanceOf, openDeposits and approvedNow in src/domain/money.ts, and server/older.check.ts compares them. */
+/** The ones of them where an owner still has something to do about money, or where something happened since $2. It says the same as toBill, balanceOf, openDeposits, gapsOf and approvedNow in src/domain/money.ts, and server/older.check.ts compares them. */
 const LEFT = `${PAST},
   paid as materialized (select invoice, sum(amount) as amount from payments where company = $1 group by invoice),
   back as materialized (select invoice, sum(amount) as amount from refunds where company = $1 group by invoice),
@@ -67,9 +67,10 @@ const LEFT = `${PAST},
       bool_or(kind = 'work') as work, coalesce(sum(i.amount) filter (where kind = 'work'), 0) as billed
     from (select id, job, kind, amount, sent, (paper ->> 'total')::numeric as total, coalesce((select sum((c ->> 'amount')::numeric) from jsonb_array_elements(paper -> 'credits') as c), 0) as less from invoices where company = $1 and not void and job in (select id from past)) as i left join paid on paid.invoice = i.id left join back on back.invoice = i.id left join used on used.invoice = i.id group by job),
   agreed as materialized (select job, sum(amount) as amount from estimates e where company = $1 and answer = 'approved' and not exists (select from estimates x where x.company = $1 and x.job = e.job and x.answer = 'approved' and e.id = any(x.replaces)) group by job),
+  missing as materialized (select i.job from invoices i join used on used.invoice = i.id left join paid on paid.invoice = i.id where i.company = $1 and i.closed is not null and used.amount > coalesce(paid.amount, 0)),
   waits as materialized (
     select o.id from orders o left join bills b on b.job = o.id left join agreed a on a.job = o.id where o.company = $1 and o.id in (select id from past) and (
-      o.settled >= $2 or b.open or b.deposit or (o.stage = 'done' and o.settled is null and (b.work is not true or a.amount > b.billed))
+      o.settled >= $2 or b.open or b.deposit or (o.stage = 'done' and o.settled is null and (b.work is not true or a.amount > b.billed or o.id in (select job from missing)))
       or o.id in (select job from estimates where company = $1 and (unseen or sent is null or (answer is null and (until is null or until >= $2))))
       or o.id in (select job from notes where company = $1 and at >= $2)))`
 /** The jobs that $3 names, by their own id or by the one of anything in them. */

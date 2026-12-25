@@ -1,4 +1,4 @@
-import { approvedNow, closedOf, depositDue, estimateState, finishedOf, invoiceState, isOwed, leftToBill, liveOf, moneyOf, paidOf, pendingOf, sum, totalOf } from '../domain/money.ts'
+import { approvedNow, closedOf, depositDue, estimateState, finishedOf, gapsOf, invoiceState, isOwed, leftToBill, liveOf, moneyOf, paidOf, pendingOf, sum, totalOf } from '../domain/money.ts'
 import { linkOf, linkState } from '../domain/paper.ts'
 import { dayOf, zoneOf } from '../domain/time.ts'
 import type { Day, Estimate, Invoice, Lang, Order, State } from '../domain/types.ts'
@@ -103,7 +103,7 @@ export function standingOf({ lang, owner, today, short }: { lang: Lang; owner: S
     const m = moneyOf(owner, job), live = [...liveOf(owner, job.id), ...closedOf(owner, job.id)], owed = live.filter((i) => isOwed(invoiceState(owner.payments, i, today))).sort((a, b) => a.due!.localeCompare(b.due!))
     const waits = pendingOf(owner, job.id, today), last = approvedNow(owner, job.id).at(-1)
     if (m.price === null && !live.length) return waits ? { amount: usd(totalOf(waits)), waits: true, under: null, late: null, opens: { estimate: waits.id } } : null
-    const late = owed.find((i) => i.due! < today)?.due ?? null, about = owed[0] ?? closedOf(owner, job.id).at(-1) ?? (last ? null : live.at(-1)!)
+    const late = owed.find((i) => i.due! < today)?.due ?? null, about = owed[0] ?? closedOf(owner, job.id).find((i) => i.id === gapsOf(owner, job.id)[0]?.invoice) ?? closedOf(owner, job.id).at(-1) ?? (last ? null : live.at(-1)!)
     // An invoice can ask for more than the approved price, or be the only one that says a price, also after it closed.
     const closed = liveOf(owner, job.id, 'work').length || m.price !== null ? 0 : sum(closedOf(owner, job.id).map(totalOf))
     return { amount: usd(Math.max(m.price ?? 0, closed, sum([m.paid, m.left, -m.over]))), waits: false, under: paidLine(job), late, opens: about ? { invoice: about.id } : { estimate: last!.id } }
