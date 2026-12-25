@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import '@fontsource-variable/hanken-grotesk';
+/* Swamp is light only. Without this, the installed components turn half dark on a computer in dark mode. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
  * A cool gray canvas holds one white work surface. Color has jobs: green is the brand and the main button,
