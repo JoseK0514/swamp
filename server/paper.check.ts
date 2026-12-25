@@ -124,7 +124,7 @@ describe('an answer', () => {
   it('sends the owners one email without the amount, the name or the words', async () => {
     await ask(OPEN, answer({ answer: 'changes', name: 'Rose Example', said: 'PRIVATE WORDS', total }))
     expect(mails).toHaveLength(1)
-    expect([mails[0].to, mails[0].subject]).toEqual([['elena@example.com'], 'Swamp: E2026-002 changes requested / piden un cambio'])
+    expect([mails[0].to, mails[0].subject]).toEqual([['elena@example.com'], 'NEVORA Field: E2026-002 changes requested / piden un cambio'])
     expect(mails[0].text).toContain(site)
     expect(JSON.stringify(mails[0])).not.toMatch(new RegExp(`PRIVATE|Rose|\\$|${total}|${OPEN}|#`))
   })

@@ -13,11 +13,11 @@ const sendLink = (env: Env) => async (to: string, url: string) => {
   if (!mailer) return console.log(`Sign-in link for ${to}: ${url}`)
   const sent = mailer.send({
     to: [to],
-    subject: 'Swamp: your sign-in link / tu enlace para entrar',
-    text: `Open this link to sign in to Swamp. It lasts ${LINK_MINUTES} minutes and works once.\nAbre este enlace para entrar a Swamp. Dura ${LINK_MINUTES} minutos y sirve una sola vez.\n\n${url}\n\nIf you didn’t ask for it, ignore this email.\nSi no lo pediste, ignora este correo.`,
+    subject: 'NEVORA Field: your sign-in link / tu enlace para entrar',
+    text: `Open this link to sign in to NEVORA Field. It lasts ${LINK_MINUTES} minutes and works once.\nAbre este enlace para entrar a NEVORA Field. Dura ${LINK_MINUTES} minutos y sirve una sola vez.\n\n${url}\n\nIf you didn’t ask for it, ignore this email.\nSi no lo pediste, ignora este correo.`,
   })
   // Nobody waits for it. A failure or a delay in the answer would tell a stranger who works here.
-  waitUntil(sent.catch((error) => console.error('swamp: a sign-in email was not sent:', why(error))))
+  waitUntil(sent.catch((error) => console.error('nevora-field: a sign-in email was not sent:', why(error))))
 }
 
 /** Production uses its own domain. Any other branch uses the address that Vercel gives it. */
@@ -31,7 +31,7 @@ function basics(env: Env) {
   const site = address(env)
   // On Vercel nobody can enter without email, so a missing key stops everything at once and shows in the log.
   const missing = [!site && 'SITE_URL', ...['AUTH_SECRET', ...(env.VERCEL ? ['RESEND_API_KEY', 'EMAIL_FROM'] : [])].map((name) => !env[name] && name)].filter(Boolean)
-  if (missing.length) throw new Error(`swamp: missing ${missing.join(', ')}`)
+  if (missing.length) throw new Error(`nevora-field: missing ${missing.join(', ')}`)
   return { site: new URL(site!).origin, secret: env.AUTH_SECRET! }
 }
 export const siteAuth = (pool: pg.Pool, env: Env) => createAuth({ pool, ...basics(env), sendLink: sendLink(env) })
@@ -42,7 +42,7 @@ export const sitePaper = (env: Env) => ({
   tell: (mail: Mail) => {
     const mailer = resend(env)
     if (!mailer) return console.log(`Email for ${mail.to.join(', ')}\n${mail.subject}\n${mail.text}`)
-    waitUntil(mailer.send(mail).catch((error) => console.error('swamp: an email about an answer was not sent:', why(error))))
+    waitUntil(mailer.send(mail).catch((error) => console.error('nevora-field: an email about an answer was not sent:', why(error))))
   },
 })
 
@@ -59,7 +59,7 @@ function originalAddress(request: Request): Request {
 /** Every address under /api/auth. An error that the library lets through never reaches the visitor. */
 export const createAuthApi = (auth: Pick<Auth, 'handler'>) => async (request: Request): Promise<Response> => {
   try { return await auth.handler(originalAddress(request)) } catch (error) {
-    console.error('swamp:', why(error))
+    console.error('nevora-field:', why(error))
     return Response.json({ error: 'server' }, { status: 500, headers: { 'cache-control': 'no-store' } })
   }
 }

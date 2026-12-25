@@ -1,8 +1,8 @@
-# Swamp
+# NEVORA Field
 
 Software for small service companies in the United States, the mainland first. The owner tracks jobs on a board, with their due dates, tasks, visits, files, comments, estimates, invoices and payments. A manager runs every job without seeing money. An employee sees only their own jobs, without prices. It works in English and Spanish, and one database serves several companies.
 
-Swamp is the name of the software. Each business writes its own name in Settings.
+NEVORA Field is the name of the software. Each business writes its own name in Settings.
 
 ## Run it
 

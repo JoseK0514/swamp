@@ -121,7 +121,7 @@ function Company({ small }: { small?: boolean }) {
   const { view, switchCompany } = useStore()
   const { tx } = useLang()
   const many = view.companies.length > 1, settings = small && !!view.owner
-  const name = <><Logo className={small ? 'size-6' : undefined} /><span className="min-w-0 truncate text-sm font-semibold">{view.company || 'Swamp'}</span></>
+  const name = <><Logo className={small ? 'size-6' : undefined} /><span className="min-w-0 truncate text-sm font-semibold">{view.company || 'NEVORA Field'}</span></>
   if (!many && !settings) return <p className="flex min-h-11 min-w-0 items-center gap-2.5 px-2">{name}</p>
   return (
     <DropdownMenu>
@@ -171,7 +171,7 @@ function Frame() {
   const here = job || only ? 'jobs' : places.some(([p]) => p === screen) ? screen : 'today'
   // Two jobs in two tabs have two names, and so do the pages in the history.
   const title = [job ? view.orders.find((o) => o.id === job)?.title : places.find(([p]) => p === here)![1], view.company].filter(Boolean).join(', ')
-  useEffect(() => { document.title = title; return () => { document.title = 'Swamp' } }, [title])
+  useEffect(() => { document.title = title; return () => { document.title = 'NEVORA Field' } }, [title])
   const who = `${view.companyId} ${view.me.id}`
   return (
     <div className="flex min-h-dvh flex-col md:h-dvh md:overflow-hidden">

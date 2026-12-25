@@ -34,7 +34,7 @@ export const guard = (work: (request: Request) => Promise<object>) => async (req
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, error.status)
     // The message only. Database errors can carry private details in other fields.
-    console.error('swamp:', error instanceof Error ? error.message : 'unknown error')
+    console.error('nevora-field:', error instanceof Error ? error.message : 'unknown error')
     return json({ error: 'server' }, 500)
   }
 }
@@ -92,7 +92,7 @@ export const createWorkApi = (pool: pg.Pool, auth: Session, clock = Date.now, st
     }
     const { me, result, state } = (await change(pool, caller, action, at)) ?? signedOut()
     // Only after the row is gone for good. The person does not wait for a retry: sending it again removes it again.
-    if (action.do === 'removeFile' && result.ok) await storage?.remove(`${caller.company}/${action.id}`).catch((error) => console.error('swamp: a removed file is still stored:', error instanceof Error ? error.message : 'unknown error'))
+    if (action.do === 'removeFile' && result.ok) await storage?.remove(`${caller.company}/${action.id}`).catch((error) => console.error('nevora-field: a removed file is still stored:', error instanceof Error ? error.message : 'unknown error'))
     return reply(at, state, me, caller, result.ok ? undefined : result.problem)
   })
 

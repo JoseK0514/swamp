@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import '@fontsource-variable/hanken-grotesk';
-/* Swamp is light only. Without this, the installed components turn half dark on a computer in dark mode. */
+/* NEVORA Field is light only. Without this, the installed components turn half dark on a computer in dark mode. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*

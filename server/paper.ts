@@ -31,7 +31,7 @@ const SAID = {
 function newsOf(s: State, e: Estimate, site: string): Mail | null {
   const to = s.people.flatMap((p) => (p.role === 'owner' && p.active && p.email ? [p.email] : [])), said = SAID[e.answer as keyof typeof SAID]
   return to.length ? {
-    to, subject: `Swamp: ${e.number} ${said.subject}`,
+    to, subject: `NEVORA Field: ${e.number} ${said.subject}`,
     text: `The customer ${said.en} estimate ${e.number}.\nEl cliente ${said.es} el estimado ${e.number}.\n\nSign in to see it: ${site}\nEntra para verlo: ${site}`,
   } : null
 }
@@ -75,6 +75,6 @@ export const createPaperApi = (pool: pg.Pool, { site, secret, tell }: Site, cloc
       return { reply, news: after !== before ? newsOf(after, after.estimates.find((e) => e.id === link.estimate)!, site) : null }
     })
     // The answer is saved. Whatever happens to the email, the customer reads that it arrived.
-    if (news) try { await tell(news) } catch (error) { console.error('swamp: an email about an answer was not sent:', error instanceof Error ? error.message : 'unknown error') }
+    if (news) try { await tell(news) } catch (error) { console.error('nevora-field: an email about an answer was not sent:', error instanceof Error ? error.message : 'unknown error') }
     return reply
   })

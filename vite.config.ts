@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { workApi } from './server/dev.ts'
 
-const about = 'Working preview of Swamp, job software for small service companies, in Spanish and English. The owner tracks jobs on a board, with estimates, visits, tasks, invoices and payments. An employee sees only their own jobs, without prices, and writes visit reports with photos. All data is made up.'
+const about = 'Working preview of NEVORA Field, job software for small service companies, in Spanish and English. The owner tracks jobs on a board, with estimates, visits, tasks, invoices and payments. An employee sees only their own jobs, without prices, and writes visit reports with photos. All data is made up.'
 // The example is one file, so the icons beside it are left out.
 const describe = { name: 'describe-demo', transformIndexHtml: (html: string) => ({ html: html.replace(/ *<link rel="(apple-touch-icon|manifest)".*\n/g, ''), tags: [{ tag: 'meta', attrs: { name: 'claude:search', content: about }, injectTo: 'head' as const }] }) }
 

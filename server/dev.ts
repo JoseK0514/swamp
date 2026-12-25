@@ -30,7 +30,7 @@ type Api = (r: Request) => Promise<Response>
 
 /** Files for the temporary database, in a folder that goes away with it. */
 function temporaryFiles() {
-  const folder = mkdtempSync(join(tmpdir(), 'swamp-files-'))
+  const folder = mkdtempSync(join(tmpdir(), 'nevora-field-files-'))
   process.once('exit', () => rmSync(folder, { recursive: true, force: true }))
   return diskStorage(folder, '/api/disk', randomBytes(32).toString('hex'))
 }

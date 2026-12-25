@@ -1,4 +1,4 @@
-# Swamp
+# NEVORA Field
 
 For small service companies anywhere in the United States. The mainland comes first. Puerto Rico is supported, never assumed.
 
@@ -22,7 +22,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 ## Rules
 
 - This repository is public. Use made-up people, places and amounts only. No client data, keys, account names or project ids. The example is in English, with mainland addresses and 555-01xx phones.
-- Swamp is the software. The business has its own name in Settings, and its papers show only that one.
+- NEVORA Field is the software. The business has its own name in Settings, and its papers show only that one.
 - There are three roles: `owner`, `manager` (Encargado / Manager) and `crew`. `may` in `src/domain/actions.ts` lists what each one may do. `runs(me)` means an owner or a manager. Something about money, people, settings or cancelling asks for `owner`.
 - A manager and the crew never receive prices, private notes, estimates, invoices, payments, private comments or private files. That includes history lines, search, file names, counts and error messages. `viewFor` writes their copy field by field. Test any new field in `server/api.check.ts`, for both.
 - "Today" and every stored day are the company's, from `nowFor` and its `zone`. Never use the zone of the server or the phone. `ZONES` in `src/domain/types.ts` is the list, and `view.zone` is for showing hours.

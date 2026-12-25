@@ -56,7 +56,7 @@ describe('the paper', () => {
   it('subtracts the deposit without saying that it was paid', () => {
     const p = says(paper('sent', bill, 'invoice'))
     expect(p).toContain('|Total|$1,350.00|Deposit, invoice 2026-014|-$400.00|To pay|$950.00|')
-    expect(p).not.toMatch(/received|paid|in full|Swamp/i)
+    expect(p).not.toMatch(/received|paid|in full|Nevora/i)
   })
   it('has the phone once, and asks how to pay only while something is left', () => {
     expect(says(paper('pending')).match(/555.0100/g)).toHaveLength(1)

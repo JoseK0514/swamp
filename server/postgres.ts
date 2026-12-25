@@ -29,7 +29,7 @@ const freePort = () =>
 /** Starts an empty database with the tables from db/. stop() removes it. */
 export async function startPostgres() {
   const bin = binaries()
-  const folder = mkdtempSync(join(tmpdir(), 'swamp-db-'))
+  const folder = mkdtempSync(join(tmpdir(), 'nevora-field-db-'))
   const port = await freePort()
   // Postgres refuses to run as root.
   const root = process.getuid?.() === 0
