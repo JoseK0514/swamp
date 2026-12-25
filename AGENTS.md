@@ -99,6 +99,8 @@ Everything that arrives, waits, changes or leaves uses one of these. Do not writ
 | A button works, or it worked | `Button`. Return the promise from `onClick`, and `true` in it shows a check for a moment. A form uses `busy` and `done`. It never changes its size. |
 | Something worked | `Done`, with `big` for a finished paper, a payment or an answer. A message has the small one already. The words say it too. |
 | Something is on its way | `WaitRows`, `WaitPaper`, `WaitJob`, `WaitBoard` or `WaitPage` in `src/ui/Waiting.tsx`, with `says` for a screen reader. They stay hidden for the first moment. When a page changes its shape, change its outline. |
+| The first opening | `vite.config.ts` writes the outlines into the HTML. `public/inside.js` shows the app's only on a phone that somebody of a company used, and `WaitDoor`, the sign-in card, to everybody else. `since()` lets the program go on with the same outline. |
+| The customer answers | The bar at the bottom of `src/customer/CustomerPage.tsx`. The form and the confirmation open in it, over the paper, which does not move. |
 | A line, a notice or a part opens, closes or changes its height | `<Grow>{wrong && <p>…</p>}</Grow>` in `src/ui/flow.tsx`. It stays in its place, and only what is inside comes and goes. `show` brings it into view. |
 | Rows arrive, leave or change places | `Rows`, or `Flow` without the card. Each child needs its key. In a table, `Places` around the rows. |
 | A row changed in its place | `useSettle(value)` as its `ref`. |

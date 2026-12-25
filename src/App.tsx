@@ -1,6 +1,7 @@
-import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CircleNotchIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import signature from './assets/nevora-field.svg'
 import { Button as Base } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -28,7 +29,7 @@ import { Icon } from './ui/Icon'
 import { Button } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
 import { leftBy, useScreen } from './ui/place'
-import { FRAME, WaitFrame, WaitJob, WaitPage } from './ui/Waiting'
+import { FRAME, inside, since, WaitDoor, WaitFrame, WaitJob, WaitPage } from './ui/Waiting'
 
 // The frame follows Dashboard Shell, 21st.dev/@isaiahbjork/components/app-dashboard-shell: a side bar on a wide screen, a bar near the thumb on a phone.
 
@@ -44,7 +45,7 @@ function DemoBar() {
   }
   return (
     <div className="flex h-9 shrink-0 items-center justify-center gap-x-3 bg-ink px-4 text-xs text-white">
-      <span className="truncate max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
+      <span className="min-w-0 leading-tight max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
       <label className="flex items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
         <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={asCustomer ? 'customer' : view.me.id} onChange={(e) => see(e.target.value)}>
           <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="dana">{tx('Dana, encargada', 'Dana, manager')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option><option value="customer">{tx('Cliente', 'Customer')}</option>
@@ -77,7 +78,7 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
         <DialogTitle className="sr-only">{tx('Buscar', 'Search')}</DialogTitle>
         <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
           <CommandInput placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base md:text-sm" />
-          <CommandList label={tx('Resultados', 'Results')} className="max-h-[60dvh]">
+          <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
             <CommandEmpty>{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
             <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>
             <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
@@ -91,17 +92,30 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
   )
 }
 
+/** With large text the buttons at the top leave their room to the name of the business. */
+const LARGE = 'max-[19rem]:pointer-coarse:size-8'
+
 function Account({ small }: { small?: boolean }) {
   const { view, signOut } = useStore()
   const { lang, setLang, tx } = useLang()
+  const [open, setOpen] = useState(false), [leaving, setLeaving] = useState(false)
+  // The menu stays with its item at work, because leaving needs an answer. Without one, the person is still inside and the menu closes to say it.
+  const leave = async () => {
+    if (leaving) return
+    setLeaving(true)
+    if (await signOut!()) return
+    setLeaving(false)
+    setOpen(false)
+    toast.error(tx('Sin conexión. Inténtalo otra vez.', 'No connection. Try again.'), { duration: 8000 })
+  }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>{small ? <Base variant="ghost" size="icon" aria-label={tx('Tu cuenta', 'Your account')}><Face id={view.me.id} className="size-7" /></Base>
+    <DropdownMenu open={open} onOpenChange={(on) => { if (!leaving) setOpen(on) }}>
+      <DropdownMenuTrigger asChild>{small ? <Base variant="ghost" size="icon" className={LARGE} aria-label={tx('Tu cuenta', 'Your account')}><Face id={view.me.id} className="size-7" /></Base>
         : <button type="button" className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-ink/5"><Face id={view.me.id} className="size-7" /><span className="min-w-0 grow truncate font-medium">{view.me.name}</span><CaretUpDownIcon aria-hidden="true" className="size-4 text-soft" /></button>}</DropdownMenuTrigger>
-      <DropdownMenuContent align={small ? 'end' : 'start'} side={small ? 'bottom' : 'top'} className="min-w-56">
+      <DropdownMenuContent align={small ? 'end' : 'start'} side={small ? 'bottom' : 'top'} className="min-w-[min(14rem,calc(100vw-1rem))]">
         <DropdownMenuItem lang={lang === 'es' ? 'en' : 'es'} onSelect={() => setLang(lang === 'es' ? 'en' : 'es')}><TranslateIcon />{lang === 'es' ? 'English' : 'Español'}</DropdownMenuItem>
         {small && view.owner && <DropdownMenuItem onSelect={() => { location.hash = 'settings' }}><Icon name="settings" />{tx('Ajustes', 'Settings')}</DropdownMenuItem>}
-        {signOut && <DropdownMenuItem onSelect={() => void signOut()}><SignOutIcon />{tx('Cerrar sesión', 'Sign out')}</DropdownMenuItem>}
+        {signOut && <DropdownMenuItem aria-busy={leaving || undefined} onSelect={(e) => { e.preventDefault(); void leave() }}>{leaving ? <CircleNotchIcon className="animate-spin" /> : <SignOutIcon />}{tx('Cerrar sesión', 'Sign out')}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -109,15 +123,15 @@ function Account({ small }: { small?: boolean }) {
 
 /** The name of the business. It opens the other ones, and on a phone the settings too. */
 function Company({ small }: { small?: boolean }) {
-  const { view, switchCompany } = useStore()
+  const { view, switchCompany, opening } = useStore()
   const { tx } = useLang()
   const many = view.companies.length > 1, settings = small && !!view.owner
-  const name = <><Logo className={small ? 'size-6' : undefined} /><span className="min-w-0 truncate text-sm font-semibold">{view.company || 'NEVORA Field'}</span></>
+  const name = <><Logo className={small ? 'size-6 max-[19rem]:hidden' : undefined} /><span className="min-w-0 py-1 text-sm font-semibold break-words">{opening?.company || view.company || 'NEVORA Field'}</span></>
   if (!many && !settings) return <p className="flex min-h-11 min-w-0 items-center gap-2.5 px-2">{name}</p>
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild><button type="button" className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-left hover:bg-ink/5 md:w-full">{name}<span className="sr-only">. {settings ? tx('Negocio y ajustes', 'Business and settings') : tx('Cambiar de negocio', 'Switch business')}</span><CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-soft md:ml-auto" /></button></DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
+      <DropdownMenuTrigger asChild><button type="button" className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-left hover:bg-ink/5 md:w-full">{name}<span className="sr-only">. {settings ? tx('Negocio y ajustes', 'Business and settings') : tx('Cambiar de negocio', 'Switch business')}</span><CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-soft max-[19rem]:hidden md:ml-auto" /></button></DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-[min(14rem,calc(100vw-1rem))]">
         {many && view.companies.map((c) => <DropdownMenuItem key={c.id} onSelect={() => c.id !== view.companyId && switchCompany(c.id)}><span className="grow">{c.name}</span>{c.id === view.companyId && <CheckIcon weight="bold" className="text-brand" />}</DropdownMenuItem>)}
         {many && settings && <DropdownMenuSeparator />}
         {settings && <DropdownMenuItem onSelect={() => { location.hash = 'settings' }}><Icon name="settings" />{tx('Ajustes', 'Settings')}</DropdownMenuItem>}
@@ -126,8 +140,14 @@ function Company({ small }: { small?: boolean }) {
   )
 }
 
+/** There is no connection, in the place of the page that did not come. */
+function NoPage({ retry }: { retry: () => Promise<unknown> }) {
+  const { tx } = useLang()
+  return <div className="arrive grid justify-items-center gap-4 px-4 pt-[24dvh]"><p role="alert" className="text-soft">{tx('Sin conexión.', 'No connection.')}</p><Button look="main" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button></div>
+}
+
 function Frame() {
-  const { view } = useStore()
+  const { view, opening } = useStore()
   const { tx } = useLang()
   const now = useScreen(), { screen } = now
   const main = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null)
@@ -164,14 +184,13 @@ function Frame() {
   const only = screen.match(/^jobs-(\w+)$/)?.[1]
   const here = job || only ? 'jobs' : places.some(([p]) => p === screen) ? screen : 'today'
   // Two jobs in two tabs have two names, and so do the pages in the history.
-  const title = [job ? view.orders.find((o) => o.id === job)?.title : places.find(([p]) => p === here)![1], view.company].filter(Boolean).join(', ')
+  const title = [job ? view.orders.find((o) => o.id === job)?.title : places.find(([p]) => p === here)![1], opening?.company || view.company].filter(Boolean).join(', ')
   useEffect(() => { document.title = title; return () => { document.title = 'NEVORA Field' } }, [title])
   const who = `${view.companyId} ${view.me.id}`
   return (
-    <div className={FRAME.page}>
-      {DEMO && <DemoBar />}
+    <>
       <div className={FRAME.grid}>
-        <div className={FRAME.top}><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
+        <div className={FRAME.top}><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" className={LARGE} aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
         <div className={FRAME.side}>
           <Company />
           <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
@@ -181,41 +200,39 @@ function Frame() {
           <div className="mt-auto"><Account /></div>
         </div>
         <main id="main" ref={main} className={FRAME.main}>
-          {/* Each page arrives, and its bar only changes its words (styles.css). */}
-          <div key={job ? `job ${job}` : only ? screen : here} data-page data-returning={now.back || undefined} className="contents">{job ? <JobPage key={`${job} ${view.me.role}`} id={job} paper={paper} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}</div>
+          {/* Another company leaves the frame where it is. Each page arrives, and its bar only changes its words (styles.css). */}
+          {opening ? opening.failed ? <NoPage retry={opening.retry} /> : <WaitPage says={tx('Abriendo tus trabajos', 'Opening your jobs')} /> : <div key={job ? `job ${job}` : only ? screen : here} data-page data-returning={now.back || undefined} className="contents">{job ? <JobPage key={`${job} ${view.me.role}`} id={job} paper={paper} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}</div>}
         </main>
       </div>
       {/* Each place is as wide as its word. The words grow with the person's text size until the bar is full. */}
       <nav ref={bar} aria-label={tx('Secciones', 'Sections')} className={FRAME.bar}>
         {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className={`${FRAME.place} text-soft -outline-offset-2 transition-colors aria-[current]:text-brand`}><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="whitespace-nowrap px-0.5">{name}</span></a>)}
       </nav>
-      <Finder open={finding} onClose={() => setFinding(false)} onCustomer={setCustomer} onTodo={setTodo} />
+      <Finder open={finding && !opening} onClose={() => setFinding(false)} onCustomer={setCustomer} onTodo={setTodo} />
       {todo && <TodoSheet key={todo.id} todo={todo} onClose={() => setTodo(null)} />}
       {customer && <CustomerSheet key={customer} id={customer} onClose={() => setCustomer(null)} />}
       <Toaster label={tx('Avisos', 'Notifications')} />
-    </div>
+    </>
   )
 }
 
-/** Somebody of the company was here before, so the app is what comes. Anybody else may have to sign in first. */
-const known = () => { try { return localStorage.getItem('inside') !== null } catch { return false } }
-function Waiting({ failed, retry }: { failed: boolean; retry: () => Promise<void> }) {
+function Waiting({ failed, retry }: { failed: boolean; retry: () => Promise<unknown> }) {
   const { tx } = useLang()
   const says = tx('Abriendo tus trabajos', 'Opening your jobs'), at = location.hash.slice(1)
   // The outline of the HTML was already there. This one goes on from the same moment.
-  const [since] = useState(() => ({ '--since': `${-Math.round(performance.now())}ms` }) as CSSProperties)
-  if (!failed && known()) return <WaitFrame style={since}>{at.startsWith('job-') ? <WaitJob says={says} /> : <WaitPage says={says} board={at === 'jobs' && !remembered()} />}</WaitFrame>
-  return <main className="grid min-h-dvh place-content-center justify-items-center gap-4 p-4"><Logo className="size-10" /><p role="status" className={failed ? 'arrive text-soft' : 'wait text-soft'}>{failed ? tx('Sin conexión.', 'No connection.') : says}</p>{failed && <Button look="main" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button>}</main>
+  const [style] = useState(since)
+  if (inside()) return <WaitFrame style={style} still={failed}>{failed ? <NoPage retry={retry} /> : at.startsWith('job-') ? <WaitJob says={says} /> : <WaitPage says={says} board={at === 'jobs' && !remembered()} />}</WaitFrame>
+  return <WaitDoor logo={signature} says={says} style={style}>{failed && <div className="arrive"><p role="alert" className="mb-5">{tx('Sin conexión.', 'No connection.')}</p><Button look="main" className="w-full" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button></div>}</WaitDoor>
 }
 
-/** The example also shows what a customer sees, in place of the app. */
+/** The example also shows what a customer sees, in place of the app. Its bar stays while the person changes. */
 function Example() {
   const { asCustomer } = useStore()
-  return asCustomer ? <div className="flex min-h-dvh flex-col"><DemoBar /><Papers /></div> : <Frame />
+  return <div className={asCustomer ? 'flex min-h-dvh flex-col' : FRAME.page}><DemoBar />{asCustomer ? <Papers /> : <Frame />}</div>
 }
 
 export const App = () => (
   <TooltipProvider delayDuration={300}>{DEMO ? <DemoStore><Example /></DemoStore> : (
-    <LiveStore door={(enter) => <SignIn onDone={enter} />} waiting={(failed, retry) => <Waiting failed={failed} retry={retry} />}><Frame /></LiveStore>
+    <LiveStore door={(enter) => <SignIn onDone={enter} />} waiting={(failed, retry) => <Waiting failed={failed} retry={retry} />}><div className={FRAME.page}><Frame /></div></LiveStore>
   )}</TooltipProvider>
 )

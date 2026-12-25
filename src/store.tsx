@@ -30,7 +30,10 @@ interface Store {
   fileUrl: (id: string) => string
   /** To another one of view.companies. Ids mean something else there, so it opens the first page. */
   switchCompany: (id: string) => void
-  signOut?: () => Promise<void>
+  /** False when there was no connection. */
+  signOut?: () => Promise<boolean>
+  /** Another company is on its way. What `view` has is still the one before: only its names may show. */
+  opening?: { company: string; failed: boolean; retry: () => Promise<unknown> }
   /** The example preview only: look at it as another person, or as the customer. */
   become?: (id: string) => void
   /** The example preview only: what the customers received. */
@@ -130,12 +133,14 @@ async function call(company: string | null, path: string, init?: RequestInit, se
   } catch { return 'offline' }
 }
 
-export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => void) => ReactNode; waiting: (failed: boolean, retry: () => Promise<void>) => ReactNode }) {
+export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => Promise<void>) => ReactNode; waiting: (failed: boolean, retry: () => Promise<unknown>) => ReactNode }) {
   const [reply, draw] = useState<Reply | null>(null)
   const newest = useRef<Reply | null>(null)
   const setReply = useCallback((r: Reply | null) => { newest.current = r; draw(r) }, [])
   const [out, setOut] = useState(false)
   const [failed, setFailed] = useState(false)
+  /** The company that somebody asked for, until it comes. */
+  const [next, setNext] = useState<string | null>(null)
   /** Counts requests, so a slow old answer never replaces a newer one or signs anybody out. */
   const turn = useRef(0)
   /** Changes on their way. A reading that starts meanwhile could show the time before them, so it waits for the last one. */
@@ -148,11 +153,11 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
     if (r === 'signed-out' && last) { setOut(true); setReply(null) }
     if (typeof r === 'string') return r
     // An upload can end after somebody went to another company.
-    if (last && (company.current ?? r.view.companyId) === r.view.companyId) { company.current = r.view.companyId; setReply(r) }
+    if (last && (company.current ?? r.view.companyId) === r.view.companyId) { company.current = r.view.companyId; setReply(r); setNext(null); setOut(false) }
     return r.problem ?? null
   }, [setReply])
   const refresh = useCallback(async () => {
-    if (changes.current.going) return void (changes.current.again = true)
+    if (changes.current.going) { changes.current.again = true; return null }
     const mine = ++turn.current
     let r = await call(company.current, '/api/work')
     // Perhaps they only left the company that this phone remembers. Ids mean something else in the next one.
@@ -163,7 +168,9 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
       if (typeof r !== 'string') location.hash = 'today'
     }
     // Until the answer comes, a page without a connection still says so, and its button works.
-    setFailed(receive(mine, r) === 'offline')
+    const failure = receive(mine, r)
+    setFailed(failure === 'offline')
+    return failure
   }, [receive])
   useEffect(() => {
     void refresh()
@@ -209,6 +216,8 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
         if (typeof r === 'string') return r
         // A change on its way brings a newer view than this one.
         if (changes.current.going) { changes.current.again = true; return null }
+        // Somebody went to another company meanwhile, and that one is on its way.
+        if (r.view.companyId !== company.current) return null
         return receive<never>(++turn.current, r)
       }
       return { done: done.then(end), stop }
@@ -217,21 +226,32 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
     switchCompany: (id: string) => {
       company.current = id
       remembered.set(id)
-      setReply(null)
+      setNext(id)
+      setFailed(false)
       location.hash = 'today'
       changes.current = { going: 0, again: false }
       void refresh()
     },
     signOut: async () => {
       const r = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
-      if (r?.ok) { try { localStorage.removeItem('inside') } catch { /* It was never there. */ } turn.current++; company.current = null; remembered.set(null); setReply(null); setOut(true) }
+      if (!r?.ok) return false
+      try { localStorage.removeItem('inside') } catch { /* It was never there. */ }
+      turn.current++
+      company.current = null
+      remembered.set(null)
+      setReply(null)
+      setNext(null)
+      setOut(true)
+      return true
     },
   }), [receive, refresh, change, turnedAway, setReply])
 
   // The customer's page of this browser does not count a tap by somebody of the company.
   useEffect(() => { try { if (reply) localStorage.setItem('inside', '1') } catch { /* Without storage it counts. */ } }, [reply])
 
-  if (out) return door(() => { setOut(false); void refresh() })
+  // The sign-in page stays, with its button at work, until there is something to show in its place.
+  if (out) return door(async () => { if (await refresh() === 'offline') setOut(false) })
   if (!reply) return waiting(failed, refresh)
-  return <Context value={{ today: reply.today, view: reply.view, ...rest }}>{children}</Context>
+  const opening = next ? { company: reply.view.companies.find((c) => c.id === next)?.name ?? '', failed, retry: refresh } : undefined
+  return <Context value={{ today: reply.today, view: reply.view, opening, ...rest }}>{children}</Context>
 }

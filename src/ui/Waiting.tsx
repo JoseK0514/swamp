@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '../lib/utils.ts'
 
 // The outlines of what is on its way, with the sizes of the real thing, so nothing moves when it arrives. `.wait` in styles.css hides each one for a moment: a fast answer never shows it.
-// They use no hooks and nothing of the app, because vite.config.ts also writes two of them into the HTML, for before the program itself arrives.
+// They use no hooks and nothing of the app, because vite.config.ts also writes three of them into the HTML, for before the program itself arrives.
 
 const Bone = ({ className }: { className: string }) => <span className={cn('block max-w-full rounded-sm bg-ink/8', className)} />
 /** A line of text: the bar is thinner than its line, which keeps the height of the words. */
@@ -54,42 +54,67 @@ export const WaitPage = ({ says, board }: { says?: string; /** On a wide screen 
   </Waits>
 )
 
-/** A finished paper, for the customer's page and for a sheet. */
+/** A line of a finished paper. */
+const Said = ({ className, end }: { className: string; /** At the right, like an amount. */ end?: boolean }) => <Words line={cn('h-[1.375rem]', end && 'justify-end')} className={className} />
+const Big = ({ className }: { className: string }) => <span className="flex h-[1.2em] items-center"><Bone className={cn('h-4', className)} /></span>
+/** A finished paper, for the customer's page and for a sheet. It has the parts of ui/PaperDoc.tsx, so `.paper` in styles.css gives it the same sizes. */
 export const WaitPaper = ({ says }: { says?: string }) => (
-  <Waits says={says}><div className="paper">
-    <div className="flex justify-between gap-4"><div className="grow"><Words line="h-7" className="h-4 w-44" /><Words className="w-32" /><Words className="w-28" /></div><div><Words className="w-16" /><Words line="h-7" className="h-4 w-24" /></div></div>
-    <div className="grid grid-cols-2 gap-x-8 gap-y-5 border-t-2 border-line pt-5">{['w-28', 'w-36', 'w-20', 'w-24'].map((w) => <div key={w}><Words className="w-14" /><Words className={w} /></div>)}</div>
-    <div>{['w-3/5', 'w-2/5', 'w-1/3'].map((w) => <div key={w} className="flex justify-between gap-4 border-b border-line py-2.5"><span className="grow"><Words className={w} /></span><Words className="w-16" /></div>)}</div>
+  <Waits says={says}><div className="paper [--ink:var(--border)]!">
+    <header><div><p className="company"><Big className="w-44" /></p><Said className="w-40" /><div className="sm:hidden"><Said className="w-32" /></div><Said className="w-28" /></div><p className="number sm:*:justify-end"><Said className="w-16" /><strong className="sm:*:justify-end"><Big className="w-24" /></strong></p></header>
+    <dl><div className="wide">{['w-14', 'w-36', 'w-24', 'w-44'].map((w) => <Said key={w} className={w} />)}</div><div className="wide"><Said className="w-16" /><Said className="w-32" /></div>{['w-10', 'w-16'].map((w) => <div key={w}><Said className={w} /><Said className="w-24" /></div>)}</dl>
+    <table><thead><tr><th><Said className="w-20" /></th><th><Said end className="w-10" /></th></tr></thead><tbody><tr><td><Said className="w-40" /><Said className="w-28" /></td><td><Said end className="w-16" /></td></tr></tbody><tbody className="sums"><tr className="total"><th><Said className="w-12" /></th><td><Said end className="w-20" /></td></tr></tbody></table>
   </div></Waits>
 )
 /** The customer's page before its paper: the sentence that says where it stands, and the paper. */
-export const WaitCustomer = ({ says }: { says?: string }) => <><Waits says={says}><span className="flex h-8 items-center"><Bone className="h-5 w-72" /></span></Waits><WaitPaper /></>
+export const WaitCustomer = ({ says }: { says?: string }) => <><Waits says={says}><span className="flex h-8 items-center"><Bone className="h-5 w-72" /></span><Words line="mt-1 h-6" className="w-44" /></Waits><WaitPaper /></>
+/** The company and the number, in the bar over them. */
+export const WaitCompany = () => <Waits><Words line="h-[1.375rem]" className="w-32" /><Words className="w-28" /></Waits>
 
 /** The classes of the frame of the app (App.tsx), so its outline is the same one. */
 export const FRAME = {
   page: 'flex min-h-dvh flex-col md:h-dvh md:overflow-hidden',
   grid: 'flex min-h-0 grow flex-col md:grid md:grid-cols-[14.5rem_minmax(0,1fr)]',
-  top: 'flex h-13 shrink-0 items-center justify-between gap-2 bg-white px-2 md:hidden',
+  top: 'flex min-h-13 shrink-0 items-center justify-between gap-2 bg-white px-2 md:hidden',
   side: 'hidden min-h-0 flex-col gap-1 overflow-y-auto p-3 md:flex',
   main: 'relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card',
   bar: 'fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden',
   place: 'grid min-h-15 flex-1 place-content-center justify-items-center gap-0.5 text-[min(0.75rem,5vw)] font-medium',
 }
-/** The frame while the first answer comes. Nobody knows yet who is looking, so it has no names. */
-export const WaitFrame = ({ children, style }: { children?: ReactNode; style?: CSSProperties }) => (
+/** The frame while the first answer comes. Nobody knows yet who is looking, so it has no names. `still`: nothing is on its way, and it says so in `children`. */
+export const WaitFrame = ({ children, style, still }: { children?: ReactNode; style?: CSSProperties; still?: boolean }) => (
   <div className={FRAME.page} style={style}>
     <div className={FRAME.grid}>
-      <div className={FRAME.top}><Waits className="flex grow items-center justify-between px-2"><Words className="w-36" /><Bone className="size-7 rounded-full" /></Waits></div>
-      <div className={FRAME.side}><Waits><div className="flex min-h-11 items-center gap-2.5 px-2"><Bone className="size-7 rounded-md" /><Bone className="h-2.5 w-28" /></div><div className="mt-3 mb-4 h-9 rounded-md bg-white shadow-card" />{['w-14', 'w-10', 'w-20', 'w-24', 'w-14'].map((w, i) => <div key={i} className="mb-0.5 flex h-9 items-center gap-2.5 px-2.5"><Bone className="size-[1.125rem]" /><Bone className={cn('h-2.5', w)} /></div>)}</Waits></div>
+      <div className={FRAME.top}>{!still && <Waits className="flex grow items-center justify-between px-2"><Words className="w-36" /><Bone className="size-7 rounded-full" /></Waits>}</div>
+      <div className={FRAME.side}>{!still && <Waits><div className="flex min-h-11 items-center gap-2.5 px-2"><Bone className="size-7 rounded-md" /><Bone className="h-2.5 w-28" /></div><div className="mt-3 mb-4 h-9 rounded-md bg-white shadow-card" />{['w-14', 'w-10', 'w-20', 'w-24', 'w-14'].map((w, i) => <div key={i} className="mb-0.5 flex h-9 items-center gap-2.5 px-2.5"><Bone className="size-[1.125rem]" /><Bone className={cn('h-2.5', w)} /></div>)}</Waits>}</div>
       <main id="main" className={FRAME.main}>{children}</main>
     </div>
-    <div className={FRAME.bar}>{[0, 1, 2, 3, 4].map((i) => <Waits key={i} className={FRAME.place}><Bone className="size-6 rounded-md" /><Words line="h-[1.375rem]" className="w-8" /></Waits>)}</div>
+    <div className={FRAME.bar}>{[0, 1, 2, 3, 4].map((i) => <Waits key={i} className={cn(FRAME.place, still && 'invisible')}><Bone className="size-6 rounded-md" /><Words line="h-[1.375rem]" className="w-8" /></Waits>)}</div>
   </div>
 )
+/** The page of somebody who may have to sign in (SignIn.tsx). Its top stays in the same place whatever it says, so nothing goes up or down. */
+export const DOOR = {
+  page: 'min-h-dvh px-4 pt-[18dvh] pb-4 max-[19rem]:pt-4 [@media(max-height:560px)]:pt-4',
+  card: 'mx-auto w-full max-w-sm rounded-xl border border-transparent bg-white p-6 shadow-card sm:p-8',
+}
+/** `logo` is the address of the signature, a different one in each build. Without children it is the outline of the form. */
+export const WaitDoor = ({ logo, says, style, children }: { logo: string; says?: string; style?: CSSProperties; children?: ReactNode }) => (
+  <main className={DOOR.page} style={style}><div className={DOOR.card}>
+    {/* The file has room around it. This puts the Flag in line with the words below. A phone that does not show this page does not ask for it. */}
+    <img src={logo} alt="NEVORA Field" width="1310" height="336" loading="lazy" className="-mt-3 -ml-[2.4%] mb-4 h-auto w-[90%]" />
+    {children || <Waits says={says}><span className="mb-5 flex h-8 items-center"><Bone className="h-5 w-56" /></span><Words line="mb-1.5 h-3.5" className="w-20" /><Bone className="h-10 w-full rounded-md md:h-9 pointer-coarse:h-11" /><Bone className="mt-5 h-9 w-full rounded-md pointer-coarse:h-11" /><div className="mt-5 h-9 pointer-coarse:h-11" /></Waits>}
+  </div></main>
+)
+/** The first page of the app, before its program arrives: both outlines. public/inside.js says which one this phone shows (styles.css). */
+export const WaitApp = ({ logo }: { logo: string }) => <><div className="when-inside"><WaitFrame /></div><div className="when-outside"><WaitDoor logo={logo} /></div></>
+/** The outline of the HTML was already moving. The one of the program goes on from the same moment. */
+export const since = () => ({ '--since': `-${Math.round(Number([...document.querySelectorAll('#root .wait')].flatMap((x) => x.getAnimations())[0]?.currentTime ?? 0))}ms` }) as CSSProperties
+/** Somebody of a company was here before, so the app is what comes. Anybody else may have to sign in first. */
+export const inside = () => { try { return localStorage.getItem('inside') !== null } catch { return false } }
+
 /** The customer's page before its program arrives (CustomerPage.tsx). */
 export const WaitCustomerPage = () => (
   <div className="flex min-h-dvh flex-col">
-    <div className="border-b border-line bg-white"><div className="min-h-16" /></div>
+    <div className="border-b border-line bg-white"><div className="mx-auto flex min-h-16 max-w-[44rem] items-center px-4 py-2.5 sm:px-6"><WaitCompany /></div></div>
     <main className="mx-auto w-full max-w-[44rem] grow space-y-6 px-4 pt-6 pb-8 sm:px-6 sm:pt-8"><WaitCustomer /></main>
   </div>
 )
