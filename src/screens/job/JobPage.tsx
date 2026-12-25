@@ -1,14 +1,15 @@
-import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CaretRightIcon, CheckIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CaretRightIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, type Icon } from '@phosphor-icons/react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { MAX, may } from '../../domain/actions'
 import { clashesOf, nextStep, type Step } from '../../domain/attention'
-import { approvedOf, balanceOf, billedOf, estimateState, leftToBill, toBill, totalOf } from '../../domain/money'
-import { runs, type CrewOrder, type Place, type Task, type Visit } from '../../domain/types'
+import { approvedOf, pendingOf } from '../../domain/money'
+import { linkOf, paperOf } from '../../domain/paper'
+import { runs, type CrewOrder, type SeenPlace, type Task, type Visit } from '../../domain/types'
 import { alone, held as isHeld, isOpen, lateBy, phaseOf, tasksOf, visitsOf, waiting } from '../../domain/work'
-import { useLabels, usd } from '../../labels'
+import { useLabels } from '../../labels'
 import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
 import { EstimateSheet } from '../../sheets/EstimateSheet'
@@ -20,11 +21,14 @@ import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct, useSay } from
 import { Icon as Named } from '../../ui/Icon'
 import { Ask, Button, Field, Sheet, useSave } from '../../ui/kit'
 import { PhaseMark, TaskCount } from '../../ui/Mark'
+import { ShareButton } from '../../ui/Share'
 import { cameFrom, HoldSheet, MoveMenu, Urgent, useMove, useResume } from '../Jobs'
 import { CustomerSheet } from '../Customers'
 import { Activity } from './Activity'
 import { DateSheet } from './DateSheet'
 import { Files } from './Files'
+import { Price } from './Price'
+import { Visits } from './Visits'
 
 function DueSheet({ task, onClose }: { task: Task; onClose: () => void }) {
   const { tx } = useLang()
@@ -114,107 +118,6 @@ function BackSheet({ job, onClose }: { job: CrewOrder; onClose: () => void }) {
   )
 }
 
-/** What this person still believed about a visit that changed. Opening the job is learning of it, and its line stays until they leave. */
-function useChanges(job: string) {
-  const { view, send } = useStore()
-  const { words } = useLabels()
-  const me = view.me.id
-  const [knew, setKnew] = useState<Record<string, Visit['was']>>({})
-  const told = useRef(new Set<string>())
-  useEffect(() => {
-    for (const v of view.visits) {
-      const key = `${v.id} ${JSON.stringify(v.was[me])}`
-      if (v.job !== job || !v.was[me] || told.current.has(key)) continue
-      told.current.add(key)
-      setKnew((all) => ({ ...all, [v.id]: v.was }))
-      void send({ do: 'seeVisit', id: v.id })
-    }
-  })
-  return (v: Visit) => {
-    const was = v.was[me] ?? knew[v.id]?.[me]
-    return was && v.report === null && (was.off || was.day !== v.day || was.time !== v.time || was.place) ? words.changed({ ...v, was: { [me]: was } }) : null
-  }
-}
-
-function VisitEntry({ visit, fixed, changed, onReport }: { visit: Visit; fixed: boolean; changed: string | null; onReport: () => void }) {
-  const { view, today, photo } = useStore()
-  const { tx } = useLang()
-  const { full, hour, words } = useLabels()
-  const clash = visit.report === null ? clashesOf(view, visit.job, today).find((c) => c.visits.includes(visit.id)) : undefined
-  const [open, setOpen] = useState<'plan' | 'remove' | null>(null)
-  const [shown, setShown] = useState<string | null>(null)
-  const photos = view.photos.filter((p) => p.visit === visit.id)
-  const mayWrite = !fixed && visit.day <= today && (view.owner || !visit.by || visit.by === view.me.id)
-  const planned = visit.report === null
-  const mayPlan = planned && may(view.me, 'planVisit'), mayRemove = !!view.owner || mayPlan
-  const close = () => setOpen(null)
-  return (
-    <div className="px-4 py-3">
-      <div className="flex items-start gap-2">
-        {!planned && <CheckIcon aria-hidden="true" weight="bold" className="mt-0.5 size-4 shrink-0 text-brand" />}
-        <div className="min-w-0 grow">
-          <p className="text-sm"><span className={cn('inline-block first-letter:uppercase', planned ? 'font-medium' : 'text-soft')}>{visit.day === today ? tx('Hoy', 'Today') : full(visit.day)}{visit.time && `, ${hour(visit.time)}`}</span>{planned && (fixed ? <span className="ml-2 text-xs text-soft">{tx('Sin informe', 'No report')}</span> : visit.day < today && <span className="ml-2 text-xs font-medium text-bad">{tx('Falta el informe', 'Report missing')}</span>)}</p>
-          {visit.people.length > 0 && <p className="text-xs text-soft"><Names ids={visit.people} /></p>}
-          {changed && <p className="mt-1 text-sm">{changed}</p>}
-          {clash && <p className="mt-1 flex items-start gap-1.5 text-sm"><WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{words.clashAt(clash, visit.id)}</span></p>}
-        </div>
-        {(mayRemove || (mayWrite && !planned)) && !fixed && <DropdownMenu>
-          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon-sm" className="-mt-1 -mr-2 text-soft" aria-label={tx('Opciones de la visita', 'Visit options')}><DotsThreeIcon weight="bold" /></Base></DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {mayWrite && <DropdownMenuItem onSelect={onReport}><PencilSimpleIcon />{planned ? tx('Escribir informe', 'Write report') : tx('Corregir informe o añadir fotos', 'Edit report or add photos')}</DropdownMenuItem>}
-            {mayPlan && <DropdownMenuItem onSelect={() => setOpen('plan')}><CalendarPlusIcon />{tx('Cambiar visita', 'Change visit')}</DropdownMenuItem>}
-            {mayRemove && <DropdownMenuItem variant="destructive" onSelect={() => setOpen('remove')}><TrashIcon />{tx('Borrar visita', 'Delete visit')}</DropdownMenuItem>}
-          </DropdownMenuContent>
-        </DropdownMenu>}
-      </div>
-      {visit.report !== null && <p className="mt-2 text-xs font-medium text-soft">{tx('Informe', 'Report')}</p>}
-      {(visit.report ?? visit.plan) && <p className={cn('text-sm whitespace-pre-line', planned && 'mt-1')}>{visit.report ?? visit.plan}</p>}
-      {!planned && !photos.length && <p className="mt-1 text-xs text-soft">{tx('Sin fotos', 'No photos')}</p>}
-      {photos.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2">{photos.map((p, i) => <button key={p.id} type="button" onClick={() => setShown(p.id)}><img src={photo(p.id)} loading="lazy" alt={tx(`Foto ${i + 1} de la visita`, `Visit photo ${i + 1}`)} className="aspect-square w-full rounded-md object-cover outline outline-1 -outline-offset-1 outline-black/10" /></button>)}</div>}
-      {(clash || (planned && mayWrite)) && <div className="mt-2.5 flex flex-wrap gap-2">
-        {planned && mayWrite && <Button size="sm" onClick={onReport}>{tx('Escribir informe', 'Write report')}</Button>}
-        {clash && !fixed && <Button size="sm" onClick={() => setOpen('plan')}>{tx('Cambiar visita', 'Change visit')}</Button>}
-      </div>}
-      {open === 'plan' && <PlanSheet job={visit.job} visit={visit} onClose={close} />}
-      {open === 'remove' && <Ask title={tx('Borrar la visita', 'Delete the visit')} yes={tx('Borrar visita', 'Delete visit')} action={{ do: 'removeVisit', id: visit.id }} onClose={close}>{planned ? tx('El equipo deja de verla. No se puede deshacer.', 'The crew stops seeing it. You can’t undo it.') : tx('También se borran su informe y sus fotos. No se puede deshacer.', 'This also deletes its report and photos. You can’t undo it.')}</Ask>}
-      {shown && <Sheet title={tx('Foto', 'Photo')} onClose={() => setShown(null)} footer={<Button onClick={() => setShown(null)}>{tx('Cerrar', 'Close')}</Button>}><img src={photo(shown)} alt={tx('Foto de la visita', 'Visit photo')} className="mx-auto max-h-[70dvh] max-w-full rounded-md" /></Sheet>}
-    </div>
-  )
-}
-
-/** Estimates and invoices of the job, on one card. Only an owner has it. */
-function Money({ id, onEstimate, onInvoice }: { id: string; onEstimate: (id: string) => void; onInvoice: (id: string) => void }) {
-  const { view } = useStore()
-  const { tx } = useLang()
-  const { estimateLine, invoiceLine } = useLabels()
-  const act = useAct()
-  const owner = view.owner!
-  const job = owner.orders.find((o) => o.id === id)!
-  const estimates = owner.estimates.filter((e) => e.job === id), invoices = owner.invoices.filter((i) => i.job === id)
-  const approved = approvedOf(owner, id), billed = billedOf(owner, id)
-  const rest = toBill(owner, job) && !invoices.some((i) => !i.sent), none = billed ? tx('Nada más por facturar', 'Nothing more to bill') : tx('Nada por facturar', 'Nothing to bill')
-  const settle = (settled: boolean) => act({ do: 'settleOrder', id, settled }, settled ? { said: none, undo: { do: 'settleOrder', id, settled: false } } : {})
-  const papers = [
-    ...estimates.map((e) => ({ id: e.id, name: e.number ? tx(`Estimado ${e.number}`, `Estimate ${e.number}`) : tx('Estimado', 'Estimate'), text: estimateLine(e), bad: false, left: '', total: totalOf(e), open: () => onEstimate(e.id) })),
-    ...invoices.map((i) => {
-      const left = balanceOf(owner.payments, i), part = left > 0 && left < totalOf(i)
-      return { id: i.id, name: i.number ? tx(`Factura ${i.number}`, `Invoice ${i.number}`) : tx('Factura', 'Invoice'), ...invoiceLine(i), left: part ? tx(`Faltan ${usd(left)}`, `${usd(left)} left`) : '', total: totalOf(i), open: () => onInvoice(i.id) }
-    }),
-  ]
-  return (
-    <Part title={<>{tx('Precio y pagos', 'Price and payments')}<LockSimpleIcon aria-label={tx('Solo los dueños lo ven', 'Only owners see this')} className="size-3.5 text-soft" /></>} action={job.stage !== 'cancelled' && (
-      <DropdownMenu><DropdownMenuTrigger asChild><Base variant="ghost" size="sm"><PlusIcon />{tx('Añadir', 'Add')}</Base></DropdownMenuTrigger><DropdownMenuContent align="end">{isOpen(job) && <DropdownMenuItem onSelect={() => onEstimate(newId())}>{tx('Estimado', 'Estimate')}</DropdownMenuItem>}<DropdownMenuItem onSelect={() => onInvoice(newId())}>{tx('Factura', 'Invoice')}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>)}>
-      {papers.length ? <Rows>{papers.map((p) => (
-        <button key={p.id} type="button" onClick={p.open} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left -outline-offset-2 hover:bg-muted/60"><span className="min-w-0"><span className="block truncate text-sm font-medium">{p.name}</span><span className={cn('block text-xs', p.bad ? 'font-medium text-bad' : 'text-soft')}>{p.text}</span></span><span className="shrink-0 text-right text-sm font-medium tabular-nums">{usd(p.total)}{p.left && <span className="block text-xs font-normal text-soft">{p.left}</span>}</span></button>
-      ))}</Rows> : <p className="text-sm text-soft">{job.limit !== null ? tx(`Precio sugerido: ${usd(job.limit)}`, `Suggested price: ${usd(job.limit)}`) : tx('Todavía no hay estimado ni factura.', 'No estimate or invoice yet.')}</p>}
-      {approved !== null && <p className="mt-2 px-1 text-xs text-soft tabular-nums">{tx(`Facturado ${usd(billed)} de ${usd(approved)} aprobados, sin impuestos`, `${usd(billed)} billed of ${usd(approved)} approved, before tax`)}{rest && billed > 0 && tx(`. Quedan ${usd(leftToBill(owner, id)!)}`, `. ${usd(leftToBill(owner, id)!)} left`)}</p>}
-      {/* At the other side, so the second press of a double tap does not take it back. */}
-      {job.settled && <div className={cn('mt-1 flex min-h-9 flex-wrap items-center justify-between gap-x-3 text-xs text-soft', papers.length > 0 && 'pl-1')}>{none}{toBill(owner, { ...job, settled: null }) && <Button look="quiet" size="sm" className="ml-auto" onClick={() => settle(false)}>{tx('Falta algo por facturar', 'There’s more to bill')}</Button>}</div>}
-      {rest && <Button look="quiet" size="sm" className="mt-1 -ml-2" onClick={() => settle(true)}>{billed ? tx('No facturar el resto', 'Don’t bill the rest') : tx('No facturar este trabajo', 'Don’t bill this job')}</Button>}
-    </Part>
-  )
-}
-
 /** A fact of the job. With `end`, the button inside covers the whole row and `end` is its picture. */
 const Row = ({ name, end: End, children }: { name: string; end?: Icon | false; children: ReactNode }) => (
   <div className={cn('relative flex items-start gap-3 px-4 py-2.5 text-sm pointer-coarse:py-3', End && 'hover:bg-muted/60')}><dt className="w-20 shrink-0 text-soft">{name}</dt><dd className="min-w-0 flex-1">{children}</dd>{End && <End aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" />}</div>
@@ -245,7 +148,7 @@ function DateOf({ job, onChange }: { job: CrewOrder; onChange: (() => void) | fa
 }
 
 /** Who it is for and how to reach them. Each line does one thing. */
-function Customer({ place }: { place: Place }) {
+function Customer({ place }: { place: SeenPlace }) {
   const { tx } = useLang()
   const [open, setOpen] = useState(false)
   const line = 'flex min-h-0 gap-3 px-4 py-2.5 text-sm -outline-offset-2 hover:bg-muted/60 hover:no-underline pointer-coarse:py-3'
@@ -262,39 +165,46 @@ function Customer({ place }: { place: Place }) {
 }
 
 /** The report stays open with its words when the job goes away or its visit is deleted meanwhile. */
-export function JobPage({ id }: { id: string }) {
+export function JobPage({ id, paper }: { id: string; /** An estimate or an invoice to open at once. */ paper?: string }) {
   const [report, setReport] = useState<{ visit?: Visit } | null>(null)
-  return <><Page id={id} onReport={(visit) => setReport({ visit })} />{report && <ReportSheet job={id} visit={report.visit} onClose={() => setReport(null)} />}</>
+  return <><Page id={id} paper={paper} onReport={(visit) => setReport({ visit })} />{report && <ReportSheet job={id} visit={report.visit} onClose={() => setReport(null)} />}</>
 }
 
-function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void }) {
+function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (visit?: Visit) => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { phase, short, waitsFor, words, only, checkOn } = useLabels()
   const act = useAct()
   const { move, ask } = useMove()
   const resume = useResume()
-  const changed = useChanges(id)
   const [open, setOpen] = useState<'edit' | 'crew' | 'date' | 'plan' | 'cancel' | 'hold' | 'back' | null>(null)
   /** The visit that the main button is about. Without one, `open` starts a new one. */
   const [chosen, setChosen] = useState<Visit | undefined>()
   /** `fields`: with the answer or the payment ready to write. */
   const [estimate, setEstimate] = useState<{ id: string; fields?: boolean } | null>(null)
-  const [invoice, setInvoice] = useState<{ id: string; fields?: boolean } | null>(null)
+  /** `deposit`: a new one asks for the deposit of this estimate. */
+  const [invoice, setInvoice] = useState<{ id: string; fields?: boolean; deposit?: string } | null>(null)
+  // Only an owner has papers. For the others the address opens the job.
+  useEffect(() => {
+    if (!paper) return
+    // It opens once. Afterwards this is the address of the job, also for Back.
+    history.replaceState(history.state, '', `#job-${id}`)
+    if (view.owner?.estimates.some((e) => e.id === paper && e.job === id)) setEstimate({ id: paper })
+    if (view.owner?.invoices.some((i) => i.id === paper && i.job === id)) setInvoice({ id: paper })
+  }, [paper])
   const [some] = useState(() => (runs(view.me) ? cameFrom() : null))
   const job = view.orders.find((o) => o.id === id)
   const all = runs(view.me), one = alone(view)
   const back = <Base asChild variant="ghost" className="-ml-3 text-soft"><a href={some ? `#jobs-${some}` : '#jobs'}><Named name="back" />{some ? only[some] : all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</a></Base>
   if (!job) return <><Bar title={back} /><div className="mx-auto max-w-md px-6 py-20 text-center"><h1>{tx('Este trabajo no está aquí', 'This job isn’t here')}</h1><p className="mt-2 text-soft">{tx('Lo cancelaron, o ya no estás en el equipo.', 'Someone cancelled it, or you’re no longer on its crew.')}</p></div></>
   const place = view.places.find((p) => p.id === job.place)!
-  const visits = visitsOf(view, id).reverse()
   const now = phaseOf(job)
   const fixed = !isOpen(job), waits = waiting(job), held = isHeld(job) && !fixed && !waits
   const owner = view.owner
   const full = owner?.orders.find((o) => o.id === id)
-  const pending = owner?.estimates.find((e) => e.job === id && estimateState(e) === 'pending'), live = owner?.invoices.find((i) => i.job === id && i.sent && !i.void)
+  const pending = owner && pendingOf(owner, id, today), live = owner?.invoices.find((i) => i.job === id && i.sent && !i.void)
   // While today's visit has no report, a report is the one of that visit.
-  const here = visits.find((v) => v.report === null && v.day === today && (all || v.people.includes(view.me.id)))
+  const here = visitsOf(view, id).reverse().find((v) => v.report === null && v.day === today && (all || v.people.includes(view.me.id)))
   const close = () => { setOpen(null); setChosen(undefined) }
   const visitOf = (visit: string | null) => view.visits.find((v) => v.id === visit)
   const start = () => move(id, 'working')
@@ -308,10 +218,14 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
       case 'resume': return resume(job)
       case 'start': return start()
       case 'review': case 'done': return move(id, s.do)
+      case 'reprice': return setEstimate({ id: s.paper ?? newId() })
+      case 'deposit': return setInvoice({ id: s.paper ?? newId(), deposit: s.estimate })
+      case 'share': return s.kind === 'estimate' ? setEstimate({ id: s.paper }) : setInvoice({ id: s.paper })
       case 'estimate': case 'answer': return setEstimate({ id: s.paper ?? newId(), fields: s.do === 'answer' })
       case 'invoice': case 'payment': return setInvoice({ id: s.paper ?? newId(), fields: s.do === 'payment' })
     }
   }
+  const sharing = owner && step?.do === 'share' ? { link: linkOf(owner, step.paper), paper: paperOf(owner, { [step.kind]: step.paper }, today) } : null
   const twice = fixed ? undefined : clashesOf(view, id, today)[0]
   const also = () => (next?.also === 'back' ? setOpen('back') : start())
   const reporting = step?.do === 'report', planning = step?.do === 'plan'
@@ -325,7 +239,7 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
       <Bar title={back}>
         {!fixed && !planning && !reporting && <Button icon="camera" onClick={() => onReport(here)} className="max-sm:hidden">{tx('Informe', 'Report')}</Button>}
         {next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
-        {step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}
+        {sharing?.link && sharing.paper ? <ShareButton look="main" link={sharing.link} paper={sharing.paper} /> : step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}
         {(owner || reopens || (!fixed && (all || !waits))) && <DropdownMenu>
           <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
@@ -345,7 +259,7 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
           {job.number && <p className="mb-1 text-sm text-soft tabular-nums">{tx('Trabajo', 'Job')} {job.number}</p>}
           <h1>{job.title}</h1>
           {waits && !all && <p className="mt-2 text-sm">{tx('Por ahora, solo para ver y medir.', 'For now, only look and measure.')}</p>}
-          {twice && <p className="mt-2 text-sm">{words.needLine(twice).fact}</p>}
+          {twice && <p className="mt-2 text-sm">{words.needLine(twice).fact}. {words.needLine(twice).about}</p>}
         </header>
         <aside className="space-y-6 lg:order-last lg:space-y-8">
           <section>
@@ -360,24 +274,22 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
             </dl>
           </section>
           <Customer place={place} />
-          {owner && <div className="max-lg:hidden"><Money id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
+          {owner && <div className="max-lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
           <div className="max-lg:hidden"><Files job={id} fixed={fixed} /></div>
         </aside>
         <div className="min-w-0 space-y-8">
           {job.about && <p className="max-w-prose whitespace-pre-line">{job.about}</p>}
           {full?.note && <div className="rounded-lg bg-muted px-4 py-3 text-sm"><p className="flex items-center gap-1.5 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{tx('Solo los dueños lo ven', 'Only owners see this')}</p><p className="mt-1 whitespace-pre-line">{full.note}</p></div>}
           <Tasks job={job} fixed={fixed} />
-          <Part title={tx('Visitas', 'Visits')} count={visits.length || undefined} action={!fixed && <span className="flex flex-wrap justify-end">{!here && !reporting && <Button look="quiet" size="sm" icon="camera" className="sm:hidden" onClick={() => onReport(here)}>{tx('Informe', 'Report')}</Button>}{all && <Button look="quiet" size="sm" icon="plus" onClick={() => setOpen('plan')}>{tx('Planear', 'Plan')}</Button>}</span>}>
-            {visits.length ? <Rows>{visits.map((v) => <VisitEntry key={v.id} visit={v} fixed={fixed} changed={changed(v)} onReport={() => onReport(v)} />)}</Rows> : <p className="text-sm text-soft">{fixed ? tx('No hubo visitas.', 'There were no visits.') : all ? tx('Planea la primera visita y saldrá en la agenda.', 'Plan the first visit and it will be on the schedule.') : tx('Todavía no hay visitas.', 'No visits yet.')}</p>}
-          </Part>
-          {owner && <div className="lg:hidden"><Money id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
+          <Visits job={job} here={here} reporting={reporting} onReport={onReport} onPlan={() => setOpen('plan')} />
+          {owner && <div className="lg:hidden"><Price id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
           <div className="lg:hidden"><Files job={id} fixed={fixed} /></div>
           <Activity key={view.me.id} job={id} />
         </div>
       </div>
       {ask}
       {estimate && <EstimateSheet key={estimate.id} id={estimate.id} job={id} answering={estimate.fields} onClose={() => setEstimate(null)} />}
-      {invoice && <InvoiceSheet key={invoice.id} id={invoice.id} job={id} paying={invoice.fields} onClose={() => setInvoice(null)} />}
+      {invoice && <InvoiceSheet key={invoice.id} id={invoice.id} job={id} paying={invoice.fields} deposit={invoice.deposit} onClose={() => setInvoice(null)} />}
       {open === 'edit' && <JobSheet order={full ?? job} onClose={close} />}
       {open === 'crew' && <CrewSheet job={job} onClose={close} />}
       {open === 'date' && <DateSheet job={job} onClose={close} />}

@@ -95,7 +95,7 @@
 
 /* The client's copy of an estimate or invoice (ui/Paper.tsx). It is a sibling of the app, so hiding the app also hides its open sheet.
    Lines are borders, because browsers leave backgrounds out of the print. The page has no margin, so the browser's own title and address find no room. */
-.paper { display: none; }
+body > .paper { display: none; }
 @page paper { size: letter; margin: 0; }
 /* The live site refuses the styles that the dialogs write by themselves, so this one stops the page behind. */
 body[data-scroll-locked] { overflow: hidden; }

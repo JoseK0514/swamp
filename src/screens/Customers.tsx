@@ -1,7 +1,7 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { may } from '../domain/actions'
-import type { Place } from '../domain/types'
+import type { Place, SeenPlace } from '../domain/types'
 import { byNeed, isOpen } from '../domain/work'
 import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
@@ -10,12 +10,12 @@ import { Bar, MapLink, PhoneLink, Quiet, Rows } from '../ui/bits'
 import { Button, Field, Sheet, Tick, useSave } from '../ui/kit'
 import { JobRow } from './Jobs'
 
-export function PlaceSheet({ place, onClose, onSaved }: { place?: Place; onClose: () => void; onSaved?: (id: string) => void }) {
+export function PlaceSheet({ place, onClose, onSaved }: { place?: SeenPlace; onClose: () => void; onSaved?: (id: string) => void }) {
   const { tx } = useLang()
   const { save, busy, trouble } = useSave()
   const [id] = useState(place?.id ?? newId())
   const home = useStore().view.owner?.settings[0]?.state ?? ''
-  const [p, set] = useState<Omit<Place, 'id'>>({ name: place?.name ?? '', town: place?.town ?? '', state: place?.state || home, zip: place?.zip ?? '', address: place?.address ?? '', contact: place?.contact ?? '', phone: place?.phone ?? '', active: place?.active ?? true })
+  const [p, set] = useState<Omit<Place, 'id' | 'email' | 'lang'>>({ name: place?.name ?? '', town: place?.town ?? '', state: place?.state || home, zip: place?.zip ?? '', address: place?.address ?? '', contact: place?.contact ?? '', phone: place?.phone ?? '', active: place?.active ?? true })
   const field = (key: 'name' | 'town' | 'state' | 'zip' | 'address' | 'contact' | 'phone', label: string, more = {}) => <Field label={label} value={p[key]} onChange={(e) => set({ ...p, [key]: e.target.value })} {...more} />
   // The state comes filled in. Alone it is not an address.
   const located = [p.address, p.town, p.zip].some((x) => x.trim())

@@ -9,6 +9,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { runs, type Task } from './domain/types'
 import { phaseOf } from './domain/work'
+import { Papers } from './customer/Papers'
 import { addressOf, useLabels } from './labels'
 import { useLang } from './lang'
 import { Customers, CustomerSheet } from './screens/Customers'
@@ -42,7 +43,7 @@ function useScreen() {
 
 /** The example says what it is, and lets anyone look at it as another person. */
 function DemoBar() {
-  const { view, become } = useStore()
+  const { view, become, asCustomer } = useStore()
   const { tx } = useLang()
   // The page goes first. A job opened by one person would count as seen by the next.
   const see = (id: string) => {
@@ -54,8 +55,8 @@ function DemoBar() {
     <div className="flex h-9 shrink-0 items-center justify-center gap-x-3 bg-ink px-4 text-xs text-white">
       <span className="truncate max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
       <label className="flex items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
-        <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={view.me.id} onChange={(e) => see(e.target.value)}>
-          <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="dana">{tx('Dana, encargada', 'Dana, manager')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option>
+        <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={asCustomer ? 'customer' : view.me.id} onChange={(e) => see(e.target.value)}>
+          <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="dana">{tx('Dana, encargada', 'Dana, manager')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option><option value="customer">{tx('Cliente', 'Customer')}</option>
         </select>
       </label>
     </div>
@@ -158,7 +159,8 @@ function Frame() {
     return () => removeEventListener('keydown', key)
   }, [])
   const owner = !!view.owner
-  const job = screen.match(/^job-([\w-]+)$/)?.[1]
+  // #job-ID, or #job-ID-paper-ID with one of its papers open.
+  const [, job, paper] = screen.match(/^job-([\w-]+?)(?:-paper-([\w-]+))?$/) ?? []
   const places: [string, string, Picture][] = [
     ['today', tx('Hoy', 'Today'), SunHorizonIcon], ['jobs', tx('Trabajos', 'Jobs'), KanbanIcon], ['schedule', tx('Agenda', 'Schedule'), CalendarBlankIcon],
     ...(runs(view.me) ? [['customers', tx('Clientes', 'Customers'), AddressBookIcon]] as [string, string, Picture][] : []),
@@ -185,7 +187,7 @@ function Frame() {
           <div className="mt-auto"><Account /></div>
         </div>
         <main id="main" ref={main} className="relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card">
-          {job ? <JobPage key={`${job} ${view.me.role}`} id={job} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
+          {job ? <JobPage key={`${job} ${view.me.role}`} id={job} paper={paper} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
         </main>
       </div>
       {/* Each place is as wide as its word. The words grow with the person's text size until the bar is full. */}
@@ -205,8 +207,14 @@ function Waiting({ failed, retry }: { failed: boolean; retry: () => void }) {
   return <main className="grid min-h-dvh place-content-center justify-items-center gap-4 p-4"><Logo className="size-10" /><p role="status" className="text-soft">{failed ? tx('Sin conexión.', 'No connection.') : tx('Abriendo tus trabajos', 'Opening your jobs')}</p>{failed && <Button look="main" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button>}</main>
 }
 
+/** The example also shows what a customer sees, in place of the app. */
+function Example() {
+  const { asCustomer } = useStore()
+  return asCustomer ? <div className="flex min-h-dvh flex-col"><DemoBar /><Papers /></div> : <Frame />
+}
+
 export const App = () => (
-  <TooltipProvider delayDuration={300}>{DEMO ? <DemoStore><Frame /></DemoStore> : (
+  <TooltipProvider delayDuration={300}>{DEMO ? <DemoStore><Example /></DemoStore> : (
     <LiveStore door={(enter) => <SignIn onDone={enter} />} waiting={(failed, retry) => <Waiting failed={failed} retry={retry} />}><Frame /></LiveStore>
   )}</TooltipProvider>
 )

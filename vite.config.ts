@@ -20,5 +20,6 @@ const resolve = { alias: { '@': new URL('./src', import.meta.url).pathname } }
 export default defineConfig(({ mode }) =>
   mode === 'demo'
     ? { resolve, publicDir: false, plugins: [lighterIcons, react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
-    : { resolve, plugins: [lighterIcons, react(), tailwindcss(), workApi()] },
+    // Two pages: the app, and the one that a customer opens with a link.
+    : { resolve, plugins: [lighterIcons, react(), tailwindcss(), workApi()], build: { rollupOptions: { input: ['index.html', 'p/index.html'] } } },
 )

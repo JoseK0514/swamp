@@ -1,4 +1,4 @@
-import { CalendarPlusIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, ClockIcon, FileTextIcon, HourglassMediumIcon, MagnifyingGlassIcon, PauseIcon, NotePencilIcon, ReceiptIcon, UserPlusIcon, WarningIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { CalendarPlusIcon, CaretRightIcon, ChatTextIcon, CheckCircleIcon, CircleIcon, ClockIcon, FileTextIcon, HourglassMediumIcon, MagnifyingGlassIcon, PauseIcon, NotePencilIcon, ReceiptIcon, UserPlusIcon, WarningIcon, type Icon as Picture } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -19,7 +19,7 @@ import { JobRow, Urgent } from './Jobs'
 import { VisitRow } from './Schedule'
 import { PersonSheet } from './Settings'
 
-const LOOK: Record<Exclude<Need['why'], 'group'>, Picture> = { clash: WarningIcon, lateInvoices: WarningIcon, review: MagnifyingGlassIcon, hold: PauseIcon, noReport: NotePencilIcon, nobody: UserPlusIcon, plan: CalendarPlusIcon, noneGoing: UserPlusIcon, tasksDone: CheckCircleIcon, estimate: FileTextIcon, declined: FileTextIcon, answer: HourglassMediumIcon, invoice: ReceiptIcon }
+const LOOK: Record<Exclude<Need['why'], 'group'>, Picture> = { reply: ChatTextIcon, clash: WarningIcon, lateInvoices: WarningIcon, review: MagnifyingGlassIcon, hold: PauseIcon, noReport: NotePencilIcon, nobody: UserPlusIcon, plan: CalendarPlusIcon, noneGoing: UserPlusIcon, tasksDone: CheckCircleIcon, estimate: FileTextIcon, changes: ChatTextIcon, declined: FileTextIcon, expired: HourglassMediumIcon, answer: HourglassMediumIcon, deposit: ReceiptIcon, invoice: ReceiptIcon }
 
 /** What is wrong, in a picture. A line without a problem has the clock. */
 const WRONG: Record<Snag['why'], Picture> = { noReport: NotePencilIcon, hold: PauseIcon, nobody: UserPlusIcon, tasksDone: CheckCircleIcon, noneGoing: UserPlusIcon, noVisit: CalendarPlusIcon, visitLate: WarningIcon, lateTasks: WarningIcon }

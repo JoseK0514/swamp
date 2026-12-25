@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Reply } from '../server/api'
-import { readAction } from '../server/input'
+import { readAction, readPaper } from '../server/input'
 import { act, type Action } from './domain/actions'
 import { finishFile, privateByDefault, startFile } from './domain/files'
 import { examples } from './domain/seed'
+import { answerByLink, paperOf, type PaperStore, type PaperView } from './domain/paper'
 import { nowFor } from './domain/time'
 import type { Day, Problem, State, View } from './domain/types'
 import { viewFor } from './domain/view'
@@ -28,8 +29,11 @@ interface Store {
   /** To another one of view.companies. Ids mean something else there, so it opens the first page. */
   switchCompany: (id: string) => void
   signOut?: () => Promise<void>
-  /** The example preview only: look at it as another person. */
+  /** The example preview only: look at it as another person, or as the customer. */
   become?: (id: string) => void
+  /** The example preview only: what the customers received. */
+  papers?: PaperStore & { list: () => { key: string; customer: string; paper: PaperView }[] }
+  asCustomer?: boolean
 }
 const Context = createContext<Store>(null!)
 export const useStore = () => useContext(Context)
@@ -40,7 +44,7 @@ export function DemoStore({ children }: { children: ReactNode }) {
   all.current ??= examples(Date.now())
   const pictures = useRef(new Map<string, string>())
   const [, draw] = useState(0)
-  const [{ me, company }, setWho] = useState({ me: 'elena', company: 'main' })
+  const [{ me, company, asCustomer }, setWho] = useState({ me: 'elena', company: 'main', asCustomer: false })
   const state = () => all.current[company]
   const person = state().people.find((p) => p.id === me)!
   const companies = Object.entries(all.current).filter(([, s]) => person.email && s.people.some((p) => p.active && p.email === person.email)).map(([id, s]) => ({ id, name: s.settings[0].company }))
@@ -48,8 +52,32 @@ export function DemoStore({ children }: { children: ReactNode }) {
   const key = (id: string) => `${company}/${id}`
   /** Asked at each change, not at the last drawing. */
   const now = () => nowFor(state(), Date.now())
+  /** The paper of a link that works. */
+  const paperOn = (key: string) => {
+    const s = state(), link = s.links.find((l) => l.key === key && !l.off), paper = link && paperOf(s, link, now().today)
+    if (!link || !paper) throw new Error('link')
+    return { link, paper }
+  }
+  const papers: Store['papers'] = {
+    read: async (key) => ({ paper: paperOn(key).paper }),
+    ask: async (key, request) => {
+      const { link } = paperOn(key), ask = readPaper(JSON.parse(JSON.stringify(request)))
+      if (ask.do === 'open') {
+        if (!link.opened) keep({ ...state(), links: state().links.map((l) => (l === link ? { ...l, opened: now().at } : l)) })
+        return { paper: paperOn(key).paper }
+      }
+      const r = answerByLink(state(), link, ask, now())
+      if (r.ok) keep(r.state)
+      return { paper: paperOn(key).paper, ...(!r.ok && r.problem !== 'missing' && { problem: r.problem }) }
+    },
+    // The newest first, also one that another price replaced.
+    list: () => state().links.filter((l) => l.shared && !l.off).sort((a, b) => b.shared!.localeCompare(a.shared!)).flatMap((l) => {
+      const s = state(), row = s.estimates.find((e) => e.id === l.estimate) ?? s.invoices.find((i) => i.id === l.invoice), paper = paperOf(s, l, now().today)
+      return row?.paper && paper ? [{ key: l.key, customer: row.paper.customer, paper }] : []
+    }),
+  }
   const store: Store = {
-    today: now().today,
+    today: now().today, papers, asCustomer,
     view: viewFor(state(), person, { company, companies }),
     send: async (action) => {
       // The example refuses the same words and amounts that the server does.
@@ -60,7 +88,8 @@ export function DemoStore({ children }: { children: ReactNode }) {
     },
     addPhoto: async (visit, id, picture) => {
       pictures.current.set(key(id), await dataUrl(picture))
-      keep({ ...state(), photos: [...state().photos, { id, visit }] })
+      const s = state()
+      keep({ ...s, photos: [...s.photos.filter((p) => p.id !== id), { id, visit }], visits: s.visits.map((v) => (v.coming.includes(id) ? { ...v, coming: v.coming.filter((x) => x !== id) } : v)) })
       return null
     },
     photo: (id) => pictures.current.get(key(id)) ?? '',
@@ -79,8 +108,8 @@ export function DemoStore({ children }: { children: ReactNode }) {
       if (!pictures.current.has(key(id))) pictures.current.set(key(id), URL.createObjectURL(new Blob(['Example file / Archivo de ejemplo'], { type: 'text/plain;charset=utf-8' })))
       return pictures.current.get(key(id))!
     },
-    switchCompany: (id) => { setWho({ me, company: id }); location.hash = 'today' },
-    become: (id) => setWho({ me: id, company: 'main' }),
+    switchCompany: (id) => { setWho({ me, company: id, asCustomer: false }); location.hash = 'today' },
+    become: (id) => setWho(id === 'customer' ? { me: 'elena', company: 'main', asCustomer: true } : { me: id, company: 'main', asCustomer: false }),
   }
   return <Context value={store}>{children}</Context>
 }
@@ -91,10 +120,10 @@ const remembered = {
   set: (id: string | null) => { try { if (id) localStorage.setItem('company', id); else localStorage.removeItem('company') } catch { /* private mode */ } },
 }
 
-async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'input' | 'noRoom' | 'offline'> {
+async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | 'signed-out' | 'input' | 'noRoom' | 'gone' | 'locked' | 'offline'> {
   try {
     const r = await fetch(path, { ...init, headers: { ...init?.headers, ...(company && { 'x-company': company }) }, signal: AbortSignal.timeout(seconds * 1000) })
-    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : r.status === 507 ? 'noRoom' : 'offline'
+    return r.ok ? ((await r.json()) as Reply) : r.status === 401 ? 'signed-out' : r.status === 400 ? 'input' : r.status === 404 ? 'gone' : r.status === 409 ? 'locked' : r.status === 507 ? 'noRoom' : 'offline'
   } catch { return 'offline' }
 }
 

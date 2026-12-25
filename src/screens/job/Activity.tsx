@@ -21,16 +21,16 @@ const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIc
 function Line({ note }: { note: Note }) {
   const { view } = useStore()
   const { tx } = useLang()
-  const { event, when } = useLabels()
+  const { event, when, byWhom } = useLabels()
   const [asking, setAsking] = useState(false)
-  const name = view.people.find((p) => p.id === note.by)?.name ?? tx('Alguien', 'Someone')
+  const name = byWhom(note), words = note.kind === 'event' && note.data ? event(note.data) : ''
   const mine = tx('Solo los dueños lo ven', 'Only owners see this')
   if (note.kind === 'event' && note.data) {
     const Shape = note.data.code === 'moved' ? null : LOOK[note.data.code]
     return (
       <li className="relative flex gap-3 pb-4 text-xs/5 text-soft">
         <span className="z-1 grid h-5 w-7 shrink-0 place-items-center bg-white">{note.data.code === 'moved' ? <PhaseMark phase={note.data.to} className="size-3.5" /> : Shape && <Shape aria-hidden="true" className="size-3.5" />}</span>
-        <span className="min-w-0 grow"><span className="font-medium text-ink">{name.split(' ')[0]}</span> {event(note.data)}</span>{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time className="shrink-0">{when(note.at)}</time>
+        <span className="min-w-0 grow">{name ? <><span className="font-medium text-ink">{note.by ? name.split(' ')[0] : name}</span> {words}</> : words.charAt(0).toUpperCase() + words.slice(1)}</span>{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time className="shrink-0">{when(note.at)}</time>
       </li>
     )
   }

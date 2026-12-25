@@ -1,22 +1,25 @@
 import { useState } from 'react'
 import { MAX } from '../domain/actions'
-import { approvedOf, balanceOf, invoiceState, leftToBill, taxOf, totalOf } from '../domain/money'
+import { approvedOf, balanceOf, draftToPay, invoiceState, leftToBill, moneyOf, restsOf, sum, taxOf, totalOf } from '../domain/money'
+import { paperOf } from '../domain/paper'
+import { addDays } from '../domain/time'
 import { DEFAULTS } from '../domain/types'
 import { titleOf, useLabels, usd } from '../labels'
 import { useLang } from '../lang'
+import { paperWords } from '../paperWords'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
 import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Sheet, useSave } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 
-/** A draft can be edited. A finished invoice only takes payments, or is voided. `paying` opens the fields of a payment at once. */
-export function InvoiceSheet({ id, job, onClose, paying }: { id: string; job: string; onClose: () => void; paying?: boolean }) {
+/** A draft can be edited. A finished invoice only takes payments, or is voided. `paying` opens the fields of a payment at once. `deposit`: a new one asks for the deposit of that estimate. */
+export function InvoiceSheet({ id, job, onClose, paying, deposit }: { id: string; job: string; onClose: () => void; paying?: boolean; deposit?: string }) {
   const { view } = useStore()
   const invoice = view.owner!.invoices.find((i) => i.id === id)
-  return <Frame>{invoice?.sent ? <Sent id={id} onClose={onClose} paying={paying} /> : <Draft id={id} job={job} onClose={onClose} />}</Frame>
+  return <Frame>{invoice?.sent ? <Sent id={id} onClose={onClose} paying={paying} /> : <Draft id={id} job={job} deposit={deposit} onClose={onClose} />}</Frame>
 }
 
-function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => void }) {
+function Draft({ id, job, deposit, onClose }: { id: string; job: string; deposit?: string; onClose: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { save, busy, trouble } = useSave()
@@ -24,34 +27,41 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
   const owner = view.owner!
   const order = owner.orders.find((o) => o.id === job)!
   const old = owner.invoices.find((i) => i.id === id)
-  const approved = approvedOf(owner, job)
+  const asks = owner.estimates.find((e) => e.id === deposit), kind = old?.kind ?? (asks ? 'deposit' : 'work'), first = kind === 'deposit'
+  const approved = first ? null : approvedOf(owner, job), rest = restsOf(owner, job)[0]
   const left = leftToBill(owner, job)
-  const [what, setWhat] = useState(old?.what ?? order.title)
-  const [amount, setAmount] = useState((old?.amount || left)?.toFixed(2) ?? '')
+  const [what, setWhat] = useState(old?.what ?? (asks ? paperWords(owner.places.find((p) => p.id === order.place)!.lang).depositFor(asks.number!) : order.title))
+  const [amount, setAmount] = useState((old?.amount || (asks ? asks.deposit : rest?.amount ?? left))?.toFixed(2) ?? '')
   // The total has to match the estimate that the client approved.
   const agreed = owner.estimates.filter((e) => e.job === job && e.answer === 'approved').at(-1)
-  const [tax, setTax] = useState((old ?? agreed ?? owner.settings[0])?.taxRate?.toString() ?? '')
+  const [tax, setTax] = useState((old ?? rest ?? agreed ?? owner.settings[0])?.taxRate?.toString() ?? '')
   const [sent, setSent] = useState(today)
-  const invoice = { job, what: what.trim(), amount: Number(amount) || 0, taxRate: tax === '' ? null : Number(tax) }
+  const invoice = { job, kind, what: what.trim(), amount: Number(amount) || 0, taxRate: first || tax === '' ? null : Number(tax) }
+  const toPay = draftToPay(owner, invoice), days = owner.settings[0]?.payDays ?? DEFAULTS.payDays, { asked, toAsk } = moneyOf(owner, order), now = { total: old ? totalOf(old) : null, seen: { asked, toAsk } }
+  /** What this form showed when it opened. If another owner billed the same work meanwhile, finishing says so, and then this is what is there now. */
+  const [from, setFrom] = useState<typeof now | null>(now)
+  if (!from) setFrom(now)
+  const finish = async () => { if (!await save({ do: 'sendInvoice', id, invoice, day: sent, due: addDays(sent, first ? Math.min(7, days) : days), total: toPay, from: (from ?? now).total, seen: (from ?? now).seen })) setFrom(null) }
   const draft = { do: 'saveDraft' as const, id, invoice }
   return (
     <Sheet
-      title={old ? tx('Borrador de factura', 'Draft invoice') : tx('Nueva factura', 'New invoice')} onClose={onClose}
+      title={first ? tx('Factura de depósito', 'Deposit invoice') : old ? tx('Borrador de factura', 'Draft invoice') : tx('Nueva factura', 'New invoice')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
-      note={tx('Recibe su número y ya no cambia. La imprimes o guardas el PDF y la envías tú.', 'It gets its number and can’t change after this. You print it or save the PDF and send it yourself.')}
+      note={tx('Recibe su número y ya no cambia. Después la compartes.', 'It gets its number and can’t change after this. Then you share it.')}
       footer={<>
         {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (await save({ do: 'dropDraft', id })) onClose() }}>{tx('Borrar', 'Delete')}</Button>}
         <Button onClick={async (e) => { if (complete(e) && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
-        <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await save(draft, { do: 'sendInvoice', id, day: sent }) }}>{tx('Terminar factura', 'Finish invoice')}</Button>
+        <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar factura', 'Finish invoice')}</Button>
       </>}
     >
       <p className="text-soft">{titleOf(order)}</p>
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
         <Amount label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} min={0.01} max={MAX.money} value={amount} onValue={setAmount} hint={approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
-        <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
+        {!first && <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />}
       </div>
-      <Facts><Fact label={taxName}><span>{usd(taxOf(invoice))}</span></Fact><Fact label="Total"><span>{usd(totalOf(invoice))}</span></Fact></Facts>
+      {first ? <p className="text-sm text-soft">{tx('Sale sin impuesto. Se resta de la factura del trabajo.', 'It has no tax. It is subtracted from the invoice for the work.')}</p>
+        : <Facts><Fact label={taxName}><span>{usd(taxOf(invoice))}</span></Fact><Fact label="Total"><span>{usd(totalOf(invoice))}</span></Fact>{toPay !== totalOf(invoice) && <><Fact label={tx('Depósito', 'Deposit')}><span>-{usd(sum([totalOf(invoice), -toPay]))}</span></Fact><Fact label={tx('Por pagar', 'To pay')}><span>{usd(toPay)}</span></Fact></>}</Facts>}
       <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />
       {trouble}
     </Sheet>
@@ -69,7 +79,7 @@ function Sent({ id, onClose, paying = false }: { id: string; onClose: () => void
   const order = owner.orders.find((o) => o.id === i.job)!
   const paid = owner.payments.filter((p) => p.invoice === id)
   const balance = balanceOf(owner.payments, i)
-  const state = invoiceState(owner.payments, i, today)
+  const state = invoiceState(owner.payments, i, today), paper = paperOf(owner, { invoice: id }, today)
   const say = useSay()
   const [open, setOpen] = useState(paying && balance > 0)
   const [fresh] = useState(newId)
@@ -78,17 +88,17 @@ function Sent({ id, onClose, paying = false }: { id: string; onClose: () => void
   const [how, setHow] = useState('')
   const [ask, setAsk] = useState<{ remove: string } | 'void' | null>(null)
   const pay = async () => {
-    if (!await save({ do: 'addPayment', id: fresh, payment: { invoice: id, day, amount: Number(amount), how: how.trim() } })) return
+    if (!await save({ do: 'addPayment', id: fresh, payment: { invoice: id, day, amount: Number(amount), how: how.trim() }, again: false })) return
     onClose()
     say(tx(`Pago de ${usd(Number(amount))} guardado`, `Payment of ${usd(Number(amount))} saved`), { do: 'removePayment', id: fresh })
   }
   return (
     <><Sheet
-      title={`${tx('Factura', 'Invoice')} ${i.number}`} onClose={onClose} onSubmit={open ? pay : undefined}
+      title={`${i.kind === 'deposit' ? tx('Factura de depósito', 'Deposit invoice') : tx('Factura', 'Invoice')} ${i.number}`} onClose={onClose} onSubmit={open ? pay : undefined}
       footer={<>
         {state !== 'void' && !paid.length && !open && <Button look="quiet" className="mr-auto text-bad" onClick={() => setAsk('void')}>{tx('Anular', 'Void')}</Button>}
         {balance > 0 && !open && <Button onClick={() => setOpen(true)}>{tx('Anotar un pago', 'Record a payment')}</Button>}
-        {printable(i) ? <PrintButton kind="invoice" id={id} look={open ? 'plain' : 'main'} /> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
+        {printable(paper) ? <PrintButton paper={paper} look={open ? 'plain' : 'main'} /> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
         {open && <Button look="main" type="submit" busy={busy}>{tx('Guardar pago', 'Save payment')}</Button>}
       </>}
     >

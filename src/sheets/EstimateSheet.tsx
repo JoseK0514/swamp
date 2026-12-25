@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { MAX } from '../domain/actions'
 import { approvalMove } from '../domain/due'
-import { estimateState, taxOf, totalOf } from '../domain/money'
+import { approvedNow, estimateState, finishedOf, pendingOf, priceOf, sum, taxOf, totalOf } from '../domain/money'
+import { paperOf } from '../domain/paper'
 import { DEFAULTS, type Estimate } from '../domain/types'
 import { waiting } from '../domain/work'
 import { titleOf, useLabels, usd } from '../labels'
@@ -9,7 +10,7 @@ import { useLang } from '../lang'
 import { useDueLimit } from '../screens/job/DateSheet'
 import { useStore } from '../store'
 import { useSay } from '../ui/bits'
-import { Amount, Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
+import { Amount, Ask, Button, Choices, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
 import { printable, PrintButton } from '../ui/Paper'
 
 /** A draft can be edited. A finished estimate only takes the client's answer: a new price is a new estimate. `answering` opens those fields at once. */
@@ -27,24 +28,30 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
   const owner = view.owner!
   const order = owner.orders.find((o) => o.id === job)!
   const old = owner.estimates.find((e) => e.id === id)
-  const last = owner.estimates.filter((e) => e.job === job && e.sent).at(-1)
-  const pending = owner.estimates.find((e) => e.job === job && estimateState(e) === 'pending')
+  const last = finishedOf(owner, job).at(-1), pending = pendingOf(owner, job, today)
+  const approved = approvedNow(owner, job)
   // After a no, the next one is the same work at another price.
   const [what, setWhat] = useState(old?.what ?? (last && last.answer !== 'approved' ? last.what : order.title))
   const [amount, setAmount] = useState(old?.amount.toFixed(2) ?? '')
   const [tax, setTax] = useState((old ? old.taxRate : owner.settings[0]?.taxRate)?.toString() ?? '')
   const [sent, setSent] = useState(today)
-  const estimate = { job, what: what.trim(), amount: Number(amount) || 0, taxRate: tax === '' ? null : Number(tax) }
+  /** After an approval: what this price does with the one before. Nothing is chosen for the owner. */
+  const [is, setIs] = useState<'replaces' | 'extra' | ''>(!approved.length || !old?.replaces ? '' : old.replaces.length ? 'replaces' : 'extra')
+  /** The total of the draft that this form shows. If somebody else saved another one, finishing says so, and then this is what is there now. */
+  const now = { total: old ? totalOf(old) : null }, [from, setFrom] = useState<typeof now | null>(now)
+  if (!from) setFrom(now)
+  const estimate = { job, what: what.trim(), amount: Number(amount) || 0, taxRate: tax === '' ? null : Number(tax), until: old?.until ?? null, deposit: old?.deposit ?? null, replaces: is === 'replaces' ? approved.map((e) => e.id) : is === 'extra' ? [] : null }
+  const finish = async () => { if (!await save({ do: 'sendEstimate', id, estimate, day: sent, total: totalOf(estimate), from: (from ?? now).total })) setFrom(null) }
   const draft = { do: 'saveEstimate' as const, id, estimate }
   return (
     <Sheet
       title={old ? tx('Borrador de estimado', 'Draft estimate') : tx('Nuevo estimado', 'New estimate')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
-      note={pending ? undefined : tx('Recibe su número y ya no cambia. Lo imprimes o guardas el PDF y lo envías tú.', 'It gets its number and can’t change after this. You print it or save the PDF and send it yourself.')}
+      note={tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}
       footer={<>
         {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (await save({ do: 'dropEstimate', id })) onClose() }}>{tx('Borrar', 'Delete')}</Button>}
-        <Button look={pending ? 'main' : 'plain'} onClick={async (e) => { if (complete(e) && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
-        {!pending && <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await save(draft, { do: 'sendEstimate', id, day: sent }) }}>{tx('Terminar estimado', 'Finish estimate')}</Button>}
+        <Button onClick={async (e) => { if (complete(e) && await save(draft)) onClose() }}>{tx('Guardar borrador', 'Save draft')}</Button>
+        <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await finish() }}>{tx('Terminar estimado', 'Finish estimate')}</Button>
       </>}
     >
       <p className="text-soft">{titleOf(order)}</p>
@@ -54,9 +61,11 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
         <Amount label={`${taxName}, %`} optional max={100} places={3} value={tax} onValue={setTax} />
       </div>
       <Facts><Fact label={taxName}>{usd(taxOf(estimate))}</Fact><Fact label="Total">{usd(totalOf(estimate))}</Fact></Facts>
-      {pending
-        ? <p>{tx(`El estimado ${pending.number} no tiene respuesta. Anótala antes de terminar este.`, `Estimate ${pending.number} has no answer yet. Record it before you finish this one.`)}</p>
-        : <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />}
+      {approved.length > 0 && <Choices label={tx('¿Qué es este precio?', 'What is this price?')} optional className="sm:grid-cols-2" value={is} onChange={setIs} items={[
+        { id: 'replaces', name: tx('Reemplaza el aprobado', 'Replaces the approved one'), about: tx(`El trabajo costará ${usd(totalOf(estimate))}`, `The job will cost ${usd(totalOf(estimate))}`) },
+        { id: 'extra', name: tx('Es trabajo extra', 'It is extra work'), about: tx('Se suma: ', 'It adds up: ') + `${usd(priceOf(owner, job)!)} + ${usd(totalOf(estimate))} = ${usd(sum([priceOf(owner, job)!, totalOf(estimate)]))}` },
+      ]} />}
+      <Field label={tx('Fecha', 'Date')} type="date" required max={today} value={sent} onChange={(e) => setSent(e.target.value)} />
       {trouble}
     </Sheet>
   )
@@ -78,6 +87,7 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
   const [old] = useState(order.due), limit = useDueLimit(order)
   const [undo, setUndo] = useState(false)
   const moved = approvalMove(view, order, e)
+  const state = estimateState(view.owner!.estimates, e, today), paper = paperOf(view.owner!, { estimate: e.id }, today), waits = state === 'pending' || state === 'expired'
   const submit = async () => {
     const { settled } = order
     if (!answer || !await save({ do: 'answerEstimate', id: e.id, answer, day, who: answer === 'withdrawn' ? '' : who.trim(), ...((due || null) !== old && { due: due || null }) })) return
@@ -88,9 +98,9 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
     <><Sheet
       title={`${tx('Estimado', 'Estimate')} ${e.number}`} onClose={onClose} onSubmit={open ? submit : undefined}
       footer={<>
-        {e.answer && order.stage !== 'cancelled' && <Button look="quiet" className="mr-auto" onClick={() => setUndo(true)}>{tx('Deshacer respuesta', 'Undo answer')}</Button>}
-        {!e.answer && !open && <Button onClick={() => setOpen(true)}>{tx('Anotar la respuesta', 'Record the answer')}</Button>}
-        {printable(e) ? <PrintButton kind="estimate" id={e.id} look={open ? 'plain' : 'main'} /> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
+        {e.answer && state !== 'replaced' && order.stage !== 'cancelled' && <Button look="quiet" className="mr-auto" onClick={() => setUndo(true)}>{tx('Deshacer respuesta', 'Undo answer')}</Button>}
+        {waits && !open && <Button onClick={() => setOpen(true)}>{tx('Anotar la respuesta', 'Record the answer')}</Button>}
+        {printable(paper) ? <PrintButton paper={paper} look={open ? 'plain' : 'main'} /> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
         {open && <Button look="main" type="submit" busy={busy}>{tx('Guardar respuesta', 'Save answer')}</Button>}
       </>}
     >
@@ -98,7 +108,7 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
       <Facts>
         <Fact label="Total">{usd(totalOf(e))}<span className="block text-sm font-normal text-soft">{e.taxRate ? tx(`Incluye ${taxName}: ${usd(taxOf(e))}`, `Includes ${taxName}: ${usd(taxOf(e))}`) : tx('Sin impuesto', 'No tax')}</span></Fact>
         <Fact label={tx('Fecha', 'Date')}>{withYear(e.sent!)}</Fact>
-        <Fact label={tx('Respuesta', 'Answer')}>{words[estimateState(e)]}{e.answered && <span className="block text-sm font-normal text-soft">{withYear(e.answered)}{e.who && `, ${e.who}`}</span>}</Fact>
+        <Fact label={tx('Respuesta', 'Answer')}>{words[state]}{e.answered && <span className="block text-sm font-normal text-soft">{withYear(e.answered)}{e.who && `, ${e.who}`}</span>}</Fact>
       </Facts>
       {open && <Opened title={tx('Anotar la respuesta', 'Record the answer')}>
         <div className="grid gap-5 sm:grid-cols-2">

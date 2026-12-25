@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Action } from '../domain/actions'
-import type { Place } from '../domain/types'
+import type { SeenPlace } from '../domain/types'
 import { addressOf, useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
@@ -43,16 +43,18 @@ export function Names({ ids }: { ids: string[] }) {
 }
 
 /** Opens the map. Without a street or a city there is nothing to open. */
-export const MapLink = ({ place, short, className }: { place: Place; short?: boolean; className?: string }) => (place.address || place.town) ? (
+export const MapLink = ({ place, short, className }: { place: SeenPlace; short?: boolean; className?: string }) => (place.address || place.town) ? (
   <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5', className)}><MapPinIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{short ? place.address || place.town : addressOf(place)}</span></a>
 ) : null
-export const PhoneLink = ({ place, className }: { place: Place; className?: string }) => place.phone ? (
+export const PhoneLink = ({ place, className }: { place: SeenPlace; className?: string }) => place.phone ? (
   <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-2.5', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
 ) : null
 
 export const Hint = ({ text, children }: { text: string; children: ReactNode }) => <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>
 
 type Undo = Action | Action[] | (() => unknown)
+/** Another button in a message, in place of Undo. */
+type Go = { label: string; go: () => unknown }
 /** Says that something was done. With an undo it stays long enough to read it and press it. */
 export function useSay() {
   const { send } = useStore()
@@ -63,7 +65,7 @@ export function useSay() {
     if (typeof undo === 'function') return void undo()
     for (const action of [undo].flat()) { const failure = await send(action); if (failure) return fail(failure) }
   }
-  return Object.assign((said: string, undo?: Undo) => void toast.success(said, undo && { duration: 10_000, action: { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }), { fail })
+  return Object.assign((said: string, undo?: Undo | Go) => void toast.success(said, undo && { duration: 10_000, action: 'go' in undo ? { label: undo.label, onClick: () => void undo.go() } : { label: tx('Deshacer', 'Undo'), onClick: () => void back(undo) } }), { fail })
 }
 /** Saves one change. A problem appears as a message, and the answer says if it was saved. */
 export function useAct() {
