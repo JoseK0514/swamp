@@ -7,8 +7,9 @@ import { finishFile, privateByDefault, startFile } from './domain/files'
 import { examples } from './domain/seed'
 import { answerByLink, paperOf, type PaperStore, type PaperView } from './domain/paper'
 import { dayOf, nowFor } from './domain/time'
-import type { Day, State, View } from './domain/types'
+import type { Day, Lang, State, View } from './domain/types'
 import { viewFor } from './domain/view'
+import { exportZip, type ExportCheck } from './export'
 import { cleanName, fileUrl, sendFile, type SendOptions } from './files'
 import type { Failure } from './labels'
 import { dataUrl } from './ui/photos'
@@ -31,6 +32,8 @@ interface Store {
   addFile: (file: File, where: Omit<SendOptions, 'company'>) => { done: Promise<Failure | null>; stop: () => void }
   /** The address of a file, for a link that opens in another tab. */
   fileUrl: (id: string) => string
+  /** Prepares the lists of an owner, of a year or everything, and gives the address that downloads them. */
+  takeData: (year: string | null, lang: Lang) => Promise<{ url: string; name: string } | Failure>
   /** To another one of view.companies. Ids mean something else there, so it opens the first page. */
   switchCompany: (id: string) => void
   /** False when there was no connection. */
@@ -123,6 +126,10 @@ export function DemoStore({ children }: { children: ReactNode }) {
       if (!pictures.current.has(key(id))) pictures.current.set(key(id), URL.createObjectURL(new Blob(['Example file / Archivo de ejemplo'], { type: 'text/plain;charset=utf-8' })))
       return pictures.current.get(key(id))!
     },
+    takeData: async (year, lang) => {
+      const { name, data } = await exportZip(state(), year, now().today, lang)
+      return { name, url: URL.createObjectURL(new Blob([data], { type: 'application/zip' })) }
+    },
     switchCompany: (id) => { setWho({ me, company: id, asCustomer: false }); location.hash = 'today' },
     become: (id) => setWho(id === 'customer' ? { me: 'elena', company: 'main', asCustomer: true } : { me: id, company: 'main', asCustomer: false }),
   }
@@ -145,11 +152,11 @@ const signedOut = () => { try { return localStorage.getItem('inside') === null }
 const address = () => location.hash.slice(1) || 'today'
 
 type Refusal = 'signed-out' | 'left' | 'input' | 'noRoom' | 'gone' | 'locked' | 'offline'
-async function call(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<Reply | Refusal> {
+async function call<T = Reply>(company: string | null, path: string, init?: RequestInit, seconds = 15): Promise<T | Refusal> {
   try {
     const r = await fetch(path, { ...init, headers: { ...init?.headers, ...(company && { 'x-company': company }) }, signal: AbortSignal.timeout(seconds * 1000) })
     if (r.status === 401) return ((await r.json()) as { error?: string }).error === 'left' ? 'left' : 'signed-out'
-    return r.ok ? ((await r.json()) as Reply) : r.status === 400 ? 'input' : r.status === 404 ? 'gone' : r.status === 409 ? 'locked' : r.status === 507 ? 'noRoom' : 'offline'
+    return r.ok ? ((await r.json()) as T) : r.status === 400 ? 'input' : r.status === 404 ? 'gone' : r.status === 409 ? 'locked' : r.status === 507 ? 'noRoom' : 'offline'
   } catch { return 'offline' }
 }
 
@@ -280,6 +287,12 @@ function live(draw: (next: (now: Now) => Now) => void) {
         return { done: change(() => done), stop }
       },
       fileUrl: (id: string) => fileUrl(id, company!),
+      takeData: async (year: string | null, lang: Lang) => {
+        // A download cannot show a failure on the page, so the server says first if it will work.
+        const url = `/api/export?${new URLSearchParams({ company: company!, lang, ...(year && { year }) })}`, r = await call<ExportCheck>(null, `${url}&check=1`, undefined, 60)
+        if (r === 'signed-out' || r === 'left') { const why = await turnedAway(); return why === 'offline' ? 'noExport' as const : why }
+        return typeof r === 'string' ? 'noExport' as const : r.fits ? { url, name: r.name } : 'bigExport' as const
+      },
       switchCompany: (id: string) => {
         company = id
         here.set(id)

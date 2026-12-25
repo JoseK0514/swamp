@@ -19,6 +19,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 | What happens to words that somebody typed when the session ends or the phone takes the page away? | `src/ui/typed.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |
+| What does an owner download, and how do its totals match Money? | `src/export.ts`, `src/domain/zip.ts` and `server/export.ts` |
 | How does it run online, and how is a database prepared? | `README.md`, `server/site.ts`, `server/vercel.ts` and `server/setup.ts` |
 
 ## Rules
@@ -58,6 +59,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - A deposit is an invoice of the kind `deposit`: no tax, and it is not work. The next invoice for the work subtracts it (`credits`). Every screen takes the money of a job from `moneyOf`, and never adds it up again.
 - `closeOrder` is the way out for a customer who stops after paying a part. It keeps the payments. An invoice that got money becomes closed: `void` with a day in `closed`, so the version from before it also asks for nothing. One without money is voided. That is final, but the job can open again, and its next invoice subtracts what the company kept.
 - A refund (`refunds`) is money that went back. It is only for an invoice that asks for nothing more, never more than it received, and it never raises what somebody owes. In `moneyOf`, `paid` is all that came in and `returned` what went back. What a year collected subtracts the refunds of that year.
+- Download in Settings gives an owner everything with `load`, also what a screen no longer loads. All balances in it add up to Unpaid in Money, and the payments and refunds of a year to what it collected. Words always go through `cell` in `src/export.ts`, so no spreadsheet runs one as a formula or turns 0042 into 42. Private notes and drafts stay out. A new amount in Money needs its place there and in `src/export.test.ts`.
 - The id of a payment is saved once. The same id with something else is `changed`, and one that somebody removed does not come back.
 - A first report has `from: null`. It arrives once and never writes over another one, a correction or a task that somebody opened again. `coming` are its photos that have not arrived, and only whoever wrote the report may send those after the job closes.
 - A visit may have a length (`minutes`). Two visits that overlap only warn, also past midnight against the next day. Nothing refuses them.

@@ -119,6 +119,34 @@ function useSettings() {
   return { form, now, saved, others, write, submit, busy, trouble, done, waits: live.some((k) => clean[k] !== saved[k]) }
 }
 
+/** Everything of the company in lists, for its accountant or to keep. The browser downloads it from a normal link. */
+function YourData() {
+  const { today, takeData } = useStore()
+  const { lang, tx } = useLang()
+  const { save, busy, trouble } = useSave()
+  const now = today.slice(0, 4), last = String(Number(now) - 1)
+  const [year, setYear] = useState(now), [ready, setReady] = useState<{ url: string; name: string } | null>(null)
+  const prepare = () => save(async () => {
+    const r = await takeData(year === 'all' ? null : year, lang)
+    if (typeof r === 'string') return r
+    setReady(r)
+    // The same as a tap on the link that shows below. The page stays where it is.
+    Object.assign(document.createElement('a'), { href: r.url, download: r.name }).click()
+    return null
+  })
+  return (
+    <Part title={tx('Tus datos', 'Your data')}>
+      <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void prepare() }}>
+        <p className="text-sm text-soft">{tx('Un archivo zip con listas que abren en Excel: clientes, trabajos, estimados, facturas, impuesto, y pagos y devoluciones. Un año trae solo lo que tiene su fecha en él.', 'One zip file with lists that open in Excel: customers, jobs, estimates, invoices, tax, and payments and refunds. A year has only what is dated in it.')}</p>
+        <Choices label={tx('Qué fechas', 'Which dates')} value={year} onChange={(y) => { setYear(y); setReady(null) }} items={[{ id: now, name: tx(`Este año, ${now}`, `This year, ${now}`) }, { id: last, name: tx(`El año pasado, ${last}`, `Last year, ${last}`) }, { id: 'all', name: tx('Todo', 'Everything') }]} />
+        <Button type="submit" busy={busy}>{tx('Descargar', 'Download')}</Button>
+        <Grow show role="status" className="text-sm">{ready && !busy && <p className="flex items-start gap-1.5"><Done className="mt-0.5" /><span className="min-w-0 wrap-anywhere">{tx('Listo. Busca este archivo en tus descargas:', 'Ready. Look for this file in your downloads:')} <a href={ready.url} download={ready.name} className="font-medium text-brand underline underline-offset-2">{ready.name}</a></span></p>}</Grow>
+        {trouble}
+      </form>
+    </Part>
+  )
+}
+
 export function Settings() {
   const { view } = useStore()
   const { tx } = useLang()
@@ -161,6 +189,7 @@ export function Settings() {
         <div ref={crew}><Part title={tx('Equipo', 'Crew')} action={<Button look="quiet" size="sm" icon="plus" onClick={() => setPerson('new')}>{tx('Añadir persona', 'Add person')}</Button>}>
           <Rows>{owner.people.map((p) => <PersonRow key={p.id} person={p} onOpen={() => setPerson(p)} />)}</Rows>
         </Part></div>
+        <YourData />
       </div>
       {person && <PersonSheet person={person === 'new' ? undefined : person} onClose={() => setPerson(null)} />}
     </>

@@ -1,17 +1,18 @@
 import { byTime, visitsNow, type Need, type Only } from './domain/attention'
-import { estimateState, finishedOf, invoiceState, paidOf, type Billing, type EstimateState, type InvoiceState } from './domain/money'
+import { estimateState, finishedOf, invoiceState, paidOf, type Billing } from './domain/money'
 import { linkOf, type LinkState } from './domain/paper'
 import type { CrewOrder, Day, Event, Folder, Invoice, Note, Person, Task, Visit } from './domain/types'
 import { dayOf, zoneOf } from './domain/time'
-import { alone, lateBy, unknownBy, waiting, type Phase } from './domain/work'
+import { alone, lateBy, unknownBy, waiting } from './domain/work'
 import type { FileFailure } from './files'
 import { useLang } from './lang'
 import { clashesWith } from './sheets/clash'
+import { statesFor } from './states'
 import { useStore } from './store'
 import { usd, wordsFor } from './words'
 
-/** input: the server refused a field. left: they no longer work in that company, but do in another one. */
-export type Failure = FileFailure | 'photo' | 'noRoom' | 'input' | 'left'
+/** noExport, bigExport: the download of an owner could not be prepared, or is too big. input: the server refused a field. left: they no longer work in that company, but do in another one. */
+export type Failure = FileFailure | 'photo' | 'noRoom' | 'input' | 'left' | 'noExport' | 'bigExport'
 /** What a line says, and if it is late. */
 export interface Said { text: string; bad: boolean }
 
@@ -24,28 +25,12 @@ export function useLabels() {
   /** Due dates, decisions, holds and visits. */
   const words = wordsFor({ lang, view, today })
   const { short, names, hour, late } = words
-  const phase: Record<Phase, string> = {
-    quote: tx('Estimado', 'Estimate'),
-    todo: tx('Por empezar', 'To do'),
-    working: tx('En proceso', 'In progress'),
-    review: tx('Por revisar', 'Ready to check'),
-    done: tx('Terminado', 'Done'),
-    cancelled: tx('Cancelado', 'Cancelled'),
-  }
+  const { phase, estimate, invoice } = statesFor(tx)
   const billing: Record<Billing, string> = { none: '', toBill: tx('Sin facturar', 'Not billed'), owed: tx('Por cobrar', 'Unpaid'), late: tx('Pago vencido', 'Payment overdue'), part: tx('Pagado en parte', 'Partly paid'), paid: tx('Pagado', 'Paid') }
-  const estimate: Record<EstimateState, string> = {
-    draft: tx('Borrador', 'Draft'), pending: tx('Sin respuesta', 'No answer yet'),
-    expired: tx('Venció', 'Expired'), replaced: tx('Reemplazado', 'Replaced'),
-    approved: tx('Aprobado', 'Approved'), changes: tx('Pidieron cambios', 'Changes requested'), declined: tx('No aprobado', 'Declined'), withdrawn: tx('Retirado', 'Withdrawn'),
-  }
   /** Where an estimate without an answer, or an invoice that somebody owes, stands with its customer. Each only when it is true. */
   const link = (state: LinkState, of: 'estimate' | 'invoice'): string => {
     const a = of === 'invoice'
     return state === 'opened' ? tx(a ? 'Abierta' : 'Abierto', 'Opened') : state === 'shared' ? tx(a ? 'Compartida' : 'Compartido', 'Shared') : tx(a ? 'Terminada' : 'Terminado', 'Finished')
-  }
-  const invoice: Record<InvoiceState, string> = {
-    draft: tx('Borrador', 'Draft'), sent: tx('Por cobrar', 'Unpaid'), partial: tx('Por cobrar', 'Unpaid'),
-    late: tx('Vencida', 'Overdue'), covered: tx('Cubierta por el depósito', 'Covered by the deposit'), paid: tx('Pagada', 'Paid'), closed: tx('Cerrada', 'Closed'), void: tx('Anulada', 'Voided'),
   }
   const misread = tx('Algo está mal escrito o es demasiado largo.', 'Something is mistyped or too long.'), again = tx('Revisa la conexión e inténtalo otra vez.', 'Check your connection and try again.')
   const unsaved = (why: string) => `${tx('No se guardó.', 'Not saved.')} ${why}`
@@ -54,6 +39,8 @@ export function useLabels() {
     gone: tx('Esto ya no existe o no es tuyo. Vuelve a cargar la página.', 'This is gone or isn’t yours. Reload the page.'),
     sameNumber: tx('Ese cliente ya tiene un trabajo con ese número.', 'That customer already has a job with that number.'),
     sameEmail: tx('Otra persona ya usa ese correo.', 'Someone else already uses that email.'),
+    noExport: `${tx('No se pudo preparar la descarga.', 'The download couldn’t be prepared.')} ${again}`,
+    bigExport: tx('Es demasiado para una sola descarga. Escoge un año.', 'That is too much for one download. Choose one year.'),
     missing: tx('Falta algo. Revisa los campos.', 'Something is missing. Check the fields.'),
     input: unsaved(misread),
     locked: view.owner ? tx('No se puede cambiar. Hay una factura terminada, una respuesta anotada o trabajo ya hecho.', 'This can’t be changed. There is a finished invoice, a recorded answer or work already done.')
