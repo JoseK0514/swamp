@@ -29,12 +29,12 @@ export function CloseSheet({ job: id, onClose, onDone }: { job: string; onClose:
     const now = read(), ids = (rows: Invoice[]) => rows.map((i) => i.id)
     accept(now)
     // Something else happened to the job: nothing is saved, and this asks again with what is there now.
-    if (!await save({ do: 'closeOrder', id, seen: { paid: now.paid, owed: now.owed, stage: now.stage, closes: ids(now.closes), voids: ids(now.voids), estimate: now.estimate } })) return accept(null)
+    if (!await save({ do: 'closeOrder', id, seen: { paid: now.paid, owed: now.owed, returned: now.returned, stage: now.stage, closes: ids(now.closes), voids: ids(now.voids), estimate: now.estimate } })) return accept(null)
     // What really happened, because after a lost answer the job can be somewhere else.
     const ends = now.stage !== 'done' && now.stage !== 'cancelled' && latest().owner!.orders.find((x) => x.id === id)?.stage === 'cancelled'
     onClose()
     onDone?.()
-    say(ends ? tx('Trabajo cancelado', 'Job cancelled') : tx('Cerrado con lo pagado', 'Closed with what was paid'), undefined, kept > 0 ? tx(`${usd(kept)} sigue anotado`, `${usd(kept)} stays recorded`) : undefined)
+    say(ends ? tx('Trabajo cancelado', 'Job cancelled') : tx('Cerrado con lo pagado', 'Closed with what was paid'), undefined, sum([now.paid, -now.returned]) > 0 ? tx(`${usd(sum([now.paid, -now.returned]))} sigue anotado`, `${usd(sum([now.paid, -now.returned]))} stays recorded`) : undefined)
   }
   return (
     <Sheet title={ends ? tx('Cancelar el trabajo', 'Cancel the job') : close} onClose={onClose} onSubmit={() => void finish()} footer={<><Button onClick={() => { if (!busy) onClose() }}>{tx('Volver', 'Go back')}</Button><Button look="danger" type="submit" busy={busy}>{ends ? tx('Cancelar trabajo', 'Cancel job') : close}</Button></>}>

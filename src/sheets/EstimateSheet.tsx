@@ -26,16 +26,18 @@ export function EstimateSheet({ id: first, job, onClose, answering }: { id: stri
   /** The one that was finished here, so its paper arrives with the big mark. */
   const [mine, setMine] = useState('')
   const estimate = owner.estimates.find((e) => e.id === id)
+  // When somebody else finishes the draft, what is written here stays until this owner has read that.
+  const [writing, setWriting] = useState(estimate?.sent ? '' : id), next = (id: string) => { setId(id); setWriting(id) }
   return (
     <Frame>
       {deposit ? <InvoiceForm id={deposit.id} job={job} deposit={deposit.estimate} onClose={onClose} />
-        : estimate?.sent ? <Sent key={id} e={estimate} fresh={mine === id} onClose={onClose} answering={answering && id === first} onReprice={() => setId(owner.estimates.find((e) => e.job === job && !e.sent)?.id ?? newId())} onDeposit={() => setDeposit({ id: owner.invoices.find((i) => i.job === job && !i.sent && i.kind === 'deposit')?.id ?? newId(), estimate: id })} />
-        : <Draft key={id} id={id} job={job} onFinish={() => setMine(id)} onClose={onClose} />}
+        : estimate?.sent && writing !== id ? <Sent key={id} e={estimate} fresh={mine === id} onClose={onClose} answering={answering && id === first} onReprice={() => next(owner.estimates.find((e) => e.job === job && !e.sent)?.id ?? newId())} onDeposit={() => setDeposit({ id: owner.invoices.find((i) => i.job === job && !i.sent && i.kind === 'deposit')?.id ?? newId(), estimate: id })} />
+        : <Draft key={id} id={id} job={job} onFinish={(ours) => { setMine(ours ? id : ''); setWriting('') }} onClose={onClose} />}
     </Frame>
   )
 }
 
-function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFinish: () => void; onClose: () => void }) {
+function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFinish: (mine: boolean) => void; onClose: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { short } = useLabels()
@@ -58,19 +60,19 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
   const [chosen, setChosen] = useState(old?.until ?? null), until = chosen ?? addDays(sent || today, 30)
   /** After an approval: what this price does with the one before. Nothing is chosen for the owner, and only finishing needs it. */
   const [is, setIs] = useState<'replaces' | 'extra' | ''>(!approved.length || !old?.replaces ? '' : old.replaces.length ? 'replaces' : 'extra'), [finishing, setFinishing] = useState(false)
-  const { other, was: known, take } = useEstimateDraft(old)
   const estimate = { job, what: what.trim(), amount: Number(amount) || 0, taxRate: tax === '' ? null : Number(tax), until: chosen, deposit: Number(deposit) || null, replaces: is === 'replaces' ? approved.map((e) => e.id) : is === 'extra' ? [] : null }
+  const draft = estimateDraft(estimate), { other, ended, was: known, finishing: leaves, take } = useEstimateDraft(old, draft, onFinish)
   const total = totalOf(estimate), price = priceOf(owner, job)
-  const finish = async () => { onFinish(); await save({ do: 'sendEstimate', id, estimate: { ...estimate, until }, day: sent, total, from: old ? totalOf(old) : null, was: known() }) }
-  const keep = () => save({ do: 'saveEstimate', id, estimate, was: known(estimateDraft(estimate)) })
+  const finish = async () => { leaves(); if (await save({ do: 'sendEstimate', id, estimate: { ...estimate, until }, day: sent, total, from: old ? totalOf(old) : null, was: known() })) onFinish(true) }
+  const keep = () => save({ do: 'saveEstimate', id, estimate, was: known() })
   /** What somebody else saved takes the place of what is written here. */
   const use = () => { if (!old) return; setWhat(old.what); setAmount(old.amount ? old.amount.toFixed(2) : ''); setTax(old.taxRate?.toString() ?? ''); setDeposit(old.deposit?.toFixed(2) ?? ''); setChosen(old.until); setIs(!approved.length || !old.replaces ? '' : old.replaces.length ? 'replaces' : 'extra'); take() }
   return (
     <Sheet
       title={old ? tx('Borrador de estimado', 'Draft estimate') : tx('Nuevo estimado', 'New estimate')} onClose={onClose}
       // Enter does nothing here: finishing cannot be undone. Then the finished one takes this place.
-      note={<><Missing keep={!!old || estimate.amount > 0 || estimate.what !== (again?.what ?? order.title) ? keep : undefined} /><p>{tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}</p></>}
-      footer={<>
+      note={ended ? undefined : <><Missing keep={!!old || estimate.amount > 0 || estimate.what !== (again?.what ?? order.title) ? keep : undefined} /><p>{tx('Recibe su número y ya no cambia. Después lo compartes.', 'It gets its number and can’t change after this. Then you share it.') + (pending ? tx(` Toma el lugar de ${pending.number}. Ese enlace ya no se podrá aprobar.`, ` It takes the place of ${pending.number}. That link can no longer be approved.`) : '')}</p></>}
+      footer={ended ? <><Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button><Button look="main" onClick={() => onFinish(false)}>{tx(`Ver ${ended.number}`, `See ${ended.number}`)}</Button></> : <>
         {old && <Button look="quiet" className="mr-auto text-bad" onClick={async () => { if (!await save({ do: 'dropEstimate', id, was: known() })) return; onClose(); say(tx('Borrador borrado', 'Draft deleted')) }}>{tx('Borrar', 'Delete')}</Button>}
         <Button onClick={async (e) => { flushSync(() => setFinishing(false)); if (!complete(e) || !await keep()) return; onClose(); say(tx('Borrador guardado', 'Draft saved')) }}>{tx('Guardar borrador', 'Save draft')}</Button>
         <Button look="main" onClick={async (e) => { flushSync(() => setFinishing(true)); if (complete(e)) await finish() }}>{tx('Terminar estimado', 'Finish estimate')}</Button>
@@ -94,9 +96,9 @@ function Draft({ id, job, onFinish, onClose }: { id: string; job: string; onFini
         <Field label={tx('Válido hasta', 'Valid until')} type="date" required min={sent} value={chosen ?? until} onChange={(e) => setChosen(e.target.value)} />
       </More>
       <PrintsIn place={order.place} />
-      <Theirs other={other} onUse={use} />
+      <Theirs mine={draft} other={other} ended={ended} onUse={use} />
       {/* The notice above says it already. */}
-      {other === undefined && trouble}
+      {other === undefined && !ended && trouble}
     </Sheet>
   )
 }

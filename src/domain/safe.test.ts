@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { act, estimateDraft, type Action, type EstimateDraft, type InvoiceDraft } from './actions.ts'
 import { moneyNow, needsOf, nextStep } from './attention.ts'
-import { billingOf, closingOf, gapsOf, moneyOf, pendingOf, toBill } from './money.ts'
+import { billingOf, closingOf, depositRoom, gapsOf, moneyOf, pendingOf, toBill } from './money.ts'
 import { finishEstimate, finishInvoice } from './test-paper.ts'
 import { DEFAULTS, type Order, type Person, type State } from './types.ts'
 import { viewFor } from './view.ts'
+import { standingOf } from '../sheets/standing.ts'
 import { wordsFor } from '../words.ts'
 
 // Two people at the same time, a request that arrives twice, and money that a later invoice already counted.
@@ -28,7 +29,7 @@ const pay = (id: string, invoice: string, amount: number): Action => ({ do: 'add
 const back = (id: string, invoice: string, amount: number): Action => ({ do: 'addRefund', id, refund: { invoice, day: today, amount, how: '' } })
 const move = (to: 'working' | 'done'): Action => ({ do: 'moveOrder', id: 'j', to, day: today })
 /** What the screen that asks shows, whole. */
-const end = (s: State): Extract<Action, { do: 'closeOrder' }> => { const { paid, owed } = money(s), { closes, voids } = closingOf(s, 'j'); return { do: 'closeOrder', id: 'j', seen: { paid, owed, stage: job(s).stage, closes: closes.map((i) => i.id), voids: voids.map((i) => i.id), estimate: pendingOf(s, 'j', today)?.id ?? null } } }
+const end = (s: State): Extract<Action, { do: 'closeOrder' }> => { const { paid, owed, returned } = money(s), { closes, voids } = closingOf(s, 'j'); return { do: 'closeOrder', id: 'j', seen: { paid, owed, returned, stage: job(s).stage, closes: closes.map((i) => i.id), voids: voids.map((i) => i.id), estimate: pendingOf(s, 'j', today)?.id ?? null } } }
 
 describe('a draft of an estimate that two owners have open', () => {
   const mine: EstimateDraft = { job: 'j', what: 'Two coats', amount: 1000, taxRate: null, until: null, deposit: null, replaces: null }
@@ -43,7 +44,9 @@ describe('a draft of an estimate that two owners have open', () => {
   })
   it('counts what it sent itself, because an answer can get lost', () => {
     const next = { ...mine, what: 'Mine' }, saved = run(s, { do: 'saveEstimate', id: 'e', estimate: next, was: [mine] })
-    expect(problem(saved, { do: 'saveEstimate', id: 'e', estimate: next, was: [mine] })).toBe('changed')
+    // The same request twice: what is saved is already what came.
+    expect(run(saved, { do: 'saveEstimate', id: 'e', estimate: next, was: [mine] })).toEqual(saved)
+    expect(problem(saved, { do: 'saveEstimate', id: 'e', estimate: { ...next, amount: 7 }, was: [mine] })).toBe('changed')
     expect([problem(saved, { do: 'saveEstimate', id: 'e', estimate: next, was: [mine, next] }), problem(saved, send(next, [mine, next]))]).toEqual([null, null])
   })
   it('does not bring back one that somebody deleted, or write over one that appeared', () => {
@@ -104,7 +107,29 @@ describe('a payment that a later invoice already subtracted', () => {
     const s = run(again, pay('b', 'n', 600), move('done'), { do: 'settleOrder', id: 'j', settled: true }, { do: 'removePayment', id: 'a' })
     expect([job(s).settled, toBill(s, job(s))]).toEqual([null, true])
     const off = run(s, { do: 'settleOrder', id: 'j', settled: true })
-    expect([toBill(off, job(off)), money(off).left]).toEqual([false, 0])
+    // Nobody asks for it, and still nobody paid it.
+    expect([toBill(off, job(off)), money(off).left, billingOf(off, job(off), today)]).toEqual([false, 0, 'part'])
+  })
+  it('says it while the job is still open, and its Price row opens the invoice that takes the new payment', () => {
+    const s = run(again, pay('b', 'n', 600), { do: 'removePayment', id: 'a' }), standing = standingOf({ lang: 'en', owner: viewFor(s, elena).owner!, today, short: (d) => d })
+    expect([job(s).stage, billingOf(s, job(s), today), standing.price(job(s))!.opens]).toEqual(['open', 'toBill', { invoice: 'i' }])
+  })
+  it('stays while one of several later invoices can still be voided, and counts what all of them subtract', () => {
+    // $400 kept, and two invoices: one takes $300 of it and the other the last $100.
+    const s = run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('m', 300), ...bill('n', 700), pay('b', 'n', 600))
+    expect(s.invoices.map((i) => i.paper!.credits.map((c) => c.amount))).toEqual([[], [300], [100]])
+    expect(problem(s, { do: 'removePayment', id: 'a' })).toBe('credited')
+    const gone = run(s, { do: 'voidInvoice', id: 'm' }, { do: 'removePayment', id: 'a' })
+    expect(gapsOf(gone, 'j')).toMatchObject([{ amount: 100 }])
+    expect(money(gone)).toMatchObject({ paid: 600, left: 400 })
+  })
+  it('stays under a refund of that invoice', () => {
+    const s = run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 300), pay('c', 'i', 100), end, move('working'), ...bill('n', 1000), pay('b', 'n', 600), back('r', 'i', 100))
+    expect(problem(s, { do: 'removePayment', id: 'a' })).toBe('refunded')
+  })
+  it('leaves no room for a deposit', () => {
+    const s = run(again, pay('b', 'n', 600), { do: 'removePayment', id: 'a' })
+    expect([money(s).toAsk, depositRoom(s, job(s))]).toEqual([400, 0])
   })
   it('looks only at the part that the later invoice subtracts', () => {
     // $400 paid in two parts, and an invoice of $300 that they cover.
@@ -124,6 +149,14 @@ describe('a refund of money that a later invoice already subtracted', () => {
     expect(problem(deposit, back('r', 'd', 400))).toBe('usedOwed')
     const paid = run(deposit, pay('b', 'n', 600)), s = run(paid, back('r', 'd', 400), back('r2', 'n', 600))
     expect([money(s), gapsOf(s, 'j')]).toMatchObject([{ paid: 1000, returned: 1000, left: 0, over: 0 }, []])
+  })
+  it('is taken back before the payment that made it free goes away', () => {
+    const paid = run(deposit, pay('b', 'n', 600), back('r', 'd', 400))
+    expect(problem(paid, { do: 'removePayment', id: 'b' })).toBe('creditBack')
+    const s = run(paid, { do: 'removeRefund', id: 'r' }, { do: 'removePayment', id: 'b' })
+    expect(money(s)).toMatchObject({ paid: 400, returned: 0, left: 600 })
+    // Without a refund, or with one of money that nothing subtracts, a payment comes off as always.
+    expect(problem(run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('n', 1000), pay('c', 'i', 50), back('r', 'i', 50), pay('b', 'n', 600)), { do: 'removePayment', id: 'b' })).toBeNull()
   })
   it('is free for the part that nothing subtracts', () => {
     const s = run(empty, ...price(1000), ...bill('i', 1000), pay('a', 'i', 400), end, move('working'), ...bill('n', 1000), pay('b', 'i', 100))
@@ -163,6 +196,15 @@ describe('closing a job', () => {
     expect([money(other).owed, problem(other, asked)]).toEqual([money(two).owed, 'changed'])
     const extra = run(part, { do: 'sendEstimate', id: 'e2', estimate: { job: 'j', what: 'More', amount: 50, taxRate: null, until: null, deposit: null, replaces: [] }, day: today, total: 50, from: null })
     expect([problem(extra, end(part)), problem(extra, end)]).toEqual(['changed', null])
+  })
+  it('asks again when an invoice would close and not be voided, or when money went back', () => {
+    const two = run(empty, ...bill('x', 300), ...bill('y', 300), pay('a', 'x', 100), pay('b', 'y', 100)), asked = end(two)
+    // The same two amounts, on other invoices.
+    const other = run(two, { do: 'removePayment', id: 'b' }, pay('c', 'x', 100)), sheet = end(other)
+    expect([money(other), problem(other, asked)]).toEqual([money(two), 'changed'])
+    expect(problem(other, { ...sheet, seen: { ...sheet.seen, closes: ['y'] } })).toBe('changed')
+    const kept = run(empty, ...bill('x', 100), pay('a', 'x', 100), ...bill('y', 300)), returned = run(kept, back('r', 'x', 100))
+    expect([problem(returned, end(kept)), problem(returned, end)]).toEqual(['total', null])
   })
   it('is saved once, and a page from before still works', () => {
     const asked = end(part), s = run(part, asked)

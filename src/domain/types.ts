@@ -211,5 +211,5 @@ export interface View {
   older?: { jobs: number; here: string[]; number: string; who: string[] }
 }
 
-export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full' | 'choose' | 'total' | 'highDeposit' | 'badDates' | 'again' | 'credited' | 'depositOpen' | 'stillOwed' | 'overRefund' | 'refunded' | 'usedOwed'
+export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full' | 'choose' | 'total' | 'highDeposit' | 'badDates' | 'again' | 'credited' | 'depositOpen' | 'stillOwed' | 'overRefund' | 'refunded' | 'usedOwed' | 'creditBack'
 export type Result = { ok: true; state: State } | { ok: false; problem: Problem }

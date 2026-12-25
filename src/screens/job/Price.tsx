@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { balanceOf, billedOf, moneyOf, paidOf, toBill, totalOf } from '../../domain/money'
+import { depositRoom, balanceOf, billedOf, moneyOf, paidOf, toBill, totalOf } from '../../domain/money'
 import { isOpen } from '../../domain/work'
 import { usd } from '../../labels'
 import { useLang } from '../../lang'
@@ -30,7 +30,7 @@ export function Price({ id, onEstimate, onInvoice }: { id: string; onEstimate: (
   const owner = view.owner!
   const job = owner.orders.find((o) => o.id === id)!
   const estimates = owner.estimates.filter((e) => e.job === id), invoices = owner.invoices.filter((i) => i.job === id)
-  const billed = billedOf(owner, id), { price, asked, toAsk } = moneyOf(owner, job), about = toAsk > 0 ? depositFrom(owner, id) : null
+  const billed = billedOf(owner, id), { price, asked, toAsk } = moneyOf(owner, job), about = depositRoom(owner, job) > 0 ? depositFrom(owner, id) : null
   const rest = toBill(owner, job) && !invoices.some((i) => !i.sent && i.kind === 'work'), none = billed ? tx('Nada más por facturar', 'Nothing more to bill') : tx('Nada por facturar', 'Nothing to bill')
   const settle = (settled: boolean) => act({ do: 'settleOrder', id, settled }, settled ? { said: none, undo: { do: 'settleOrder', id, settled: false } } : {})
   const papers = [

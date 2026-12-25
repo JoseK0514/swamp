@@ -57,7 +57,7 @@ export function Money() {
   /** Nothing is left to pay on it, so it is in History. */
   const over = (state: string) => state === 'paid' || state === 'covered' || state === 'closed' || state === 'void'
   /** With its tax and without its deposits, the same amount that the job says. Without an approved price nobody knows it. */
-  const toAsk = (o: (typeof owner.orders)[number]) => { const m = moneyOf(owner, o); return m.price === null ? null : m.toAsk }
+  const toAsk = (o: (typeof owner.orders)[number]) => { const m = moneyOf(owner, o); return m.price === null && !m.toAsk ? null : m.toAsk }
   const line = ({ i, state }: (typeof all)[number], s = owner): Line => {
     const same = { id: i.id, job: i.job, number: i.number, customer: customer(i.job, s), what: i.what, bad: state === 'late', invoice: true }, end = invoiceEnd(i, s)
     // A total next to "Voided" or "returned" reads as money that came in, so the first amount is what the company kept.

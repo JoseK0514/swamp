@@ -86,7 +86,7 @@ const ACTIONS: { [K in Action['do']]: Check<Omit<Extract<Action, { do: K }>, 'do
   moveOrder: object({ id, to: oneOf('todo', 'working', 'review', 'done'), day, from: maybe(oneOf('todo', 'working', 'review', 'done')) }),
   setHold: object({ id, hold, from: maybe(list(hold, seen)) }),
   cancelOrder: object(only),
-  closeOrder: object({ id, seen: object({ paid: added, owed: added, stage: maybe(oneOf('open', 'review', 'done', 'cancelled')), closes: maybe(list(id, 1000)), voids: maybe(list(id, 1000)), estimate: maybe(orNull(id)) }) }),
+  closeOrder: object({ id, seen: object({ paid: added, owed: added, returned: maybe(added), stage: maybe(oneOf('open', 'review', 'done', 'cancelled')), closes: maybe(list(id, 1000)), voids: maybe(list(id, 1000)), estimate: maybe(orNull(id)) }) }),
   settleOrder: object({ id, settled: yes }),
   addTask: object({ id, job: id, what: text(MAX.task, 1) }),
   editTask: object({ id, set: some({ what: text(MAX.task, 1), who: orNull(id), due: orNull(day) }) }),

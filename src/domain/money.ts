@@ -61,7 +61,7 @@ export function billingOf(s: Pick<State, 'estimates' | 'invoices' | 'payments'>,
   if (states.includes('late')) return 'late'
   if (states.some(isOwed)) return 'owed'
   if (toBill(s, o) || (!o.settled && o.stage !== 'cancelled' && gapsOf(s, o.id).length)) return 'toBill'
-  if ((o.settled || o.stage === 'cancelled') && closedOf(s, o.id).some((i) => paidOf(s.payments, i.id) > 0)) return 'part'
+  if ((o.settled || o.stage === 'cancelled') && (gapsOf(s, o.id).length || closedOf(s, o.id).some((i) => paidOf(s.payments, i.id) > 0))) return 'part'
   return liveOf(s, o.id, 'work').length ? 'paid' : 'none'
 }
 
@@ -154,3 +154,5 @@ export function nextNumber(rows: { number: string | null }[], day: Day, letter =
   const used = [...rows.map((r) => r.number), ...(rest?.numbers ?? [])].filter((n) => n?.startsWith(start)).map((n) => Number(n!.slice(start.length)))
   return `${start}${String(Math.max(0, ...used) + 1).padStart(3, '0')}`
 }
+/** The most that a deposit can ask for: what is left to bill, without what is missing from a closed invoice, because that is written again there. */
+export const depositRoom = (s: Pick<State, 'estimates' | 'invoices' | 'payments' | 'refunds'>, o: Pick<Order, 'id' | 'settled' | 'stage'>) => sum([moneyOf(s, o).toAsk, ...gapsOf(s, o.id).map((d) => -d.amount)])
