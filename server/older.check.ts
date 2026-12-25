@@ -128,6 +128,9 @@ describe('the older jobs, when somebody asks for them', () => {
     expect(await found('816-555-0006', 'a-1006')).toEqual(['j6'])
     expect(await found('(816)', '5550006', 'a-1006')).toEqual(['j6'])
     expect(await found('nothing-has-this')).toEqual([])
+    // The filter of Jobs only looks at what it shows.
+    expect((await older(olga, { words: ['permit', '1007.pdf'], names: true })).total).toBe(0)
+    expect(ids((await older(olga, { words: ['A-1007'], names: true })).view.orders)).toEqual(['j7'])
     // What a person writes is never a pattern.
     expect(await found('%')).toEqual([])
     await admin.query(`update orders set title = 'Reparación del portón' where company = 'main' and id = 'j7'`)

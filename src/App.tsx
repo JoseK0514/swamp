@@ -23,12 +23,14 @@ import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
 import { editsTodo, TodoSheet } from './sheets/TodoSheet'
 import { SignIn, SignInOver } from './SignIn'
-import { DEMO, DemoStore, LiveStore, useStore } from './store'
+import { current, wordsOf } from './older'
+import { DEMO, DemoStore, jobIn, LiveStore, useStore } from './store'
 import { Face, useSay } from './ui/bits'
 import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
 import { Button, Sheet } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
+import { useOlder, useTyped } from './ui/Older'
 import { leftBy, useScreen } from './ui/place'
 import { dropKept, goOn, type Word } from './ui/typed'
 import { FRAME, inside, since, WaitDoor, WaitFrame, WaitJob, WaitPage } from './ui/Waiting'
@@ -63,13 +65,13 @@ const finds = (words: string, texts: string[]) => {
   return search(words).split(/\s+/).every((w) => all.includes(w) || (/^[\d().+-]{4,}$/.test(w) && digits.includes(w.replace(/\D/g, ''))))
 }
 /** Says how many there are to whoever cannot see the list. */
-function Found() {
+function Found({ looking }: { looking: boolean }) {
   const { tx } = useLang()
   const typed = useCommandState((s) => s.search.trim()), count = useCommandState((s) => s.filtered.count)
-  return <p role="status" className="sr-only">{!typed ? '' : !count ? tx('Nada coincide.', 'Nothing matches.') : count === 1 ? tx('1 resultado', '1 result') : tx(`${count} resultados`, `${count} results`)}</p>
+  return <p role="status" className="sr-only">{!typed || looking ? '' : !count ? tx('Nada coincide.', 'Nothing matches.') : count === 1 ? tx('1 resultado', '1 result') : tx(`${count} resultados`, `${count} results`)}</p>
 }
-/** Finds a customer, a job, an open to-do or a file from any screen, with ⌘K or Ctrl K. */
-function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose: () => void; onCustomer: (id: string) => void; onTodo: (t: Task) => void }) {
+interface Finds { onClose: () => void; onCustomer: (id: string) => void; onTodo: (t: Task) => void }
+function Find({ onClose, onCustomer, onTodo }: Finds) {
   const { view } = useStore()
   const { tx } = useLang()
   const { words: said } = useLabels()
@@ -77,27 +79,38 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
   const job = (id: string | null) => view.orders.find((o) => o.id === id)
   const go = (id: string) => { onClose(); goTo(`job-${id}`) }
   const row = 'items-start gap-3 py-2.5'
+  // The older jobs come a moment later, after everything else, so nothing that is already there moves.
+  const [typed, setTyped] = useState(''), still = useTyped(typed), asked = still.trim().length > 1 ? wordsOf(still) : []
+  const older = useOlder(asked.length ? { words: asked } : null), was = older.list?.view, looking = !!view.older?.jobs && typed.trim().length > 1 && (typed !== still || older.waits)
   // The phone goes under the name when both do not fit.
   const words = (big: string, small?: string, phone?: string) => <span className="flex min-w-0 grow flex-wrap justify-between gap-x-3"><span className="min-w-[min(100%,8rem)] flex-1 wrap-anywhere"><span className="block">{big}</span>{small && <span className="block text-xs text-soft">{small}</span>}</span>{phone && <span className="tabular-nums">{phone}</span>}</span>
   return (
-    <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
-      {open && <OnBack leave={onClose} />}
+    <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
+      {/* With large text the field is too short for these words, so they are over it. */}
+      <p aria-hidden="true" className="px-3 pt-3 text-sm text-soft min-[26rem]:hidden">{tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')}</p>
+      <CommandInput value={typed} onValueChange={setTyped} placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
+      <Found looking={looking} />
+      <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
+        <CommandEmpty aria-hidden="true">{looking ? tx('Buscando en los trabajos anteriores', 'Looking in older jobs') : older.failure ? tx('Nada coincide. Sin conexión para buscar en los anteriores.', 'Nothing matches. No connection to look in older jobs.') : tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
+        <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>
+        <CommandGroup heading={tx('Trabajos', 'Jobs')}>{current(view, view.orders).map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
+        {/* Only the ones that this person may see are in their copy. Whoever cannot change it finds it on Today. */}
+        <CommandGroup heading={tx('Pendientes', 'To-dos')}>{view.tasks.filter((t) => !t.job && !t.done).map((t) => <CommandItem key={t.id} value={`todo ${t.id}`} keywords={[t.what, said.name(t.who)]} onSelect={() => { onClose(); if (editsTodo(view.me, t)) onTodo(t); else goTo('today') }} className={row}><CheckSquareIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(t.what, [said.name(t.who), said.dayOf(t)?.text].filter(Boolean).join('. '))}</CommandItem>)}</CommandGroup>
+        <CommandGroup heading={tx('Archivos', 'Files')}>{view.files.flatMap((f) => { const o = job(f.job); return o ? [<CommandItem key={f.id} value={`file ${f.id}`} keywords={[f.name]} onSelect={() => go(o.id)} className={row}><FileIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(f.name, o.title)}</CommandItem>] : [] })}</CommandGroup>
+        {was && older.jobs.length > 0 && <CommandGroup heading={older.total > older.jobs.length ? tx(`Trabajos anteriores, ${older.jobs.length} de ${older.total}`, `Older jobs, ${older.jobs.length} of ${older.total}`) : tx('Trabajos anteriores', 'Older jobs')}>{older.jobs.map((o) => { const p = was.places.find((x) => x.id === o.place), texts = [o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? ''], files = was.files.filter((f) => f.job === o.id).map((f) => f.name); return <CommandItem key={o.id} value={`older ${o.id}`} keywords={[...texts, ...files]} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, [p?.name, !finds(still.trim(), texts) && files.find((f) => finds(still.trim(), [...texts, f]))].filter(Boolean).join('. '))}</CommandItem> })}</CommandGroup>}
+      </CommandList>
+    </Command>
+  )
+}
+/** Finds a customer, a job, an open to-do or a file from any screen, with ⌘K or Ctrl K. */
+function Finder({ open, ...rest }: Finds & { open: boolean }) {
+  const { tx } = useLang()
+  return (
+    <Dialog open={open} onOpenChange={(on) => { if (!on) rest.onClose() }}>
+      {open && <OnBack leave={rest.onClose} />}
       <DialogContent aria-describedby={undefined} showCloseButton={false} className="top-[12%] translate-y-0 overflow-hidden rounded-xl border-transparent p-0 shadow-lift sm:max-w-xl">
         <DialogTitle className="sr-only">{tx('Buscar', 'Search')}</DialogTitle>
-        <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
-          {/* With large text the field is too short for these words, so they are over it. */}
-          <p aria-hidden="true" className="px-3 pt-3 text-sm text-soft min-[26rem]:hidden">{tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')}</p>
-          <CommandInput placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
-          <Found />
-          <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
-            <CommandEmpty aria-hidden="true">{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
-            <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>
-            <CommandGroup heading={tx('Trabajos', 'Jobs')}>{view.orders.map((o) => { const p = place(o.place); return <CommandItem key={o.id} value={`job ${o.id}`} keywords={[o.title, o.number, p?.name ?? '', p ? addressOf(p) : '', p?.phone ?? '']} onSelect={() => go(o.id)} className={row}><PhaseMark phase={phaseOf(o)} className="mt-0.5" />{words(o.title, p?.name)}</CommandItem> })}</CommandGroup>
-            {/* Only the ones that this person may see are in their copy. Whoever cannot change it finds it on Today. */}
-            <CommandGroup heading={tx('Pendientes', 'To-dos')}>{view.tasks.filter((t) => !t.job && !t.done).map((t) => <CommandItem key={t.id} value={`todo ${t.id}`} keywords={[t.what, said.name(t.who)]} onSelect={() => { onClose(); if (editsTodo(view.me, t)) onTodo(t); else goTo('today') }} className={row}><CheckSquareIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(t.what, [said.name(t.who), said.dayOf(t)?.text].filter(Boolean).join('. '))}</CommandItem>)}</CommandGroup>
-            <CommandGroup heading={tx('Archivos', 'Files')}>{view.files.flatMap((f) => { const o = job(f.job); return o ? [<CommandItem key={f.id} value={`file ${f.id}`} keywords={[f.name]} onSelect={() => go(o.id)} className={row}><FileIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(f.name, o.title)}</CommandItem>] : [] })}</CommandGroup>
-          </CommandList>
-        </Command>
+        <Find {...rest} />
       </DialogContent>
     </Dialog>
   )
@@ -216,8 +229,7 @@ function Pages() {
     return () => removeEventListener('keydown', key)
   }, [])
   const owner = !!view.owner
-  // #job-ID, or #job-ID-paper-ID with one of its papers open.
-  const [, job, paper] = screen.match(/^job-([\w-]+?)(?:-paper-([\w-]+))?$/) ?? []
+  const { job, paper } = jobIn(screen)
   const places: [string, string, Picture][] = [
     ['today', tx('Hoy', 'Today'), SunHorizonIcon], ['jobs', tx('Trabajos', 'Jobs'), KanbanIcon], ['schedule', tx('Agenda', 'Schedule'), CalendarBlankIcon],
     ...(runs(view.me) ? [['customers', tx('Clientes', 'Customers'), AddressBookIcon]] as [string, string, Picture][] : []),

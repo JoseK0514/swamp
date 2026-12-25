@@ -1,18 +1,21 @@
 import { CaretRightIcon, CheckCircleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { clashesOf, scheduleOf } from '../domain/attention'
+import { byTime, clashesOf, scheduleOf } from '../domain/attention'
 import { addDays } from '../domain/time'
-import { runs, type Visit } from '../domain/types'
+import { RECENT, runs, type Visit } from '../domain/types'
 import { alone, isOpen, lateBy, waiting } from '../domain/work'
 import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { ReportSheet } from '../sheets/VisitSheets'
-import { useStore } from '../store'
+import { current } from '../older'
+import { useStore, With } from '../store'
 import { Bar, MapLink, Names, PhoneLink, Quiet, ReportWords, Rows } from '../ui/bits'
 import { useSettle } from '../ui/flow'
 import { Button } from '../ui/kit'
+import { TryAgain, useOlder } from '../ui/Older'
 import { useKept } from '../ui/place'
+import { WaitRows } from '../ui/Waiting'
 import { Hold } from './Jobs'
 
 /** One visit, in a list or in a day of the week (`small`). With a report it is finished, so it is quieter and leaves out how to get there. `next` is one of another day, among those of today. */
@@ -58,7 +61,11 @@ export function Schedule() {
   // Here and not in its row: the row changes once the report is saved, and its photos are still on their way.
   const [report, setReport] = useState<Visit | null>(null)
   const from = short(start), to = short(addDays(start, 6))
-  const visits = scheduleOf(view, today)
+  // Before that day there are also visits of older jobs.
+  const older = useOlder(start <= addDays(today, -RECENT) ? { week: start } : null), was = older.list && { ...older.list.view, orders: older.jobs }
+  const past = was ? scheduleOf(was, today).filter((v) => was.orders.some((o) => o.id === v.job)) : [], here = new Set(current(view, view.orders).map((o) => o.id))
+  const visits = [...scheduleOf(view, today).filter((v) => here.has(v.job)), ...past].sort(byTime)
+  const row = (v: Visit, more: { small?: boolean; onReport?: () => void }) => (was && past.includes(v) ? <With key={v.id} view={was}><VisitRow visit={v} {...more} /></With> : <VisitRow key={v.id} visit={v} {...more} />)
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((day) => ({ day, visits: visits.filter((v) => v.day === day) }))
   const any = days.some((d) => d.visits.length)
   // The days that passed stay above, and the page opens on today. Somebody who comes back finds it as it was.
@@ -91,17 +98,18 @@ export function Schedule() {
       </Bar>
       <div key={start} className={cn('flex grow flex-col', moved.current && 'arrive')}>
       {start !== monday && <Button className="mx-4 mt-4 self-start sm:hidden" onClick={thisWeek}>{tx('Volver a esta semana', 'Back to this week')}</Button>}
-      {!any ? <div className="px-4 py-6 md:px-6"><Quiet>{tx(`No hay visitas del ${from} al ${to}.`, `No visits from ${from} to ${to}.`)}{runs(view.me) && tx(' Planea una desde un trabajo.', ' Plan one from a job.')}</Quiet></div> : <>
+      {older.failure && <div className="px-4 pt-6 md:px-6"><TryAgain failure={older.failure} more={older.more} /></div>}
+      {older.waits ? <div className="max-w-2xl px-4 py-6 md:px-6"><WaitRows says={tx('Buscando las visitas', 'Looking for the visits')} count={3} /></div> : !any ? !older.failure && <div className="px-4 py-6 md:px-6"><Quiet>{tx(`No hay visitas del ${from} al ${to}.`, `No visits from ${from} to ${to}.`)}{runs(view.me) && tx(' Planea una desde un trabajo.', ' Plan one from a job.')}</Quiet></div> : <>
         <div className="hidden grow grid-cols-7 divide-x divide-line xl:grid">
           {days.map(({ day, visits }) => (
             <section key={day} aria-label={full(day)} className={cn('min-w-0 p-2', day === today && 'bg-brand-wash/50')}>
               <h3 className={cn('px-1.5 pt-1 pb-3 text-sm first-letter:uppercase', day === today ? 'font-semibold text-brand' : 'font-medium text-soft')}>{weekday(day)}</h3>
-              <div className="space-y-2">{visits.map((v) => <VisitRow key={v.id} visit={v} small />)}</div>
+              <div className="space-y-2">{visits.map((v) => row(v, { small: true }))}</div>
             </section>
           ))}
         </div>
         <div className="max-w-2xl space-y-6 px-4 py-5 md:px-6 xl:hidden">
-          {days.filter((d) => d.visits.length || d.day >= today).map(({ day, visits }) => <section key={day} ref={day === today ? now : undefined}><h3 className={cn('mb-2 font-semibold first-letter:uppercase', day === today && 'text-brand')}>{named(day)}</h3>{visits.length ? <Rows>{visits.map((v) => <VisitRow key={v.id} visit={v} onReport={() => setReport(v)} />)}</Rows> : <p className="text-sm text-soft">{tx('Sin visitas.', 'No visits.')}</p>}</section>)}
+          {days.filter((d) => d.visits.length || d.day >= today).map(({ day, visits }) => <section key={day} ref={day === today ? now : undefined}><h3 className={cn('mb-2 font-semibold first-letter:uppercase', day === today && 'text-brand')}>{named(day)}</h3>{visits.length ? <Rows>{visits.map((v) => row(v, { onReport: () => setReport(v) }))}</Rows> : <p className="text-sm text-soft">{tx('Sin visitas.', 'No visits.')}</p>}</section>)}
         </div>
       </>}
       </div>

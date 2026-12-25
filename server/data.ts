@@ -118,14 +118,15 @@ const has = (text: string, words: string, digits: string) => `not exists (select
 /** How many older jobs come at once. A week has no more than its visits. */
 const PAGE = 50
 /** Some of the older jobs of one person, the last ones that closed first. It has only what a list shows, and only for that person (viewFor checks it again). For somebody who never sees money, a job with something left to pay is one more older job. */
-export async function loadOlder(db: Db, company: string, at: number, me: Pick<Person, 'id' | 'role'>, { words = [], place, who, week, paid, skip = 0 }: OlderQuery): Promise<{ state: State; total: number }> {
+export async function loadOlder(db: Db, company: string, at: number, me: Pick<Person, 'id' | 'role'>, { words = [], names, place, who, week, paid, skip = 0 }: OlderQuery): Promise<{ state: State; total: number }> {
   const owner = me.role === 'owner'
   const values: unknown[] = [company, recent(at)]
   const put = (v: unknown) => `$${values.push(v)}`
   const visited = week === undefined ? '' : `report is not null and day between ${put(week)} and ${put(addDays(week, 6))}`
   const looked = () => {
     const all = put(words.map((w) => w.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase())), digits = put(words.map((w) => (/^[\d().+-]{4,}$/.test(w) ? w.replace(/\D/g, '') : '')))
-    return `(${has('t.said', all, digits)} or exists (select from files f, lateral (select ${plain('f.name')} as said) as t where f.company = $1 and f.job = o.id and f.ready ${owner ? '' : 'and not f.private '}and ${has('t.said', all, digits)}))`
+    const said = has('t.said', all, digits)
+    return names ? said : `(${said} or exists (select from files f, lateral (select ${plain('f.name')} as said) as t where f.company = $1 and f.job = o.id and f.ready ${owner ? '' : 'and not f.private '}and ${has('t.said', all, digits)}))`
   }
   const where = [
     owner && 'o.id not in (select id from waits)',
@@ -135,12 +136,12 @@ export async function loadOlder(db: Db, company: string, at: number, me: Pick<Pe
     paid && 'o.id in (select job from invoices where company = $1 and sent is not null)',
     words.length > 0 && looked(),
   ].filter(Boolean)
-  const names: Name[] = ['settings', 'people', 'places', 'orders', 'visits', 'photos', 'files', ...(owner ? ['estimates', 'invoices', 'payments'] as const : [])]
-  const only = { ...PICKED, visits: week === undefined ? ' and false' : `${PICKED.visits} and ${visited}`, photos: week === undefined ? ' and false' : PICKED.photos, files: words.length ? PICKED.visits : ' and false' }
+  const wanted: Name[] = ['settings', 'people', 'places', 'orders', 'visits', 'photos', 'files', ...(owner ? ['estimates', 'invoices', 'payments'] as const : [])]
+  const only = { ...PICKED, visits: week === undefined ? ' and false' : `${PICKED.visits} and ${visited}`, photos: week === undefined ? ' and false' : PICKED.photos, files: words.length && !names ? PICKED.visits : ' and false' }
   const { total, ...rows } = (await db.query(`with ${owner ? LEFT : PAST},
-  found as materialized (select o.id, o.closed, o.seq from orders o join places p on p.company = $1 and p.id = o.place, lateral (select ${plain(`concat_ws(' ', o.number, o.title, p.name, concat_ws(', ', nullif(p.address, ''), nullif(p.town, ''), nullif(concat_ws(' ', nullif(p.state, ''), nullif(p.zip, '')), '')), p.phone)`)} as said) as t where o.company = $1 and o.id in (select id from past)${where.map((w) => ` and ${w}`).join('')}),
+  found as materialized (select o.id, o.closed, o.seq from orders o join places p on p.company = $1 and p.id = o.place, lateral (select ${plain(names ? `concat_ws(' ', o.number, o.title, p.name)` : `concat_ws(' ', o.number, o.title, p.name, concat_ws(', ', nullif(p.address, ''), nullif(p.town, ''), nullif(concat_ws(' ', nullif(p.state, ''), nullif(p.zip, '')), '')), p.phone)`)} as said) as t where o.company = $1 and o.id in (select id from past)${where.map((w) => ` and ${w}`).join('')}),
   picked as materialized (select id from found order by closed desc, seq desc limit ${week === undefined ? PAGE : 500} offset ${put(skip)})
-select ${lists(names, only)}, (select count(*)::int from found) as total`, values)).rows[0]
+select ${lists(wanted, only)}, (select count(*)::int from found) as total`, values)).rows[0]
   const none = Object.fromEntries(NAMES.map((name) => [name, []]))
   return { state: { ...none, ...(readable(rows) as Partial<State>) } as State, total }
 }
