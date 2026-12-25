@@ -1,4 +1,4 @@
-import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CheckIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
+import { CalendarBlankIcon, CalendarPlusIcon, CaretDownIcon, CaretRightIcon, CheckIcon, DotsThreeIcon, FileTextIcon, LockSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, ProhibitIcon, TrashIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { MAX, may } from '../../domain/actions'
 import { clashesOf, nextStep, type Step } from '../../domain/attention'
 import { approvedOf, balanceOf, billedOf, estimateState, leftToBill, toBill, totalOf } from '../../domain/money'
-import { runs, type CrewOrder, type Task, type Visit } from '../../domain/types'
+import { runs, type CrewOrder, type Place, type Task, type Visit } from '../../domain/types'
 import { alone, held as isHeld, isOpen, lateBy, phaseOf, tasksOf, visitsOf, waiting } from '../../domain/work'
 import { useLabels, usd } from '../../labels'
 import { useLang } from '../../lang'
@@ -17,10 +17,11 @@ import { CrewSheet, JobSheet } from '../../sheets/JobSheet'
 import { PlanSheet, ReportSheet } from '../../sheets/VisitSheets'
 import { newId, useStore } from '../../store'
 import { Bar, Face, MapLink, Names, Part, PhoneLink, Rows, useAct, useSay } from '../../ui/bits'
-import { Icon } from '../../ui/Icon'
+import { Icon as Named } from '../../ui/Icon'
 import { Ask, Button, Field, Sheet, useSave } from '../../ui/kit'
 import { PhaseMark, TaskCount } from '../../ui/Mark'
 import { cameFrom, HoldSheet, MoveMenu, Urgent, useMove, useResume } from '../Jobs'
+import { CustomerSheet } from '../Customers'
 import { Activity } from './Activity'
 import { DateSheet } from './DateSheet'
 import { Files } from './Files'
@@ -214,28 +215,49 @@ function Money({ id, onEstimate, onInvoice }: { id: string; onEstimate: (id: str
   )
 }
 
-const Row = ({ name, children }: { name: string; children: ReactNode }) => <div className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2 text-sm"><dt className="w-23 text-soft">{name}</dt><dd className="min-w-[min(11rem,100%)] flex-1">{children}</dd></div>
+/** A fact of the job. With `end`, the button inside covers the whole row and `end` is its picture. */
+const Row = ({ name, end: End, children }: { name: string; end?: Icon | false; children: ReactNode }) => (
+  <div className={cn('relative flex items-start gap-3 px-4 py-2.5 text-sm pointer-coarse:py-3', End && 'hover:bg-muted/60')}><dt className="w-20 shrink-0 text-soft">{name}</dt><dd className="min-w-0 flex-1">{children}</dd>{End && <End aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" />}</div>
+)
+/** On a button inside a row: the row is what a finger presses. */
+const WHOLE = 'text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand'
 
-/** The date and the one thing that keeps the job from being on its way, the same sentence as on Today. */
-function DateOf({ job, onChange }: { job: CrewOrder; onChange: () => void }) {
+/** The date, how late it is and what goes with it. */
+function DateOf({ job, onChange }: { job: CrewOrder; onChange: (() => void) | false }) {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { words } = useLabels()
   const date = words.dueOf(job), days = lateBy(view, job, today), late = days > 0 && job.stage === 'open' ? words.late(days) : ''
-  const said = words.underDue(job) ?? (late && !runs(view.me) ? { text: late, bad: true } : null)
+  const said = words.notesOf(job).date ?? (late && !runs(view.me) ? { text: late, bad: true } : null)
   // Red is only for how late it is, as on Today.
   const red = !said?.bad ? '' : late && said.text.startsWith(late) ? late : said.text
   const why = runs(view.me) ? date?.first : words.movedLine(job)
-  const text = date?.text ?? tx('Sin fecha límite', 'No due date')
+  const text = date?.day ?? tx('Sin fecha', 'No date')
   const pause = runs(view.me) ? words.wasHeld(job) : null
-  const past = (why || pause) && <>{why && <p className="mt-2 text-soft">{why}</p>}{pause && <p className="mt-2 text-soft">{pause}</p>}</>
   return (
-    <>
-      {may(view.me, 'setDue') && isOpen(job) ? <Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0" aria-label={`${text}. ${date ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')}`} onClick={onChange}>{text}<PencilSimpleIcon aria-hidden="true" className="size-3 text-soft" /></Base> : <span className={cn(!date && 'text-soft')}>{text}</span>}
-      {runs(view.me) && past}
-      {said && <p className="mt-2">{red && <span className="font-medium text-bad">{red}</span>}{said.text.slice(red.length)}</p>}
-      {!runs(view.me) && past}
-    </>
+    <Row name={waiting(job) ? tx('Fecha', 'Date') : tx('Fecha límite', 'Due date')} end={onChange && PencilSimpleIcon}>
+      {onChange ? <button type="button" className={cn(WHOLE, 'font-medium')} aria-label={`${date?.text ?? text}. ${date ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')}`} onClick={onChange}>{text}</button> : <span className={date ? 'font-medium' : 'text-soft'}>{text}</span>}
+      {said && <p className="mt-0.5">{red && <span className="font-medium text-bad">{red}</span>}{said.text.slice(red.length)}</p>}
+      {why && <p className="mt-0.5 text-soft">{why}</p>}
+      {pause && <p className="mt-0.5 text-soft">{pause}</p>}
+    </Row>
+  )
+}
+
+/** Who it is for and how to reach them. Each line does one thing. */
+function Customer({ place }: { place: Place }) {
+  const { tx } = useLang()
+  const [open, setOpen] = useState(false)
+  const line = 'flex min-h-0 gap-3 px-4 py-2.5 text-sm -outline-offset-2 hover:bg-muted/60 hover:no-underline pointer-coarse:py-3'
+  return (
+    <Part title={tx('Cliente', 'Customer')}>
+      <Rows>
+        <button type="button" onClick={() => setOpen(true)} className={cn(line, 'w-full items-center text-left')}><span className="min-w-0 flex-1"><span className="block font-medium">{place.name}</span>{place.contact && <span className="block text-soft">{place.contact}</span>}</span><CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" /></button>
+        {place.phone && <PhoneLink place={place} className={line} />}
+        {(place.address || place.town) && <MapLink place={place} className={line} />}
+      </Rows>
+      {open && <CustomerSheet id={place.id} onClose={() => setOpen(false)} />}
+    </Part>
   )
 }
 
@@ -262,7 +284,7 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
   const [some] = useState(() => (runs(view.me) ? cameFrom() : null))
   const job = view.orders.find((o) => o.id === id)
   const all = runs(view.me), one = alone(view)
-  const back = <Base asChild variant="ghost" className="-ml-3 text-soft"><a href={some ? `#jobs-${some}` : '#jobs'}><Icon name="back" />{some ? only[some] : all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</a></Base>
+  const back = <Base asChild variant="ghost" className="-ml-3 text-soft"><a href={some ? `#jobs-${some}` : '#jobs'}><Named name="back" />{some ? only[some] : all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</a></Base>
   if (!job) return <><Bar title={back} /><div className="mx-auto max-w-md px-6 py-20 text-center"><h1>{tx('Este trabajo no está aquí', 'This job isn’t here')}</h1><p className="mt-2 text-soft">{tx('Lo cancelaron, o ya no estás en el equipo.', 'Someone cancelled it, or you’re no longer on its crew.')}</p></div></>
   const place = view.places.find((p) => p.id === job.place)!
   const visits = visitsOf(view, id).reverse()
@@ -276,7 +298,7 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
   const close = () => { setOpen(null); setChosen(undefined) }
   const visitOf = (visit: string | null) => view.visits.find((v) => v.id === visit)
   const start = () => move(id, 'working')
-  // One main button: the next thing this person does with this job, and what fixes the sentence under its date.
+  // One main button: the next thing this person does with this job, and what fixes the sentence under its status or its date.
   const next = nextStep(view, job, today), step = next?.step
   const go = (s: Step): unknown => {
     switch (s.do) {
@@ -294,7 +316,9 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
   const also = () => (next?.also === 'back' ? setOpen('back') : start())
   const reporting = step?.do === 'report', planning = step?.do === 'plan'
   const state = held ? <><PauseIcon aria-hidden="true" weight="fill" className="text-working" />{tx('En pausa', 'On hold')}</> : <><PhaseMark phase={now} />{phase[now]}</>
-  const status = !waits && now !== 'cancelled' && !(now === 'done' && !all) ? <MoveMenu job={job} align="start"><Base variant="outline" size="sm" className="-my-1.5 -ml-1 pointer-coarse:my-0">{state}<CaretDownIcon className="size-3 text-soft" /></Base></MoveMenu> : <span className="flex items-center gap-1.5">{state}</span>
+  const moves = !waits && now !== 'cancelled' && !(now === 'done' && !all)
+  const status = moves ? <MoveMenu job={job} align="start"><button type="button" className={cn(WHOLE, 'inline-flex items-center gap-1.5 font-medium')}>{state}</button></MoveMenu> : <span className="flex items-center gap-1.5 font-medium">{state}</span>
+  const note = words.notesOf(job).status
   const reopens = owner ? fixed : all && now === 'done'
   return (
     <>
@@ -318,18 +342,24 @@ function Page({ id, onReport }: { id: string; onReport: (visit?: Visit) => void 
       </Bar>
       <div className="grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 px-4 py-6 md:px-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:[reading-flow:grid-order]">
         <header className="lg:col-span-2 lg:-order-1">
+          {job.number && <p className="mb-1 text-sm text-soft tabular-nums">{tx('Trabajo', 'Job')} {job.number}</p>}
           <h1>{job.title}</h1>
           {waits && !all && <p className="mt-2 text-sm">{tx('Por ahora, solo para ver y medir.', 'For now, only look and measure.')}</p>}
           {twice && <p className="mt-2 text-sm">{words.needLine(twice).fact}</p>}
         </header>
-        <aside className="lg:order-last lg:space-y-8">
-          <dl className="divide-y divide-line border-y border-line">
-            <Row name={tx('Estado', 'Status')}><span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{status}<Urgent job={job} /></span>{held && words.holdOf(job) && <p className="mt-2 first-letter:uppercase">{words.holdOf(job)}</p>}{held && job.holdCheck && (job.holdCheck > today || !all) && <p className="mt-1 text-soft">{checkOn(job.holdCheck)}</p>}{waits && !words.underDue(job) && <p className="mt-2">{waitsFor(job)}</p>}</Row>
-            <Row name={job.closed ? tx('Cierre', 'Closed') : tx('Fecha', 'Date')}>{job.closed ? short(job.closed) : <DateOf job={job} onChange={() => setOpen('date')} />}</Row>
-            {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')}>{job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" />{view.people.find((p) => p.id === c)?.name}</li>)}</ul> : all && !fixed && step?.do !== 'assign' ? <button type="button" className="font-medium text-brand hover:underline" onClick={() => setOpen('crew')}>{tx('Asignar a alguien', 'Assign someone')}</button> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}</Row>}
-            <Row name={tx('Cliente', 'Customer')}><span className="block font-medium">{place.name}</span>{place.contact && <span className="block text-soft">{place.contact}</span>}<span className="mt-1 flex flex-col items-start"><PhoneLink place={place} /><MapLink place={place} /></span></Row>
-            {job.number && <Row name={tx('Número', 'Number')}>{job.number}</Row>}
-          </dl>
+        <aside className="space-y-6 lg:order-last lg:space-y-8">
+          <section>
+            <h2 className="mb-2 flex min-h-9 items-center max-lg:sr-only">{tx('Detalles', 'Details')}</h2>
+            <dl className="divide-y divide-line overflow-clip rounded-lg border border-transparent bg-white shadow-card">
+              <Row name={tx('Estado', 'Status')} end={moves && CaretDownIcon}><span className="flex flex-wrap items-center gap-x-3 gap-y-1">{status}<Urgent job={job} /></span>{held && words.holdOf(job) && <p className="mt-0.5 first-letter:uppercase">{words.holdOf(job)}</p>}{held && job.holdCheck && (job.holdCheck > today || !all) && <p className="mt-0.5 text-soft">{checkOn(job.holdCheck)}</p>}{(note ?? (waits && waitsFor(job))) && <p className="mt-0.5">{note ?? waitsFor(job)}</p>}</Row>
+              {job.closed ? <Row name={tx('Cierre', 'Closed')}>{short(job.closed)}</Row> : <DateOf job={job} onChange={may(view.me, 'setDue') && !fixed && (() => setOpen('date'))} />}
+              {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')} end={all && !fixed && PencilSimpleIcon}>
+                {job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" /><span className="min-w-0">{view.people.find((p) => p.id === c)?.name}</span></li>)}</ul> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}
+                {all && !fixed && <button type="button" className="absolute inset-0 -outline-offset-2" aria-label={job.crew.length ? tx('Cambiar el equipo', 'Change the crew') : tx('Asignar a alguien', 'Assign someone')} onClick={() => setOpen('crew')} />}
+              </Row>}
+            </dl>
+          </section>
+          <Customer place={place} />
           {owner && <div className="max-lg:hidden"><Money id={id} onEstimate={(e) => setEstimate({ id: e })} onInvoice={(i) => setInvoice({ id: i })} /></div>}
           <div className="max-lg:hidden"><Files job={id} fixed={fixed} /></div>
         </aside>

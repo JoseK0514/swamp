@@ -280,7 +280,7 @@ describe('changing a date', () => {
     expect(problem(s, ben, MON, set('2027-01-30', 'material'))).toBe('notAllowed')
     const view = viewFor(run(s, max, MON, set('2027-01-30', 'material')), ben), w = wordsFor({ lang: 'en', view, today: MON })
     expect(w.movedLine(view.orders[0])).toBe('Max moved the date from Jan 20 to Jan 30: material')
-    expect(w.dueOf(view.orders[0])).toEqual({ text: 'Due Jan 30', first: 'Originally due Jan 20. It moved because of materials.' })
+    expect(w.dueOf(view.orders[0])).toEqual({ text: 'Due Jan 30', day: 'Jan 30', first: 'Originally due Jan 20. It moved because of materials.' })
   })
   it('gets its first promise at the approval, and goes back with it', () => {
     const estimate = { id: 'e', job: 'a', number: 'E1', what: '', amount: 1, taxRate: null, sent: FRI, answer: null, answered: null, who: '' }
@@ -759,5 +759,21 @@ describe('clashes and lists', () => {
     const zoe = who('zoe', 'owner'), tasks = [task('t', null, { who: 'zoe', by: 'zoe' })]
     const sees = (active: boolean, me: Person) => viewFor(world({ people: [ana, max, { ...zoe, active }], tasks }), me).tasks.length
     expect([sees(true, ana), sees(false, ana), sees(false, max)]).toEqual([0, 1, 0])
+  })
+})
+
+describe('the page of a job', () => {
+  const note = (o: Partial<Order>, more: Partial<State> = {}, me = ana, day = FRI) => { const v = viewFor(world({ orders: [job('a', o)], ...more }), me); return wordsFor({ lang: 'en', view: v, today: day }).notesOf(v.orders[0]) }
+  it('says each fact in one row, and not what the row of the status or of the crew already says', () => {
+    expect(note({ due: TUE, crew: [] })).toEqual({ status: null, date: null })
+    expect(note({ due: FRI, crew: [] }, {}, ana, MON)).toEqual({ status: null, date: { text: '3 days late', bad: true } })
+    expect(note({ due: TUE, holdWhy: 'material', holdCheck: FRI })).toEqual({ status: 'Check today', date: null })
+    expect(note({ due: FRI, holdWhy: 'material', holdCheck: SAT }, {}, ana, MON)).toEqual({ status: 'Check was due Jan 9', date: { text: '3 days late', bad: true } })
+    expect(note({ due: '2027-03-01', holdWhy: 'material', holdCheck: FRI })).toEqual({ status: 'Check today', date: null })
+    expect(note({ due: TUE, stage: 'review' })).toEqual({ status: null, date: null })
+    expect(note({ quote: true }).status).toBe('Create the estimate')
+    expect(note({ due: TUE }).date?.text).toBe('No visit planned')
+    expect(note({ due: FRI }, { visits: [visit('v', 'a', FRI, { time: '18:30' })] })).toEqual({ status: null, date: { text: 'Visit today, 6:30 PM', bad: false } })
+    expect(note({ due: FRI }, {}, ben, MON)).toEqual({ status: null, date: null })
   })
 })

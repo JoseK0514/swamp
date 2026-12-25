@@ -43,11 +43,11 @@ export function Names({ ids }: { ids: string[] }) {
 }
 
 /** Opens the map. Without a street or a city there is nothing to open. */
-export const MapLink = ({ place, short }: { place: Place; short?: boolean }) => (place.address || place.town) ? (
-  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className="relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5"><MapPinIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{short ? place.address || place.town : addressOf(place)}</span></a>
+export const MapLink = ({ place, short, className }: { place: Place; short?: boolean; className?: string }) => (place.address || place.town) ? (
+  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5', className)}><MapPinIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{short ? place.address || place.town : addressOf(place)}</span></a>
 ) : null
-export const PhoneLink = ({ place }: { place: Place }) => place.phone ? (
-  <a href={`tel:${place.phone}`} className="relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-2.5"><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
+export const PhoneLink = ({ place, className }: { place: Place; className?: string }) => place.phone ? (
+  <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-2.5', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
 ) : null
 
 export const Hint = ({ text, children }: { text: string; children: ReactNode }) => <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>

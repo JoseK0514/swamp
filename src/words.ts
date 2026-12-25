@@ -80,6 +80,8 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     }
   }
   const checkNow = (since: Day | null) => (since ? tx(`En pausa, tocaba revisar el ${short(since)}`, `On hold, check was due ${short(since)}`) : tx('En pausa, revisa hoy', 'On hold, check today'))
+  /** The same beside a status that already says On hold. */
+  const lookNow = (since: Day | null) => (since ? tx(`Tocaba revisar el ${short(since)}`, `Check was due ${short(since)}`) : tx('Revisa hoy', 'Check today'))
   const wasDue = (day: Day) => tx(`Era para el ${short(day)}`, `Was due ${short(day)}`)
   const until = (day: Day) => (day === today ? tx('Para hoy', 'Due today') : day === addDays(today, 1) ? tx('Para mañana', 'Due tomorrow') : tx(`Para el ${short(day)}`, `Due ${short(day)}`))
 
@@ -166,19 +168,26 @@ export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today:
     dueTitle: (l: DueList) => ({ title: tx('Fechas límite', 'Due dates'), until: tx(`Hasta el ${dated(l.until)}`, `Through ${dated(l.until)}`), late: l.late ? tx(`${l.late} ${l.late === 1 ? 'atrasado' : 'atrasados'}`, `${l.late} late`) : null }),
     /** Without lines. `noDate` is a link to those jobs, or null. */
     dueEmpty: (l: DueList) => ({ text: tx(`Ningún trabajo vence hasta el ${dated(l.until)}.`, `No job is due by ${dated(l.until)}.`), noDate: l.noDate.length ? tx(`${jobs(l.noDate.length)} no ${l.noDate.length === 1 ? 'tiene' : 'tienen'} fecha límite`, `${jobs(l.noDate.length)} ${l.noDate.length === 1 ? 'has' : 'have'} no due date`) : null }),
-    /** The sentence under the date on the page of a job, the same that Today has. Null when nothing is wrong and no visit comes, and for the crew. */
-    underDue: (o: CrewOrder): { text: string; bad: boolean } | null => {
+    /** The page of a job: what its row Status and its row Due date say below their value. Each fact goes in one row, and what the status, the crew or the main button already say is left out. For the crew it is empty. */
+    notesOf: (o: CrewOrder): { status: string | null; date: { text: string; bad: boolean } | null } => {
       const l = lineOf(view, o, today)
-      if (!l) return null
-      const line = l.due ? dueLine(l.due) : needLine(l.need)
-      // The page already says "Due Dec 30", and why it is on hold.
-      if (l.need) return { text: l.need.why === 'hold' ? checkNow(l.need.since) : line.fact, bad: line.bad }
-      const text = l.due.of === 'job' && l.due.state === 'soon' ? line.rest : l.due.of === 'job' && l.due.state === 'unknown' ? snag(l.due.snag!, o) : line.rest ? `${line.fact}. ${line.rest}` : line.fact
-      return text ? { text, bad: line.bad } : null
+      if (!l) return { status: null, date: null }
+      if (l.need) {
+        const { why } = l.need
+        // Status and Crew say these two.
+        if (why === 'review' || why === 'nobody') return { status: null, date: null }
+        return { status: why === 'hold' ? lookNow(l.need.since) : needLine(l.need).fact, date: null }
+      }
+      const due = l.due, line = dueLine(due)
+      if (due.of !== 'job') return { status: null, date: { text: line.rest ? `${line.fact}. ${line.rest}` : line.fact, bad: line.bad } }
+      if (due.state === 'unknown') return { status: null, date: { text: snag(due.snag!, o), bad: false } }
+      const elsewhere = due.snag?.why === 'hold' || due.snag?.why === 'nobody', rest = elsewhere ? null : line.rest
+      const text = due.days ? [line.fact, rest].filter(Boolean).join('. ') : rest
+      return { status: due.snag?.why === 'hold' && due.snag.now ? lookNow(o.holdCheck && o.holdCheck < today ? o.holdCheck : null) : null, date: text ? { text, bad: line.bad } : null }
     },
-    /** The date of an open job as its page says it: "Due Jan 9" and "Originally due Dec 30. The customer asked for the change.". Null without a date or once it closed. */
-    dueOf: (o: CrewOrder): { text: string; first: string | null } | null =>
-      o.due && !o.closed ? { text: waiting(o) ? tx(`Lo quieren para el ${short(o.due)}`, `They want it by ${short(o.due)}`) : until(o.due), first: o.first && o.first !== o.due ? tx(`La fecha original era el ${short(o.first)}`, `Originally due ${short(o.first)}`) + moveWhy(o) : null } : null,
+    /** `day` is only the day, for beside "Due date". The date of an open job as its page says it: "Due Jan 9" and "Originally due Dec 30. The customer asked for the change.". Null without a date or once it closed. */
+    dueOf: (o: CrewOrder): { text: string; day: string; first: string | null } | null =>
+      o.due && !o.closed ? { day: waiting(o) ? tx(`Lo quieren para el ${short(o.due)}`, `They want it by ${short(o.due)}`) : o.due === today ? tx('Hoy', 'Today') : o.due === addDays(today, 1) ? tx('Mañana', 'Tomorrow') : short(o.due), text: waiting(o) ? tx(`Lo quieren para el ${short(o.due)}`, `They want it by ${short(o.due)}`) : until(o.due), first: o.first && o.first !== o.due ? tx(`La fecha original era el ${short(o.first)}`, `Originally due ${short(o.first)}`) + moveWhy(o) : null } : null,
     /** Who moved the date last and why, for the crew too. Null when it never moved. */
     movedLine: (o: CrewOrder): string | null => {
       const last = view.notes.filter((n) => n.job === o.id && n.data?.code === 'due' && n.data.from && n.data.to === o.due).sort((a, b) => a.at.localeCompare(b.at)).at(-1)
