@@ -82,12 +82,13 @@ export function useLabels() {
     'signed-out': tx('Tu sesión venció. Entra otra vez.', 'Your session ended. Sign in again.'),
     fileType: tx('Ese tipo de archivo no se puede guardar. Usa PDF, JPG, PNG, WEBP, HEIC, DOCX, XLSX, CSV, TXT, DWG, DXF o ZIP.', 'That type of file can’t be saved. Use PDF, JPG, PNG, WEBP, HEIC, DOCX, XLSX, CSV, TXT, DWG, DXF or ZIP.'),
     fileSize: tx('El archivo está vacío o pasa de 25 MB.', 'The file is empty or over 25 MB.'),
-    full: tx('Se llenó el espacio de 2 GB. Borra archivos que no uses.', 'Your 2 GB of space is full. Delete files you don’t use.'),
+    full: view.owner ? tx('No cabe. Borra archivos que ya no necesites, y mira el espacio en Ajustes.', 'It doesn’t fit. Delete files you no longer need, and see the space in Settings.')
+      : tx('No cabe, porque se llenó el espacio del negocio. Avisa al dueño.', 'It doesn’t fit, because the business ran out of space. Tell the owner.'),
     notSent: tx('El archivo no llegó completo. Inténtalo otra vez.', 'The file didn’t arrive whole. Try again.'),
     noStorage: tx('Este sitio todavía no puede guardar archivos.', 'This site can’t keep files yet.'),
     stopped: tx('Detuviste el envío.', 'You stopped the upload.'),
     photo: tx('Una foto no se pudo guardar. Inténtalo otra vez.', 'A photo could not be saved. Try again.'),
-    noRoom: tx('No caben más fotos. Quita las nuevas y guarda otra vez.', 'There’s no room for more photos. Remove the new ones and save again.'),
+    noRoom: tx('No queda espacio para más fotos.', 'There’s no space left for more photos.') + ' ' + (view.owner ? tx('Quita las nuevas y guarda. En Ajustes dice qué hacer.', 'Remove the new ones and save. Settings says what to do.') : tx('Quita las nuevas, guarda y avisa al dueño.', 'Remove the new ones, save, and tell the owner.')),
   }
   /** The same, after words that already say it was not saved. */
   const reason: Record<Failure, string> = { ...problem, input: misread, offline: again }

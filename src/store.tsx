@@ -3,7 +3,7 @@ import type { Reply } from '../server/api'
 import { readAction, readPaper } from '../server/input'
 import { inOrder, untilNextDay } from './answers'
 import { act, type Action } from './domain/actions'
-import { finishFile, privateByDefault, startFile } from './domain/files'
+import { finishFile, MAX_COMPANY, privateByDefault, startFile, type Room } from './domain/files'
 import { examples } from './domain/seed'
 import { answerByLink, paperOf, type PaperStore, type PaperView } from './domain/paper'
 import { dayOf, nowFor } from './domain/time'
@@ -23,6 +23,8 @@ interface Store {
   view: View
   /** The newest copy at once. After an answer, `view` waits for the next drawing. */
   latest: () => View
+  /** For an owner: what the photos and files take. */
+  room?: Room
   /** Null when it was saved. */
   send: (action: Action) => Promise<Failure | null>
   addPhoto: (visit: string, id: string, picture: Blob) => Promise<Failure | null>
@@ -89,7 +91,7 @@ export function DemoStore({ children }: { children: ReactNode }) {
     }),
   }
   const store: Store = {
-    today: now().today, papers, asCustomer,
+    today: now().today, papers, asCustomer, room: person.role === 'owner' ? { used: state().files.reduce((n, f) => n + f.size, 0), limit: MAX_COMPANY } : undefined,
     view: viewFor(state(), person, { company, companies }),
     latest: () => viewFor(state(), person, { company, companies }),
     send: async (action) => {
@@ -200,7 +202,9 @@ function live(draw: (next: (now: Now) => Now) => void) {
     inside.set('1')
     ahead = Date.now() - r.at
     newest = r
-    put({ reply: r, door: null, failed: false, next: null, round: now.round + Number(other) })
+    // Only a reading brings the room. After a change, the one from before stays until the next.
+    const room = r.room ?? (r.view.owner && now.reply?.view.companyId === companyId ? now.reply.room : undefined)
+    put({ reply: { ...r, room }, door: null, failed: false, next: null, round: now.round + Number(other) })
   })
   const { refresh } = order
 
@@ -309,5 +313,5 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
   if (!reply) return waiting(failed, session.refresh)
   const opening = next ? { company: reply.view.companies.find((c) => c.id === next)?.name ?? '', failed, retry: session.refresh } : undefined
   const ended = now.door ? { asks: now.door === 'over', later: session.later } : undefined
-  return <Context value={{ today: reply.today, view: reply.view, opening, ended, round, ...session.actions }}>{children}</Context>
+  return <Context value={{ today: reply.today, view: reply.view, room: reply.room, opening, ended, round, ...session.actions }}>{children}</Context>
 }

@@ -116,14 +116,17 @@ function useSettings() {
 }
 
 export function Settings() {
-  const { view } = useStore()
+  const { view, room } = useStore()
   const { tx } = useLang()
+  const { words } = useLabels()
   const [person, setPerson] = useState<Person | 'new' | null>(null)
   const owner = view.owner!
   const { form, now, saved, others, write, submit, busy, trouble, done, waits } = useSettings()
   const crew = useRef<HTMLDivElement>(null)
   const zones: Record<Zone, string> = { 'America/New_York': tx('Este (Nueva York)', 'Eastern (New York)'), 'America/Chicago': tx('Central (Chicago)', 'Central (Chicago)'), 'America/Denver': tx('Montaña (Denver)', 'Mountain (Denver)'), 'America/Phoenix': 'Arizona (Phoenix)', 'America/Los_Angeles': tx('Pacífico (Los Ángeles)', 'Pacific (Los Angeles)'), 'America/Anchorage': 'Alaska (Anchorage)', 'Pacific/Honolulu': tx('Hawái (Honolulu)', 'Hawaii (Honolulu)'), 'America/Puerto_Rico': 'Puerto Rico' }
   const text = (k: Row) => ({ value: now[k], onChange: (e: { target: { value: string } }) => write(k, e.target.value) }), number = (k: Row) => ({ value: now[k], onValue: (v: string) => write(k, v) })
+  // Below everything, until somebody has to do something about it.
+  const space = room && words.roomWords(room), kept = space && <Part title={tx('Fotos y archivos', 'Photos and files')}><p className="text-sm"><span className="tabular-nums">{space.used}</span>{space.what && <> {space.what}</>}</p></Part>
   /** A field, and under it what somebody else saved there meanwhile. */
   const field = (k: Row, input: ReactNode, className?: string) => {
     const theirs = k === 'zone' ? zones[saved.zone as Zone] : saved[k]
@@ -133,6 +136,7 @@ export function Settings() {
     <>
       <Bar title={<h1>{tx('Ajustes', 'Settings')}</h1>}><Button look="quiet" onClick={() => { crew.current?.querySelector('button')?.focus({ preventScroll: true }); bring(crew.current!) }}>{tx('Ir al equipo', 'Go to crew')}</Button></Bar>
       <div className="max-w-3xl space-y-10 px-4 py-6 md:px-6">
+        {space?.what && kept}
         <Part title={tx('Tu negocio', 'Your business')}>
           <form ref={form} className="space-y-5" onSubmit={(e) => { e.preventDefault(); void submit() }}>
             {field('company', <Field label={tx('Nombre', 'Name')} required maxLength={80} {...text('company')} />)}
@@ -157,6 +161,7 @@ export function Settings() {
         <div ref={crew}><Part title={tx('Equipo', 'Crew')} action={<Button look="quiet" size="sm" icon="plus" onClick={() => setPerson('new')}>{tx('Añadir persona', 'Add person')}</Button>}>
           <Rows>{owner.people.map((p) => <PersonRow key={p.id} person={p} onOpen={() => setPerson(p)} />)}</Rows>
         </Part></div>
+        {!space?.what && kept}
       </div>
       {person && <PersonSheet person={person === 'new' ? undefined : person} onClose={() => setPerson(null)} />}
     </>

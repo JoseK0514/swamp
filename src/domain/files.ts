@@ -29,8 +29,8 @@ export const MAX_STORE = 900_000_000
 export const MAX_INSIDE = 300_000_000
 /** What the photos and files of a company take, and how much they may. The limit is lower when other companies fill the storage. */
 export interface Room { used: number; limit: number }
-/** From here on Settings says what to do, and Today does too when only a little is left. */
-export const roomState = ({ used, limit }: Room): 'fine' | 'low' | 'last' => (used >= limit * 0.95 ? 'last' : used >= limit * 0.8 ? 'low' : 'fine')
+/** From `low` on, Settings says what to do. From `last` on, Today asks for it too. `full`: a photo does not fit. */
+export const roomState = ({ used, limit }: Room): 'fine' | 'low' | 'last' | 'full' => (limit - used < 1_000_000 ? 'full' : used >= limit * 0.95 ? 'last' : used >= limit * 0.8 ? 'low' : 'fine')
 
 const ending = (name: string) => name.toLowerCase().match(/[^.]\.([a-z]+)$/)?.[1] ?? ''
 /** The type comes from the name. Phones and browsers do not agree on the type of a plan or a sheet. */
