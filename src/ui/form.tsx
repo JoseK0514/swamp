@@ -87,6 +87,8 @@ export function Field({ label, hint, lines, optional, missing, wrong: rule, clas
   // The browser takes spaces as words, and an email without a dot. The server does not.
   const own = rule || (required && value && !value.trim() ? missing ?? tx('Falta este dato.', 'Fill this in.') : rest.type === 'email' && value.trim() && !EMAIL.test(value.trim()) ? 'email' : '')
   useEffect(() => at.current?.setCustomValidity(own), [own])
+  // It is not asked for any more, or only now.
+  useEffect(clear, [required])
   const props = {
     ...(rest.type === 'date' && { min: FIRST_DAY, max: LAST_DAY }), ...rest, id, ref: at, required, onInvalid, 'aria-invalid': wrong ? true : undefined,
     'aria-describedby': [wrong && `${id}w`, hint && `${id}h`].filter(Boolean).join(' ') || undefined,

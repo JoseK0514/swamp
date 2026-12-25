@@ -6,6 +6,7 @@ import { useLabels } from '../../labels'
 import { useLang } from '../../lang'
 import { useStore } from '../../store'
 import { useSay } from '../../ui/bits'
+import { Grow } from '../../ui/flow'
 import { Button, Choices, Field, Sheet, useSave, useSeen } from '../../ui/kit'
 
 /** What stops a new due date, or false. Said by the form and not with `min`: Chrome starts a date over when its `min` changes while somebody types. A date that nobody touches may be a past one. */
@@ -55,7 +56,7 @@ export function DateSheet({ job, onClose }: { job: CrewOrder; onClose: () => voi
   return (
     <Sheet title={old ? tx('Cambiar la fecha', 'Change the date') : tx('Poner la fecha', 'Set the date')} onClose={onClose} written={due !== (old ?? '')} onSubmit={submit} footer={<>{due && old && <Button look="quiet" className="mr-auto" onClick={() => { typing.current = false; change('') }}>{tx('Quitar fecha', 'Remove date')}</Button>}<Button look="main" type="submit" busy={busy}>{tx('Guardar fecha', 'Save date')}</Button></>}>
       <div ref={body}><Field label={tx('Fecha límite', 'Due date')} type="date" optional={!!old} required={!old} wrong={limit(due)} value={due} onKeyDown={() => { typing.current = true }} onPointerDown={() => { typing.current = false }} onChange={(e) => change(e.target.value, e.target.validity.badInput)} /></div>
-      {asks && <Choices label={tx('¿Por qué cambia?', 'Why does it change?')} missing={problem.reason} items={words.causeList.map((c) => (c.id === 'customer' ? { ...c, name: tx('El cliente lo pidió', 'The customer asked') } : c))} value={why} onChange={setWhy} />}
+      <Grow>{asks && <Choices label={tx('¿Por qué cambia?', 'Why does it change?')} missing={problem.reason} items={words.causeList.map((c) => (c.id === 'customer' ? { ...c, name: tx('El cliente lo pidió', 'The customer asked') } : c))} value={why} onChange={setWhy} />}</Grow>
       {trouble}
     </Sheet>
   )
