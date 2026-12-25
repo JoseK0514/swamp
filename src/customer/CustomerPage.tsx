@@ -151,7 +151,7 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
                 <form onSubmit={answer} className="animate-in py-3 duration-200 fade-in slide-in-from-bottom-2">
                   <OnBack leave={() => setStep(null)} stays={() => sending.current} />
                   <Opened key={step} title={s.title}>
-                    <div className="space-y-2">{/* The name of a company can end with a period of its own. */}<p>{s.words.replace(/\.\.$/, '.')}</p>{s.deposit && <p>{s.deposit}</p>}</div>
+                    <div className="space-y-2"><p>{s.words}</p>{s.deposit && <p>{s.deposit}</p>}</div>
                     <Field label={s.field} value={typed[step]} onChange={(e) => setTyped({ ...typed, [step]: e.target.value })}
                       {...(step === 'approved' ? { autoComplete: 'name', autoCapitalize: 'words', maxLength: MAX.who, wrong: typed.approved.trim().length === 1 && s.missing! } : { lines: 3, maxLength: MAX.said })}
                       {...(s.missing ? { required: true, missing: s.missing } : { optional: true })} />

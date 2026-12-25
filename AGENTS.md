@@ -13,6 +13,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 | What does Today say, and which job needs what? | `src/domain/attention.ts` gives codes. `src/words.ts` turns them into both languages, without React. |
 | When may a due date move, and when does a hold come back? | `src/domain/due.ts` |
 | Who is already somewhere else at that time? | `overlaps` in `src/domain/work.ts`, `clashes` in `src/domain/attention.ts`, and `src/sheets/clash.ts` for the forms |
+| What does a report send again after a lost answer? | `src/report.ts` |
 | What day is it? | `src/domain/time.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |

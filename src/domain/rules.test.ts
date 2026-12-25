@@ -428,6 +428,9 @@ describe('a report that arrives late or twice', () => {
     expect(run(one, marta, first({ report: '', photos: ['f1', 'f2'] }))).toEqual(one)
     // The words can go away while a photo stays.
     expect(visit(run(one, marta, first({ report: '', from: '' })))).toMatchObject({ report: '', coming: ['f2'] })
+    // Taking out the photo that failed ends the wait. An owner's correction does not.
+    expect(visit(run(one, marta, first({ report: '', from: '', photos: [] })))).toMatchObject({ report: '', coming: [] })
+    expect(visit(run(one, elena, first({ report: 'Better words', from: '', photos: [] })))).toMatchObject({ coming: ['f2'] })
   })
   it('sends the job to be checked in the same step, once', () => {
     const s = run(base, marta, first({ finished: true, tasks: ['o1-t3'] }))

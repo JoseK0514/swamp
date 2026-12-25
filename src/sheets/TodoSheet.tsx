@@ -74,7 +74,7 @@ export function NewButton({ onJob }: { onJob: () => void }) {
   const [adding, setAdding] = useState(false)
   return (
     <div className="flex max-w-full items-stretch">
-      <Button look="main" icon="plus" className="rounded-r-none focus-visible:z-1" onClick={onJob}>{tx('Trabajo nuevo', 'New job')}</Button>
+      <Button look="main" icon="plus" className="min-w-0 shrink rounded-r-none focus-visible:z-1" onClick={onJob}>{tx('Trabajo nuevo', 'New job')}</Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Base size="icon" aria-label={tx('Crear otra cosa', 'Create something else')} className="h-auto min-h-9 rounded-l-none border-l border-white/30 pointer-coarse:h-auto pointer-coarse:min-h-11 focus-visible:z-1"><CaretDownIcon aria-hidden="true" /></Base></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-48"><DropdownMenuItem onSelect={() => setAdding(true)}><CheckSquareIcon />{tx('Pendiente', 'To-do')}</DropdownMenuItem></DropdownMenuContent>

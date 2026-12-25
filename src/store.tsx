@@ -224,9 +224,12 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
     },
     signOut: async () => {
       const r = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
-      if (r?.ok) { turn.current++; company.current = null; remembered.set(null); setReply(null); setOut(true) }
+      if (r?.ok) { try { localStorage.removeItem('inside') } catch { /* It was never there. */ } turn.current++; company.current = null; remembered.set(null); setReply(null); setOut(true) }
     },
   }), [receive, refresh, change, turnedAway, setReply])
+
+  // The customer's page of this browser does not count a tap by somebody of the company.
+  useEffect(() => { try { if (reply) localStorage.setItem('inside', '1') } catch { /* Without storage it counts. */ } }, [reply])
 
   if (out) return door(() => { setOut(false); void refresh() })
   if (!reply) return waiting(failed, () => void refresh())

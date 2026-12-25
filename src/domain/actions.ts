@@ -372,10 +372,11 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
         if (old.report !== a.report && old.report !== a.from) return no('changed')
       }
       const photos = a.photos ?? [], saved = s.photos.filter((p) => p.visit === a.id)
-      if (photos.length > MAX.photos || (!a.report && !photos.length && !saved.length && !old?.coming.length)) return no('missing')
+      // Whoever wrote the report says which photos are on their way, so one that they took out is not waited for. A correction by somebody else keeps that list.
+      const coming = [...new Set(a.photos && (!old?.by || old.by === me.id) ? photos : [...(old?.coming ?? []), ...photos])].filter((id) => !find(s.photos, id))
+      if (photos.length > MAX.photos || (!a.report && !photos.length && !saved.length && !coming.length)) return no('missing')
       // Anybody of the company, because somebody who went can be off the crew by the time that this is saved.
       if (!a.people.length || !a.people.every((id) => find(s.people, id))) return no('missing')
-      const coming = [...new Set([...(old?.coming ?? []), ...photos])].filter((id) => !find(s.photos, id))
       const visit: Visit = { id: a.id, job: a.job, day: a.day, time: old?.time ?? null, plan: old?.plan ?? '', people: a.people, report: a.report, by: old?.by ?? me.id, was: {}, minutes: old?.minutes ?? null, coming }
       const doneBy = a.people.includes(me.id) ? me.id : a.people[0]
       const finished = s.tasks.filter((t) => t.job === a.job && a.tasks.includes(t.id) && !t.done)

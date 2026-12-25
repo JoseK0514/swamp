@@ -35,9 +35,10 @@ export function paperWords(lang: Lang) {
     return says[state]()
   }
 
+  // The name of a company can end with a period of its own.
   /** The three answers. `words` is under the title, and `send` is the button that finishes. */
   const steps = (p: Pick<PaperView, 'number' | 'company'>, total: number, deposit: number | null) => ({
-    approved: { open: tx('Aprobar', 'Approve'), title: tx('Aprobar el estimado', 'Approve the estimate'), words: tx(`Falta su nombre para terminar. Usted acepta el estimado ${p.number} por ${usd(total)} de ${p.company}.`, `Your name is needed to finish. You accept estimate ${p.number} for ${usd(total)} from ${p.company}.`), deposit: deposit ? depositComes(deposit) : null, field: tx('Su nombre completo', 'Your full name'), missing: tx('Escriba su nombre.', 'Enter your name.'), send: tx(`Aprobar ${usd(total)}`, `Approve ${usd(total)}`) },
+    approved: { open: tx('Aprobar', 'Approve'), title: tx('Aprobar el estimado', 'Approve the estimate'), words: tx(`Falta su nombre para terminar. Usted acepta el estimado ${p.number} por ${usd(total)} de ${p.company.replace(/\.$/, '')}.`, `Your name is needed to finish. You accept estimate ${p.number} for ${usd(total)} from ${p.company.replace(/\.$/, '')}.`), deposit: deposit ? depositComes(deposit) : null, field: tx('Su nombre completo', 'Your full name'), missing: tx('Escriba su nombre.', 'Enter your name.'), send: tx(`Aprobar ${usd(total)}`, `Approve ${usd(total)}`) },
     changes: { open: tx('Pedir un cambio', 'Ask for a change'), title: tx('Pedir un cambio', 'Ask for a change'), words: tx('La compañía le hará un precio nuevo.', 'The company will make you a new price.'), deposit: null, field: tx('¿Qué desea cambiar?', 'What should change?'), missing: tx('Escriba qué desea cambiar.', 'Write what should change.'), send: tx('Enviar', 'Send') },
     // Without `missing` the words are optional.
     declined: { open: tx('No aprobar', 'Decline'), title: tx('No aprobar', 'Decline'), words: tx('Avisaremos a la compañía.', 'We’ll let the company know.'), deposit: null, field: tx('¿Por qué?', 'Why?'), missing: null, send: tx('No aprobar', 'Decline') },
