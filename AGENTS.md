@@ -8,7 +8,9 @@ For small service companies anywhere in the United States. The mainland comes fi
 | What does each person receive? | `src/domain/view.ts` |
 | What may be a file, and who sees it? | `src/domain/files.ts` |
 | Where does a job, an estimate or an invoice stand? | `src/domain/work.ts` and `src/domain/money.ts` |
-| What waits for the owner? | `src/domain/attention.ts` |
+| What does Today say, and which job needs what? | `src/domain/attention.ts` gives codes. `src/words.ts` turns them into both languages, without React. |
+| When may a due date move, and when does a hold come back? | `src/domain/due.ts` |
+| Who is already somewhere else at that time? | `clashes` in `src/domain/attention.ts`, and `src/sheets/clash.ts` for the forms |
 | What day is it? | `src/domain/time.ts` |
 | How is it saved? | `server/api.ts`, `server/data.ts` and `db/` |
 | Where are the files, and how do they get there? | `server/storage.ts`, `server/files.ts` and `src/files.ts` |
@@ -18,12 +20,27 @@ For small service companies anywhere in the United States. The mainland comes fi
 
 - This repository is public. Use made-up people, places and amounts only. No client data, keys, account names or project ids. The example is in English, with mainland addresses and 555-01xx phones.
 - Swamp is the software. The business has its own name in Settings, and its papers show only that one.
-- The crew never receives prices, private notes, estimates, invoices, payments, private comments or private files. `viewFor` writes the crew's copy field by field. Test any new field in `server/api.check.ts`.
+- There are three roles: `owner`, `manager` (Encargado / Manager) and `crew`. `may` in `src/domain/actions.ts` lists what each one may do. `runs(me)` means an owner or a manager. Something about money, people, settings or cancelling asks for `owner`.
+- A manager and the crew never receive prices, private notes, estimates, invoices, payments, private comments or private files. That includes history lines, search, file names, counts and error messages. `viewFor` writes their copy field by field. Test any new field in `server/api.check.ts`, for both.
 - "Today" and every stored day are the company's, from `nowFor` and its `zone`. Never use the zone of the server or the phone. `ZONES` in `src/domain/types.ts` is the list, and `view.zone` is for showing hours.
 - Tax is one optional percent with the name that the company wrote (`taxName`). Never decide whether something is taxed.
-- Work and money are separate. A job can be billed and unfinished, or finished and not billed. `toBill` keeps a finished job in view until its whole approved price is billed, or the owner says that nothing is left (`settled`).
-- A planned visit follows the crew when the crew changes (`editOrder`). Nobody changes their own email or access.
-- A job can wait for an approved estimate (`quote`). `started` is the day it was approved or the owner began anyway, and its days count from there. While it waits, no task can be finished.
+- Work and money are separate. A job can be billed and unfinished, or finished and not billed. `toBill` keeps a finished job in view until its whole approved price is billed, or an owner says that nothing is left (`settled`). Only owners receive or send `settled`.
+- Nobody changes their own email or role (`ownAccess`).
+- A job can wait for an approved estimate (`quote`). `started` is the day it was approved or the owner began anyway. While it waits, its date is only what the customer wants (never late), and no task can be finished.
+- A job has one due date, `due`, and `first` is the first one that was promised. Only `setDue` moves it, plus the approval. It needs a reason when it goes away or later than where the day began. Undo removes the line that it wrote. A job on hold keeps its date and can be late.
+- Ask `lateBy` before calling a job late. For 3 days after the date, a visit without its report leaves it as not known (`unknownBy`), and then no screen says late or uses red.
+- A hold has a reason (`holdWhy`), a note (`hold`) and a day to check (`holdCheck`). It stays out of Needs you until that day. `holdWhy` says whether the job is on hold, never the note. A job that waits for its estimate has none.
+- A task without `job` is a to-do. `seesTask` decides who receives it: who made it, who has it and the owners, except one that an active owner keeps. Today shows to its maker the ones that somebody else has (`given`).
+- A screen sends the old value with a new date or a new to-do (`from`). When somebody else changed it meanwhile, the answer is `changed` and nothing is saved.
+- One rule says who goes to the visits to come when the crew of a job changes: `visitsAfter` in `src/domain/actions.ts`. All of the crew was going: the new crew goes. Otherwise only whoever left comes off, and somebody replaces them when nobody else is left. The forms show its answer before they save.
+- Whoever goes to a visit joins the crew. Whoever is taken off a visit, and is still on the job, learns of it from `was`, with `off`.
+- `planVisit` with `people: null` keeps who goes. A form sends it while nobody touched the names, so it does not undo a change of the crew. A report may name anybody of the company, because somebody who went can be off the crew by then.
+- `was` in a visit holds what each person knew before a change, until that person opens it (`seeVisit`). Nobody in the crew learns who has not looked.
+- In a company with one active person (`alone`), nothing asks who goes, and it is always that person (`orAlone`).
+- The number of a job is optional. One customer cannot have it twice.
+- Today has two lists: Due dates (what has a day) and Needs you (what somebody must decide). A job is in one of them only. A new line there is a code with its place in the order, its words in `src/words.ts` and its tests: on a weekend, in two time zones, without a date, with one person and with no jobs.
+- Lines in Due dates go: late, not known, with a problem, the rest. Each one by date, and its icon says the problem. A visit counts for a clash and for Schedule only while its job is open.
+- Before the first job, Today shows only Get started (`startRows`). Never say that all is well while a job has no date.
 - An estimate or an invoice gets its number when the owner finishes it (E2026-001 and 2026-001). The code calls that `sent`, but the owner sends the paper, not the program, so no button or message says that the program sent it. After that it never changes: the owner makes another. One job never has two estimates waiting for an answer.
 - Nobody types a percent. Progress is the number of finished tasks.
 - `moveOrder` moves a card. `begun` says that the work started. A visit from before the approval never sets it. `phaseOf` only reads it.
@@ -32,7 +49,7 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Every change is a named action, checked in `server/input.ts`. New things bring their id, so a retry saves once.
 - The limits of every field are `MAX` in `src/domain/actions.ts`. The forms and `server/input.ts` use the same ones.
 - What an owner adds as a file starts private when its name speaks of money, or when nobody can tell what it is (`startsPrivate` in `src/domain/files.ts`). The server decides it, and the owner changes it in the file's row.
-- A new field needs a column in a new numbered file in `db/`, and its name in `server/data.ts`. Never edit a file that was already applied. `applyFiles` runs them for tests and for real databases.
+- A new field needs a column in a new numbered file in `db/`, and its name in `server/data.ts`. Never edit a file that was already applied. The version that is live keeps answering while a new file runs, so the file must let it go on reading and saving (see the function in `db/008_due_dates.sql`, and its test in `server/setup.check.ts`). `applyFiles` runs them for tests and for real databases.
 - Answers and logs never carry a database error's details, or say who may sign in.
 - Run all four test and build commands after a change. GitHub runs them too.
 
@@ -46,10 +63,11 @@ For small service companies anywhere in the United States. The mainland comes fi
 - One main button per screen: the next thing to do.
 - Every state, date and problem gets its words from `useLabels` in `src/labels.ts`. A field says what is missing in our words, under it (`missing` and `wrong` in `src/ui/kit.tsx`).
 - Only the checkbox finishes a task. The words open the job.
-- What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`).
-- A sheet with something written asks before it closes. The X, Escape and the phone's Back all go through `Shell` in `src/ui/kit.tsx`. Anything else that covers the page uses `OnBack` (`src/ui/back.ts`), so Back closes it and stays on the page.
-- A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`). Do not write it again in a screen.
+- What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`). The message goes away with the page. Nobody closes a job, or sends it to be checked, with open tasks or visits without being asked once (`useMove`).
+- A sheet with something written asks before it closes. A change made without typing tells `Shell` with `written`. A question over a sheet goes in `Over`, so the words stay. The X, Escape and the phone's Back all go through `Shell` in `src/ui/kit.tsx`. Anything else that covers the page uses `OnBack` (`src/ui/back.ts`), so Back closes it and stays on the page.
+- A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`), and a menu too. Neither one moves the page. Do not write it again in a screen.
 - Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case. Let fields and phone numbers wrap to a new line instead of giving them fixed columns.
+- Never change the `min` or `max` of a date field while somebody types in it: Chrome starts the date over. Say the limit with `wrong` (`useDueLimit`).
 - Dragging is for a mouse. Everything it does is also in the card's menu and on the keyboard.
 - `vercel.json` blocks inline scripts and `<style>`. Put styles in `src/styles.css`, also the ones for printing. A library that adds its own `<style>` needs its styles imported.
 - Write copy in Spanish and English together with `tx(es, en)`. English is the default. Short, active and specific. An empty list says what to do next.

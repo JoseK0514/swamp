@@ -72,6 +72,71 @@ describe('npm run db:apply', () => {
     expect(Object.fromEntries(s.orders.map((o) => [o.id, o.begun]))).toEqual({ todo: null, task: '2026-05-09', visit: '2026-05-12', look: null, quote: null })
     expect(s.orders.find((o) => o.id === 'visit')).toMatchObject({ note: 'nota', closed: '2026-05-20', hold: '', urgent: false })
   })
+  it('turns days into a due date and old holds into ones with a reason, and loses nothing', async () => {
+    await byHand(...files.slice(0, 7))
+    await query(`
+      insert into companies (id, name) values ('main', 'Uno'), ('dos', 'Dos');
+      insert into people (company, id, name, email, role, active) values ('main', 'm', 'Marta', null, 'crew', true), ('dos', 'm', 'Pablo', null, 'crew', true);
+      insert into places (company, id, name, town, address, contact, phone, active) values ('main', 'p', 'Faro', '', '', '', '', true), ('main', 'q', 'Norte', '', '', '', '', true), ('dos', 'p', 'Faro', '', '', '', '', true);
+      insert into orders (company, id, number, place, title, about, issued, days, crew, stage, closed, note, quote, started, hold, settled) values
+        ('main', 'plain', 'A-1', 'p', '', '', '2026-02-20', 10, '{m}', 'open', null, '', false, null, '', null), ('main', 'none', 'A-2', 'p', '', '', '2026-05-01', null, '{}', 'open', null, '', false, null, 'Falta la pieza', null),
+        ('main', 'yes', 'A-3', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, '2026-05-10', '', null), ('main', 'waits', 'A-4', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, null, '', null),
+        ('main', 'done', 'A-5', 'p', '', '', '2026-05-01', 3, '{}', 'done', '2026-05-20', 'nota', false, null, '', '2026-05-21'), ('dos', 'plain', 'A-1', 'p', '', '', '2026-12-31', 1, '{m}', 'open', null, '', false, null, 'x', null);
+      insert into tasks (company, id, job, position, what, who, due) values ('main', 't', 'plain', 0, 'Una', 'm', '2026-03-01');
+      insert into visits (company, id, job, day, people, plan) values ('main', 'v', 'plain', '2026-03-01', '{m}', '');
+      insert into estimates (company, id, job, number, what, amount, sent, who) values ('main', 'e', 'waits', 'E2026-001', 'x', 1, '2026-05-02', '');
+      insert into notes (company, id, job, by, at, kind, text, data, private) values ('main', 'n', 'none', 'm', now(), 'event', '', '{"code":"hold","hold":"Falta la pieza"}', false)`)
+    expect(await run('apply', '--from', '008')).toContain('Applied: 008')
+    const db = new pg.Pool({ connectionString: url })
+    const [s, other] = [await load(db, 'main'), await load(db, 'dos')]
+    await db.end()
+    expect(Object.fromEntries(s.orders.map((o) => [o.id, o.due]))).toEqual({ plain: '2026-03-02', none: null, yes: '2026-05-30', waits: null, done: '2026-05-04' })
+    for (const o of [...s.orders, ...other.orders]) expect(o.first).toBe(o.due)
+    expect(s.orders.find((o) => o.id === 'none')).toMatchObject({ hold: 'Falta la pieza', holdWhy: 'other', holdCheck: null })
+    expect(s.orders.find((o) => o.id === 'done')).toMatchObject({ number: 'A-5', closed: '2026-05-20', note: 'nota', hold: '', holdWhy: null, settled: '2026-05-21' })
+    expect(other.orders).toMatchObject([{ due: '2027-01-01', holdWhy: 'other' }])
+    expect([s.tasks, s.visits, s.estimates, s.notes].map((rows) => rows.length)).toEqual([1, 1, 1, 1])
+    expect([s.tasks[0], s.visits[0]]).toMatchObject([{ job: 'plain', who: 'm', due: '2026-03-01', by: null }, { was: {} }])
+    // What the new rules allow, and what they still refuse.
+    await query(`update people set role = 'manager' where company = 'main'; insert into tasks (company, id, position, what, who, by) values ('main', 'todo', 0, 'x', 'm', 'm'); insert into orders (company, id, number, place, title, about, issued, crew, stage, note) values ('main', 'a', 'A-1', 'q', '', '', '2026-05-01', '{}', 'open', ''), ('main', 'b', '', 'p', '', '', '2026-05-01', '{}', 'open', ''), ('main', 'c', '', 'p', '', '', '2026-05-01', '{}', 'open', '')`)
+    for (const sql of [`update people set role = 'boss'`, `insert into tasks (company, id, position, what) values ('main', 'x', 0, 'x')`, `update orders set number = ' a-1' where id = 'done'`, `update orders set hold = 'x' where id = 'done'`, `update orders set hold_why = 'lazy' where id = 'done'`]) await expect(query(sql)).rejects.toThrow()
+  })
+  it('lets the version from before 008 go on reading and saving until the new one answers', async () => {
+    await byHand(...files.slice(0, 7))
+    await query(`
+      insert into companies (id, name) values ('main', 'Uno');
+      insert into places (company, id, name, town, address, contact, phone, active) values ('main', 'p', 'Faro', '', '', '', '', true);
+      insert into orders (company, id, number, place, title, about, issued, days, crew, stage, closed, note, quote, started, hold) values
+        ('main', 'a', 'A-1', 'p', '', '', '2026-05-01', 10, '{}', 'open', null, '', false, null, ''), ('main', 'held', 'A-2', 'p', '', '', '2026-05-01', null, '{}', 'open', null, '', false, null, 'Falta la pieza'),
+        ('main', 'waits', 'A-3', 'p', '', '', '2026-05-01', 20, '{}', 'open', null, '', true, null, '')`)
+    expect(await run('apply', '--from', '008')).toContain('Applied: 008')
+    const db = new pg.Pool({ connectionString: url })
+    // Its own list of columns and the same statement that its server sends for every job that changed.
+    const columns = ['id', 'number', 'place', 'title', 'about', 'issued', 'days', 'crew', 'quote', 'started', 'begun', 'stage', 'closed', 'hold', 'urgent', 'limit', 'note', 'settled'].map((c) => `"${c}"`)
+    const before = async (id: string, change: Record<string, unknown>) => {
+      const found = (await db.query(`select ${columns.join(', ')} from orders where company = 'main' and id = $1`, [id])).rows[0] ?? { id, number: id, place: 'p', title: '', about: '', issued: '2026-05-01', days: null, crew: [], quote: false, started: null, begun: null, stage: 'open', closed: null, hold: '', urgent: false, limit: null, note: '', settled: null }
+      const row = { ...found, ...change }
+      await db.query(`insert into orders (company, ${columns.join(', ')}) values ('main', ${columns.map((_, i) => `$${i + 1}`).join(', ')}) on conflict (company, id) do update set ${columns.slice(1).map((c) => `${c} = excluded.${c}`).join(', ')}`, columns.map((c) => row[c.replaceAll('"', '')]))
+      const { due, first, hold, holdWhy, holdCheck } = (await load(db, 'main')).orders.find((o) => o.id === id)!
+      return [due, first, hold, holdWhy, holdCheck]
+    }
+    try {
+      expect(await before('a', { title: 'Otro' })).toEqual(['2026-05-11', '2026-05-11', '', null, null])
+      expect(await before('a', { hold: 'Lluvia' })).toEqual(['2026-05-11', '2026-05-11', 'Lluvia', 'other', null])
+      expect(await before('a', { hold: '' })).toEqual(['2026-05-11', '2026-05-11', '', null, null])
+      expect(await before('a', { days: 15 })).toEqual(['2026-05-16', '2026-05-16', '', null, null])
+      expect(await before('held', { stage: 'done', closed: '2026-05-20', hold: '' })).toEqual([null, null, '', null, null])
+      expect(await before('waits', { days: 30 })).toEqual([null, null, '', null, null])
+      expect(await before('waits', { started: '2026-05-10' })).toEqual(['2026-06-09', '2026-06-09', '', null, null])
+      expect(await before('new', { days: 5, hold: 'Permiso' })).toEqual(['2026-05-06', '2026-05-06', 'Permiso', 'other', null])
+      expect(await before('new', { days: null })).toEqual([null, null, 'Permiso', 'other', null])
+      // What the new version already chose stays, whatever the older one saves on the same job.
+      await db.query(`update orders set due = '2026-08-01', hold = '', hold_why = 'permit', hold_check = '2026-07-01' where id = 'a'; insert into orders (company, id, number, place, title, about, issued, due, first, crew, stage, note, quote) values ('main', 'fresh', '', 'p', '', '', '2026-05-01', '2026-07-07', '2026-07-07', '{}', 'open', '', true)`)
+      expect(await before('a', { title: 'Tercero', issued: '2026-05-02' })).toEqual(['2026-08-01', '2026-05-16', '', 'permit', '2026-07-01'])
+      expect(await before('a', { stage: 'done', closed: '2026-05-20' })).toEqual(['2026-08-01', '2026-05-16', '', null, null])
+      expect(await before('fresh', { started: '2026-05-12' })).toEqual(['2026-07-07', '2026-07-07', '', null, null])
+    } finally { await db.end() }
+  })
   it('refuses --from on an empty database', async () => expect(await run('apply', '--from', '003')).toMatch(/failed: .*empty/))
 })
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { MAX } from '../domain/actions'
 import { approvedOf, balanceOf, invoiceState, leftToBill, taxOf, totalOf } from '../domain/money'
 import { DEFAULTS } from '../domain/types'
-import { useLabels, usd } from '../labels'
+import { titleOf, useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { useSay } from '../ui/bits'
@@ -45,7 +45,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
         <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await save(draft, { do: 'sendInvoice', id, day: sent }) }}>{tx('Terminar factura', 'Finish invoice')}</Button>
       </>}
     >
-      <p className="text-soft">{order.number}, {order.title}</p>
+      <p className="text-soft">{titleOf(order)}</p>
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} type="number" min={0.01} max={MAX.money} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} hint={approved !== null ? tx(`Precio aprobado: ${usd(approved)}. Queda por facturar: ${usd(left!)}.`, `Approved price: ${usd(approved)}. Left to bill: ${usd(left!)}.`) : order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
@@ -92,7 +92,7 @@ function Sent({ id, onClose, paying = false }: { id: string; onClose: () => void
         {open && <Button look="main" type="submit" busy={busy}>{tx('Guardar pago', 'Save payment')}</Button>}
       </>}
     >
-      <p><span className="block whitespace-pre-line">{i.what}</span><span className="block text-sm text-soft">{order.number}, {view.places.find((p) => p.id === order.place)?.name}</span></p>
+      <p><span className="block whitespace-pre-line">{i.what}</span><span className="block text-sm text-soft">{[order.number, view.places.find((p) => p.id === order.place)?.name].filter(Boolean).join(', ')}</span></p>
       <Facts>
         <Fact label="Total"><span>{usd(totalOf(i))}</span><span className="block text-sm font-normal text-soft">{i.taxRate ? tx(`Incluye ${taxName}: ${usd(taxOf(i))}`, `Includes ${taxName}: ${usd(taxOf(i))}`) : tx('Sin impuesto', 'No tax')}</span></Fact>
         <Fact label="Balance"><span>{usd(balance)}</span><span className={`block text-sm font-normal ${state === 'late' ? 'text-bad' : 'text-soft'}`}>{words[state]}</span></Fact>

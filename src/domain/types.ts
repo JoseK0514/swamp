@@ -12,20 +12,30 @@ export type Zone = (typeof ZONES)[number]
 
 export interface Company { id: string; name: string }
 
-export interface Person { id: string; name: string; email: string | null; role: 'owner' | 'crew'; active: boolean }
+/** An owner sees everything. A manager runs all the work and never sees money or what is private. The crew sees its own jobs. */
+export const ROLES = ['owner', 'manager', 'crew'] as const
+export interface Person { id: string; name: string; email: string | null; role: (typeof ROLES)[number]; active: boolean }
+/** Plans the work of everybody: an owner or a manager. */
+export const runs = (p: Pick<Person, 'role'>) => p.role !== 'crew'
 /** `town` is the city. `state` is two letters, and `zip` has five digits, or nine with a dash. Each one can be empty. */
 export interface Place { id: string; name: string; town: string; state: string; zip: string; address: string; contact: string; phone: string; active: boolean }
 
+/** Why a job stops or its date moves. It is stored as a code, so each person reads it in their language. */
+export const CAUSES = ['material', 'customer', 'permit', 'weather', 'people', 'other'] as const
+export type Cause = (typeof CAUSES)[number]
+
 export interface Order {
   id: string
-  /** The number on the client's paper. */
+  /** The number on the customer's paper, or empty. One customer never has the same number twice. */
   number: string
   place: string
   title: string
   about: string
   issued: Day
-  /** Days allowed to finish, counted from `issued`, or from `started` when the job waited for an estimate. */
-  days: number | null
+  /** The day the customer expects it. While the job waits for its approval, it is only the day they want. */
+  due: Day | null
+  /** The first day that was promised. It stays when `due` moves. */
+  first: Day | null
   crew: string[]
   /** The job waits for an approved estimate. `started` is the day it was approved, or the owner said to begin anyway. */
   quote: boolean
@@ -34,8 +44,10 @@ export interface Order {
   begun: Day | null
   stage: 'open' | 'review' | 'done' | 'cancelled'
   closed: Day | null
-  /** Why the work is stopped, such as waiting for materials. Empty when it is not. */
+  /** The work is stopped while `holdWhy` is not null. `hold` is a note as somebody wrote it, or empty. `holdCheck` is the day to look at it again. */
   hold: string
+  holdWhy: Cause | null
+  holdCheck: Day | null
   urgent: boolean
   /** Owner only: the price the client suggested, and a private note. */
   limit: number | null
@@ -43,9 +55,13 @@ export interface Order {
   /** Owner only: the day they said that this finished job has nothing more to bill. */
   settled: Day | null
 }
-export interface Task { id: string; job: string; position: number; what: string; done: Day | null; doneBy: string | null; who: string | null; due: Day | null }
+/** Without a `job` it is a to-do of `who`, and `by` is the person who made it. `by` is null for the tasks of a job. */
+export interface Task { id: string; job: string | null; position: number; what: string; done: Day | null; doneBy: string | null; who: string | null; due: Day | null; by: string | null }
+/** What somebody still believes about a visit that changed. `place` is the customer when that is what changed, or null. `off`: this person no longer goes. */
+export interface Was { day: Day; time: string | null; place: string | null; off?: true }
+/** `was`: by person, only whoever has not opened it since it changed. */
 /** Planned while `report` is null. */
-export interface Visit { id: string; job: string; day: Day; time: string | null; people: string[]; plan: string; report: string | null; by: string | null }
+export interface Visit { id: string; job: string; day: Day; time: string | null; people: string[]; plan: string; report: string | null; by: string | null; was: Record<string, Was> }
 /** The picture itself is stored apart and opens only through /api/photo. */
 export interface Photo { id: string; visit: string }
 
@@ -66,8 +82,12 @@ export interface File { id: string; job: string | null; folder: Folder; name: st
 export type Event =
   | { code: 'created' }
   | { code: 'moved'; from: Phase; to: Phase }
-  | { code: 'hold'; hold: string }
+  /** Without `why` and `hold`, the work goes on. Older lines have only `hold`. */
+  | { code: 'hold'; hold: string; why?: Cause | null; check?: Day | null }
+  | { code: 'due'; from: Day | null; to: Day | null; why: Cause | null }
   | { code: 'crew'; added: string[]; removed: string[] }
+  /** Who was taken off a visit that is still to come. `day` is the day of the visit. */
+  | { code: 'off'; visit: string; day: Day; people: string[] }
   | { code: 'task'; what: string; done: boolean }
   | { code: 'visit'; visit: string; day: Day; tasks: string[] }
   | { code: 'file'; file: string; name: string; folder: Folder; removed: boolean }
@@ -109,7 +129,7 @@ export interface View {
   companies: Company[]
   /** The hours of notes and files are shown in this zone, never in the one of the phone. */
   zone: Zone
-  people: { id: string; name: string }[]
+  people: { id: string; name: string; active: boolean }[]
   places: Place[]
   orders: CrewOrder[]
   tasks: Task[]
@@ -118,9 +138,9 @@ export interface View {
   notes: Note[]
   /** Only the ones that finished arriving. */
   files: File[]
-  /** Everything, prices included. Null for the crew. */
+  /** Everything, prices included. Null for everybody who is not an owner. */
   owner: State | null
 }
 
-export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'fileType' | 'fileSize' | 'full'
+export type Problem = 'notAllowed' | 'gone' | 'sameNumber' | 'sameEmail' | 'missing' | 'locked' | 'tooMuch' | 'lastOwner' | 'ownAccess' | 'future' | 'early' | 'waiting' | 'pending' | 'changed' | 'past' | 'beforeOrder' | 'reason' | 'checkDay' | 'fileType' | 'fileSize' | 'full'
 export type Result = { ok: true; state: State } | { ok: false; problem: Problem }

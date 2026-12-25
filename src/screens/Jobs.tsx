@@ -1,40 +1,43 @@
-import { ArrowRightIcon, CalendarBlankIcon, DotsThreeIcon, FlagIcon, FunnelSimpleIcon, PauseIcon, PlayIcon, UserPlusIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, ArrowRightIcon, CalendarBlankIcon, DotsThreeIcon, FlagIcon, FunnelSimpleIcon, PauseIcon, PencilSimpleIcon, PlayIcon, UserPlusIcon } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { MAX, type Goal } from '../domain/actions'
+import { MAX, may, type Goal } from '../domain/actions'
+import { GROUPS, jobsOf, leftIn, mayOpen, type Only } from '../domain/attention'
+import { checkDay, checkRange } from '../domain/due'
 import { billedOf, billingOf, leftToBill } from '../domain/money'
-import type { CrewOrder } from '../domain/types'
-import { byNeed, clockOf, isOpen, phaseOf, PHASES, tasksOf, waiting, type Phase } from '../domain/work'
+import { runs, type Cause, type CrewOrder, type Visit } from '../domain/types'
+import { alone, byNeed, held, isOpen, phaseOf, PHASES, tasksOf, waiting, type Phase } from '../domain/work'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { JobSheet } from '../sheets/JobSheet'
+import { NewButton } from '../sheets/TodoSheet'
 import { useStore } from '../store'
-import { Bar, Face, Faces, Rows, useAct, useSay } from '../ui/bits'
+import { Bar, Face, Faces, Quiet, Rows, useAct, useSay } from '../ui/bits'
 import type { Board as BoardOf } from '../ui/Board'
-import { Button, Field, Sheet, Tabs, useSave } from '../ui/kit'
+import { Button, Choices, Field, Sheet, Tabs, Tick, useSave } from '../ui/kit'
 import { late, Late } from '../ui/Late'
 import { PhaseMark, TaskCount, TaskRing } from '../ui/Mark'
 
 const GOALS: Goal[] = ['todo', 'working', 'review', 'done']
 export const search = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
-/** Moves a job, offers the way out when it still waits for its approval, and asks the crew once before it sends a job with open tasks. Draw `ask` next to what moves it. */
+/** Moves a job, offers the way out when it still waits for its approval, and asks once before a job with open tasks or visits goes to be checked or closed. Draw `ask` next to what moves it. */
 export function useMove() {
   const { view, today, send } = useStore()
   const { tx } = useLang()
-  const { phase, problem, openTasks } = useLabels()
+  const { phase, problem, openTasks, openVisits, words: { step } } = useLabels()
   const act = useAct()
   const say = useSay()
-  const [asking, setAsking] = useState<{ id: string; left: number } | null>(null)
+  const [asking, setAsking] = useState<{ id: string; to: 'review' | 'done'; tasks: number; visits: Visit[] } | null>(null)
   const undo = async (job: CrewOrder, to: Goal) => {
     const from = phaseOf(job), settled = view.owner?.orders.some((o) => o.id === job.id && o.settled)
     if (!await act({ do: 'moveOrder', id: job.id, to: from === 'quote' ? 'todo' : from as Goal, day: job.closed ?? job.begun ?? today })) return
     if (from === 'quote') await act({ do: 'holdOrder', id: job.id })
-    if (job.hold && to === 'done') await act({ do: 'setHold', id: job.id, hold: job.hold })
+    if (job.holdWhy && to === 'done') await act({ do: 'setHold', id: job.id, hold: { why: job.holdWhy, note: job.hold, check: job.holdCheck } })
     if (settled) await act({ do: 'settleOrder', id: job.id, settled: true })
   }
   const refuse = (why: string) => { toast.error(why); return false }
@@ -43,29 +46,46 @@ export function useMove() {
     const job = view.orders.find((o) => o.id === id)
     if (!job) return false
     if (to === 'quote' || to === 'cancelled') return refuse(view.owner ? tx('Abre el trabajo y escoge “Hacer un estimado primero”. Solo se puede antes de empezar.', 'Open the job and choose “Make an estimate first”. It only works before the work starts.') : tx('Solo un dueño puede hacer eso.', 'Only an owner can do that.'))
-    if (to === 'done' && !view.owner) return refuse(tx(`Solo un dueño lo da por terminado. Pásalo a “${phase.review}”.`, `Only an owner can mark it as done. Move it to “${phase.review}”.`))
-    const left = tasksOf(view, id).filter((t) => !t.done).length
-    if (to === 'review' && !view.owner && left && !sure && !waiting(job)) { setAsking({ id, left }); return false }
+    if (to === 'done' && !runs(view.me)) return refuse(tx(`Solo un dueño o un encargado lo da por terminado. Pásalo a “${phase.review}”.`, `Only an owner or a manager can mark it as done. Move it to “${phase.review}”.`))
+    const left = leftIn(view, id, today)
+    if ((to === 'review' || to === 'done') && isOpen(job) && phaseOf(job) !== to && !waiting(job) && !sure && (left.tasks || left.visits.length)) { setAsking({ id, to, ...left }); return false }
     const failure = await send({ do: 'moveOrder', id, to, day: today })
-    const words = job.stage === 'cancelled' ? tx('Abierto otra vez', 'Reopened') : to === 'review' && !view.owner ? tx('Enviado. El dueño lo revisará.', 'Sent. The owner will check it.') : `${job.title}: ${phase[to]}`
+    const words = job.stage === 'cancelled' ? tx('Abierto otra vez', 'Reopened') : to === 'review' && !runs(view.me) ? tx('Enviado para revisar.', 'Sent to be checked.') : `${job.title}: ${phase[to]}`
     if (!failure) { say(words, job.stage === 'cancelled' ? undefined : () => undo(job, to)); return true }
     const begin = async () => { if (await act({ do: 'startOrder', id, day: today }) && await act({ do: 'moveOrder', id, to, day: today })) say(words, () => undo(job, to)) }
     toast.error(problem[failure], failure === 'waiting' && view.owner ? { duration: Infinity, closeButton: true, action: { label: tx('Empezar igual', 'Start anyway'), onClick: () => void begin() } } : undefined)
     return false
   }
   const close = () => setAsking(null)
-  const ask = asking && <Sheet title={tx('Mandar a revisar', 'Send to be checked')} onClose={close} onSubmit={() => { close(); void move(asking.id, 'review', true) }} footer={<><Button onClick={close}>{tx('Volver', 'Go back')}</Button><Button look="main" type="submit">{tx('Mandar de todos modos', 'Send anyway')}</Button></>}><p>{openTasks(asking.left)}</p></Sheet>
+  const ask = asking && <Sheet title={step({ do: asking.to })} onClose={close} onSubmit={() => { close(); void move(asking.id, asking.to, true) }} footer={<><Button onClick={close}>{tx('Volver', 'Go back')}</Button><Button look="main" type="submit">{runs(view.me) ? tx('Marcar de todos modos', 'Mark it anyway') : tx('Mandar de todos modos', 'Send anyway')}</Button></>}>{asking.tasks > 0 && <p>{openTasks(asking.tasks)}</p>}{asking.visits.length > 0 && <p>{openVisits(asking.visits, asking.to === 'done')}</p>}</Sheet>
   return { move, ask }
 }
 
+/** Why the work stops and when to look again. On a job already on hold it changes both. */
 export function HoldSheet({ job, onClose }: { job: CrewOrder; onClose: () => void }) {
   const { tx } = useLang()
   const { save, busy, trouble } = useSave()
-  const [hold, setHold] = useState(job.hold)
-  const submit = async () => { if (hold.trim() && await save({ do: 'setHold', id: job.id, hold: hold.trim() })) onClose() }
+  const { view, today } = useStore()
+  const { words, full, openVisits } = useLabels()
+  const say = useSay()
+  const { min, max } = checkRange(today)
+  const [planned] = useState(() => leftIn(view, job.id, today).visits)
+  const [clear, setClear] = useState(false)
+  const [note, setNote] = useState(job.hold)
+  const [why, setWhy] = useState<Cause | ''>(job.holdWhy ?? '')
+  const [check, setCheck] = useState(job.holdCheck && job.holdCheck >= min ? job.holdCheck : checkDay(today))
+  const old = held(job), name = tx('Poner en pausa', 'Put on hold')
+  const submit = async () => { 
+    if (!why || !await save({ do: 'setHold', id: job.id, hold: { why, note: note.trim(), check } }, ...(clear ? planned.map((v) => ({ do: 'removeVisit' as const, id: v.id })) : []))) return
+    onClose()
+    say(tx(`En pausa. Hoy te lo recuerda el ${full(check)}.`, `On hold. Today reminds you on ${full(check)}.`), old ? undefined : [{ do: 'setHold', id: job.id, hold: null }, ...(clear ? planned.map((v) => ({ do: 'planVisit' as const, id: v.id, visit: { job: v.job, day: v.day, time: v.time, people: v.people, plan: v.plan } })) : [])])
+  }
   return (
-    <Sheet title={tx('Poner en pausa', 'Put on hold')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Poner en pausa', 'Put on hold')}</Button>}>
-      <Field label={tx('¿Qué falta para seguir?', 'What are you waiting for?')} required missing={tx('Escribe qué falta.', 'Write what you’re waiting for.')} maxLength={MAX.hold} value={hold} onChange={(e) => setHold(e.target.value)} hint={tx('El equipo verá esto en el trabajo.', 'The crew sees this on the job.')} />
+    <Sheet title={old ? tx('Cambiar la pausa', 'Change the hold') : name} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{old ? tx('Guardar', 'Save') : name}</Button>}>
+      <Choices label={tx('¿Por qué?', 'Why?')} missing={tx('Escoge por qué.', 'Choose why.')} items={words.causeList} value={why} onChange={setWhy} />
+      <Field label={tx('¿Cuándo lo revisamos?', 'When do we check again?')} type="date" required min={min} max={max} value={check} onChange={(e) => setCheck(e.target.value)} hint={!check ? undefined : runs(view.me) ? tx(`${full(check)}. Ese día sale en Hoy.`, `${full(check)}. It shows on Today that day.`) : full(check)} />
+      <Field label={tx('Nota', 'Note')} optional maxLength={MAX.hold} value={note} onChange={(e) => setNote(e.target.value)} hint={alone(view) ? undefined : tx('El equipo verá esto en el trabajo.', 'The crew sees this on the job.')} />
+      {!old && planned.length > 0 && <div className="text-sm"><p>{openVisits(planned, false)} {!clear && tx('En la agenda dirán que el trabajo está en pausa.', 'On the schedule they will say that the job is on hold.')}</p>{may(view.me, 'planVisit') && <Tick checked={clear} onChange={setClear}>{planned.length > 1 ? tx('Borrar esas visitas', 'Delete those visits') : tx('Borrar esa visita', 'Delete that visit')}</Tick>}</div>}
       {trouble}
     </Sheet>
   )
@@ -75,7 +95,7 @@ export function useResume() {
   const { tx } = useLang()
   const act = useAct()
   const say = useSay()
-  return async (job: CrewOrder) => { if (await act({ do: 'setHold', id: job.id, hold: '' })) say(tx('El trabajo sigue', 'Job resumed'), { do: 'setHold', id: job.id, hold: job.hold }) }
+  return async (job: CrewOrder) => { if (await act({ do: 'setHold', id: job.id, hold: null })) say(tx('El trabajo sigue', 'Job resumed'), { do: 'setHold', id: job.id, hold: { why: job.holdWhy!, note: job.hold, check: job.holdCheck } }) }
 }
 
 /** Every place a job can go, on a phone and with the keyboard too. */
@@ -96,8 +116,8 @@ export function MoveMenu({ job, children, align = 'end' }: { job: CrewOrder; chi
         <DropdownMenuTrigger ref={trigger} asChild>{children}</DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="min-w-48" onCloseAutoFocus={back}>
           <DropdownMenuLabel className="text-xs font-normal text-soft">{tx('Pasar a', 'Move to')}</DropdownMenuLabel>
-          {GOALS.filter((g) => view.owner || g !== 'done').map((g) => <DropdownMenuItem key={g} disabled={g === now} onSelect={() => void move(job.id, g)}><PhaseMark phase={g} />{phase[g]}</DropdownMenuItem>)}
-          {isOpen(job) && !waiting(job) && <><DropdownMenuSeparator />{job.hold ? <DropdownMenuItem onSelect={() => void resume(job)}><PlayIcon />{tx('Seguir', 'Resume')}</DropdownMenuItem> : <DropdownMenuItem onSelect={() => setHolding(true)}><PauseIcon />{tx('Poner en pausa', 'Put on hold')}</DropdownMenuItem>}</>}
+          {GOALS.filter((g) => runs(view.me) || g !== 'done').map((g) => <DropdownMenuItem key={g} disabled={g === now} onSelect={() => void move(job.id, g)}><PhaseMark phase={g} />{phase[g]}</DropdownMenuItem>)}
+          {isOpen(job) && !waiting(job) && <><DropdownMenuSeparator />{held(job) ? <><DropdownMenuItem onSelect={() => void resume(job)}><PlayIcon />{tx('Seguir', 'Resume')}</DropdownMenuItem><DropdownMenuItem onSelect={() => setHolding(true)}><PencilSimpleIcon />{tx('Cambiar la pausa', 'Change the hold')}</DropdownMenuItem></> : <DropdownMenuItem onSelect={() => setHolding(true)}><PauseIcon />{tx('Poner en pausa', 'Put on hold')}</DropdownMenuItem>}</>}
         </DropdownMenuContent>
       </DropdownMenu>
       {ask}
@@ -107,15 +127,15 @@ export function MoveMenu({ job, children, align = 'end' }: { job: CrewOrder; chi
 }
 
 /** When it is due, the date first. Red once it is late, until somebody says that it is ready. */
-export function Due({ job, icon = true, bare }: { job: CrewOrder; icon?: boolean; bare?: boolean }) {
+export function Due({ job, icon = true }: { job: CrewOrder; icon?: boolean }) {
   const { today } = useStore()
-  const { due } = useLabels()
-  const { tx } = useLang()
+  const { due, words } = useLabels()
   const said = due(job)
-  if (!said || (waiting(job) && !bare)) return null
-  // Alone on a card, a coming date needs its word.
-  const word = !bare && !job.closed && !clockOf(job, today)?.late && tx('Vence', 'Due')
-  return <span className={cn('inline-flex items-center gap-1', said.bad ? 'font-medium text-bad' : !bare && 'text-soft')}>{icon && !job.closed && <CalendarBlankIcon aria-hidden="true" className="size-3.5 shrink-0" />}{word} {said.text}</span>
+  // Before the approval it is only a wish.
+  if (!said || waiting(job)) return null
+  // Alone on a card, a coming date needs its words, the same as everywhere.
+  const text = !job.closed && job.due! >= today ? words.until(job.due!) : said.text
+  return <span className={cn('inline-flex items-center gap-1', said.bad ? 'font-medium text-bad' : 'text-soft')}>{icon && !job.closed && <CalendarBlankIcon aria-hidden="true" className="size-3.5 shrink-0" />}{text}</span>
 }
 /** Where the money of a job stands, in words. The crew never receives it. */
 export function Billing({ id }: { id: string }) {
@@ -129,15 +149,22 @@ export function Billing({ id }: { id: string }) {
   const left = state === 'toBill' && billedOf(owner, id) > 0 ? leftToBill(owner, id) ?? 0 : null, rest = left && usd(left)
   return state === 'none' ? null : <span className={state === 'late' ? 'font-medium text-bad' : 'text-soft'}>{rest ? tx(`Quedan ${rest} por facturar`, `${rest} left to bill`) : left === 0 ? tx('Factura sin terminar', 'Invoice not finished') : billing[state]}</span>
 }
-const Hold = ({ job }: { job: CrewOrder }) => {
+export const Hold = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
-  return job.hold && isOpen(job) ? <span className="flex items-start gap-1.5 text-xs text-ink"><PauseIcon aria-hidden="true" weight="fill" className="mt-0.5 size-3 shrink-0 text-working" /><span className="line-clamp-2"><span className="font-medium">{tx('En pausa', 'On hold')}:</span> {job.hold}</span></span> : null
+  const why = useLabels().words.holdOf(job)
+  return held(job) && isOpen(job) ? <span className="flex items-start gap-1.5 text-xs text-ink"><PauseIcon aria-hidden="true" weight="fill" className="mt-0.5 size-3 shrink-0 text-working" /><span className="line-clamp-2"><span className="font-medium">{tx('En pausa', 'On hold')}{why && ':'}</span> {why}</span></span> : null
 }
-const Urgent = ({ job }: { job: CrewOrder }) => {
+export const Urgent = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
-  return job.urgent && isOpen(job) ? <span className="inline-flex items-center gap-1 text-xs font-medium text-bad"><FlagIcon aria-hidden="true" weight="fill" className="size-3.5" />{tx('Urgente', 'Urgent')}</span> : null
+  return job.urgent && isOpen(job) ? <span className="text-xs font-medium whitespace-nowrap text-bad"><FlagIcon aria-hidden="true" weight="fill" className="mr-1 inline size-3.5 align-[-0.15em]" />{tx('Urgente', 'Urgent')}</span> : null
 }
-const Nobody = () => { const { tx } = useLang(); return <span className="inline-flex items-center gap-1 text-xs text-soft"><UserPlusIcon aria-hidden="true" className="size-3.5" />{tx('Sin asignar', 'Unassigned')}</span> }
+/** Who works on it. In a company of one nobody has to be told. */
+const Crew = ({ job }: { job: CrewOrder }) => {
+  const { view } = useStore()
+  const { tx } = useLang()
+  if (alone(view)) return null
+  return job.crew.length ? <Faces ids={job.crew} /> : isOpen(job) && <span className="inline-flex items-center gap-1 text-xs text-soft"><UserPlusIcon aria-hidden="true" className="size-3.5" />{tx('Sin asignar', 'Unassigned')}</span>
+}
 
 function JobCard({ job }: { job: CrewOrder }) {
   const { view } = useStore()
@@ -150,7 +177,7 @@ function JobCard({ job }: { job: CrewOrder }) {
       <a href={`#job-${job.id}`} draggable={false} className="block text-sm/5 font-medium outline-none after:absolute after:inset-0">{job.title}</a>
       <Hold job={job} />
       {waiting(job) && <span className="text-xs text-ink">{waitsFor(job)}</span>}
-      <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs"><Urgent job={job} /><Due job={job} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <span className="text-soft"><TaskRing done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}{job.stage === 'done' && <Billing id={job.id} />}<span className="ml-auto">{job.crew.length ? <Faces ids={job.crew} /> : isOpen(job) && <Nobody />}</span></div>
+      <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs"><Urgent job={job} /><Due job={job} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <span className="text-soft"><TaskRing done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}{job.stage === 'done' && <Billing id={job.id} />}<span className="ml-auto"><Crew job={job} /></span></div>
       <MoveMenu job={job}><Base variant="ghost" size="icon-sm" aria-label={tx(`Mover ${job.title}`, `Move ${job.title}`)} className="absolute top-1 right-1 z-1 size-7 text-soft"><DotsThreeIcon weight="bold" /></Base></MoveMenu>
     </div>
   )
@@ -158,8 +185,8 @@ function JobCard({ job }: { job: CrewOrder }) {
 
 export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolean }) {
   const { view } = useStore()
-  const { phase, waitsFor } = useLabels()
-  const now = phaseOf(job)
+  const { phase, waitsFor, words } = useLabels()
+  const now = phaseOf(job), planned = runs(view.me) && words.planned(job)
   const tasks = tasksOf(view, job.id)
   return (
     <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-brand hover:bg-muted/60">
@@ -169,10 +196,10 @@ export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolea
           <span className="block text-sm font-medium">{job.title}</span>
           <span className="block truncate text-xs text-soft">{view.places.find((p) => p.id === job.place)?.name}</span>
         </a>
-        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-soft empty:hidden">{status && <span className="inline-flex items-center gap-1.5 text-ink"><PhaseMark phase={now} className="size-3.5" />{phase[now]}</span>}<Urgent job={job} />{waiting(job) && <span>{waitsFor(job)}</span>}<Due job={job} icon={false} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} />}{job.stage === 'done' && <Billing id={job.id} />}</span>
-        {job.hold && isOpen(job) && <span className="mt-1 block"><Hold job={job} /></span>}
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-soft empty:hidden">{status && <span className="inline-flex items-center gap-1.5 text-ink"><PhaseMark phase={now} className="size-3.5" />{phase[now]}</span>}<Urgent job={job} />{waiting(job) && <span>{waitsFor(job)}</span>}<Due job={job} icon={false} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} />}{planned && <span>{planned}</span>}{job.stage === 'done' && <Billing id={job.id} />}</span>
+        {held(job) && isOpen(job) && <span className="mt-1 block"><Hold job={job} /></span>}
       </span>
-      {job.crew.length ? <Faces ids={job.crew} /> : isOpen(job) && <Nobody />}
+      <Crew job={job} />
     </div>
   )
 }
@@ -182,12 +209,43 @@ const Board = late(() => import('../ui/Board').then((m) => m.Board)) as unknown 
 const WIDE = matchMedia('(min-width: 64rem)')
 const useWide = () => useSyncExternalStore((again) => { WIDE.addEventListener('change', again); return () => WIDE.removeEventListener('change', again) }, () => WIDE.matches)
 
+/** The page before this one, so a job goes back to the few that it was chosen from. */
+let before = ''
+addEventListener('hashchange', (e) => { before = new URL(e.oldURL).hash.slice(1) })
+/** The reason of a filtered Jobs, or null when it is not one. */
+const reasonOf = (only: string | undefined): Only | null => [...GROUPS, 'noDate' as const].find((r) => r === only) ?? null
+export const cameFrom = () => reasonOf(before.match(/^jobs-(\w+)$/)?.[1])
+
+/** What a grouped line of Today opens: only those jobs. One that was fixed leaves the list. */
+function SomeJobs({ only }: { only: Only }) {
+  const { view, today } = useStore()
+  const { tx } = useLang()
+  const names = useLabels().only
+  const ids = jobsOf(view, today, only), jobs = view.orders.filter((o) => ids.includes(o.id)).sort(byNeed)
+  return (
+    <>
+      <Bar title={<Base asChild variant="ghost" className="-ml-3 text-soft"><a href="#jobs"><ArrowLeftIcon aria-hidden="true" />{tx('Todos los trabajos', 'All jobs')}</a></Base>} />
+      <div className="max-w-3xl px-4 py-6 md:px-6">
+        <h1 className="mb-4">{names[only]} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h1>
+        {jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <Quiet>{tx('Ya no queda ninguno.', 'None left.')}</Quiet>}
+      </div>
+    </>
+  )
+}
+
+/** `only` is what comes after "jobs-" in the address. */
+export function Jobs({ only }: { only?: string }) {
+  const { view } = useStore(), some = reasonOf(only)
+  return some && mayOpen(view.me, some) ? <SomeJobs only={some} /> : <AllJobs />
+}
+
 const remembered = () => { try { return localStorage.getItem('jobs') === 'list' } catch { return false } }
-export function Jobs() {
+function AllJobs() {
   const { view, today } = useStore()
   const { tx } = useLang()
   const { phase } = useLabels()
   const { move, ask } = useMove()
+  const all = runs(view.me), mayAdd = may(view.me, 'addOrder')
   const [words, setWords] = useState('')
   const [who, setWho] = useState('')
   const [list, setList] = useState(remembered)
@@ -204,16 +262,17 @@ export function Jobs() {
   const choose = (v: 'board' | 'list') => { setList(v === 'list'); try { localStorage.setItem('jobs', v) } catch { /* private mode */ } }
   const clear = () => { setWords(''); setWho('') }
   const nothing = !view.orders.length
-  const groups = PHASES.filter((p) => p !== 'cancelled' || view.owner).map((p) => ({ p, jobs: at(p) })).filter((g) => g.jobs.length)
+  // The crew cannot do anything yet with a job that waits for its approval, so it comes last for them, as on Today.
+  const groups = (all ? PHASES : [...PHASES].sort((a, b) => Number(a === 'quote') - Number(b === 'quote'))).map((p) => ({ p, jobs: at(p) })).filter((g) => g.jobs.length)
   const closed = (p: Phase) => p === 'done' || p === 'cancelled'
   const seeOld = () => { setList(true); setOld(true) }
   useEffect(() => { if (old) { older.current?.scrollIntoView({ block: 'center' }); older.current?.focus({ preventScroll: true }) } }, [old])
-  const workers = view.owner ? view.people.filter((p) => view.orders.some((o) => o.crew.includes(p.id))) : []
+  const workers = all ? view.people.filter((p) => view.orders.some((o) => o.crew.includes(p.id))) : []
   return (
     <div className="flex min-h-full flex-col">
-      <Bar title={<h1>{view.owner ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</h1>}>
+      <Bar title={<h1>{all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</h1>}>
         <div className="hidden lg:block"><Tabs label={tx('Vista', 'View')} value={list ? 'list' : 'board'} onChange={choose} items={[{ value: 'board', label: tx('Tablero', 'Board') }, { value: 'list', label: tx('Lista', 'List') }]} /></div>
-        {view.owner && <Button look="main" icon="plus" className="lg:ml-2" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}
+        {mayAdd && <NewButton onJob={() => setAdding(true)} />}
       </Bar>
       {!nothing && <div className="flex flex-wrap items-center gap-2 px-4 pt-4 md:px-6">
         <label className="relative w-full sm:w-72"><span className="sr-only">{tx('Filtrar trabajos', 'Filter jobs')}</span><FunnelSimpleIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-soft" /><Input type="search" className="pl-9" placeholder={tx('Filtrar por trabajo o cliente', 'Filter by job or customer')} value={words} onChange={(e) => setWords(e.target.value)} /></label>
@@ -222,13 +281,13 @@ export function Jobs() {
         {filtered && <Button look="quiet" size="sm" onClick={clear}>{tx('Quitar filtro', 'Clear filter')}</Button>}
       </div>}
       {nothing ? (
-        <div className="grid grow place-content-center justify-items-center gap-4 px-6 py-20 text-center"><PhaseMark phase="working" className="size-12 text-brand" /><div><h2 className="text-base">{view.owner ? tx('Crea tu primer trabajo', 'Create your first job') : tx('Todavía no tienes trabajos', 'You have no jobs yet')}</h2><p className="mt-1 max-w-sm text-soft">{view.owner ? tx('Escribe qué hay que hacer y dónde. Lo demás puede esperar.', 'Write what needs doing and where. The rest can wait.') : tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</p></div>{view.owner && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</div>
+        <div className="grid grow place-content-center justify-items-center gap-4 px-6 py-20 text-center"><PhaseMark phase="working" className="size-12 text-brand" /><div><h2 className="text-base">{mayAdd ? tx('Crea tu primer trabajo', 'Create your first job') : tx('Todavía no tienes trabajos', 'You have no jobs yet')}</h2><p className="mt-1 max-w-sm text-soft">{mayAdd ? tx('Escribe qué hay que hacer y dónde. Lo demás puede esperar.', 'Write what needs doing and where. The rest can wait.') : tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</p></div>{mayAdd && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</div>
       ) : (
         <>
-          {board ? <div className="flex min-h-0 grow flex-col"><Late><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !view.owner), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
+          {board ? <div className="flex min-h-0 grow flex-col"><Late><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
           : <div className="space-y-6 px-4 pt-5 pb-8 md:px-6">
             {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === 'done' ? older : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
-            {!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{view.owner ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}
+            {!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{all ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}
           </div>}
         </>
       )}

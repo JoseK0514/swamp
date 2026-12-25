@@ -1,0 +1,239 @@
+import { lineOf, nextVisit, type DueLine, type DueList, type Group, type Need, type Snag, type StartRow, type Next } from './domain/attention.ts'
+import { billedOf, leftToBill } from './domain/money.ts'
+import { addDays, dayOf } from './domain/time.ts'
+import { CAUSES, type Cause, type CrewOrder, type Day, type Event, type Lang, type Task, type View, type Visit } from './domain/types.ts'
+import { alone, held, lateBy, waiting } from './domain/work.ts'
+
+// The words of every code about dates and decisions, in one place and both languages. Without React, so the checks read the real sentences.
+// Spanish first, English second, as in the screens.
+
+/** One line of a list. `fact` is always there. `rest` is its one reason, or null. `about` is the second row. */
+export interface Line {
+  fact: string
+  rest: string | null
+  about: string
+  /** The fact is red. Only a date that passed. */
+  bad: boolean
+  /** `rest` is good news, in gray. */
+  quiet: boolean
+  /** Where it leads, for `location.hash`. Null for a to-do, which opens its form. */
+  to: string | null
+}
+
+export const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n)
+
+export function wordsFor({ lang, view, today }: { lang: Lang; view: View; today: Day }) {
+  const tx = (es: string, en: string) => (lang === 'es' ? es : en)
+  const locale = lang === 'es' ? 'es-US' : 'en-US'
+  const format = (day: Day, how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...how }).format(Date.parse(day))
+  /** "Dec 30", and with its year when it is not this one and months away. */
+  const short = (day: Day) => format(day, { day: 'numeric', month: 'short', ...(Math.abs(Date.parse(day) - Date.parse(today)) > 300 * 86400_000 && { year: 'numeric' }) })
+  /** "Fri, Jan 2". */
+  const dated = (day: Day) => `${format(day, { weekday: 'short' })}, ${short(day)}`
+  const hour = (time: string) => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }).format(Date.parse(`2026-01-01T${time}:00Z`))
+  const moment = (day: Day, time: string | null) => dated(day) + (time ? `, ${hour(time)}` : '')
+  const listed = (words: string[]) => new Intl.ListFormat(locale).format(words)
+  const name = (id: string | null) => view.people.find((p) => p.id === id)?.name.split(' ')[0] ?? tx('alguien', 'someone')
+  const names = (ids: string[]) => listed(ids.map(name))
+  const order = (id: string) => view.orders.find((o) => o.id === id)!
+  const place = (o: CrewOrder) => view.places.find((p) => p.id === o.place)?.name ?? ''
+  /** The second row of a line. */
+  const about = (job: string) => `${order(job).title}, ${place(order(job))}`
+  const task = (id: string) => view.tasks.find((t) => t.id === id)!
+  const jobs = (n: number) => tx(`${n} ${n === 1 ? 'trabajo' : 'trabajos'}`, `${n} ${n === 1 ? 'job' : 'jobs'}`)
+
+  const late = (n: number) => tx(`${n} ${n === 1 ? 'día' : 'días'} de atraso`, `${n} ${n === 1 ? 'day' : 'days'} late`)
+  const causes: Record<Cause, string> = {
+    material: tx('Material', 'Material'), customer: tx('Cliente', 'Customer'), permit: tx('Permiso o inspección', 'Permit or inspection'),
+    weather: tx('Clima', 'Weather'), people: tx('Falta gente', 'Not enough people'), other: tx('Otra', 'Other'),
+  }
+  /** A reason inside a sentence. "Other" says nothing, so it gives an empty text. */
+  const cause = (why: Cause) => (why === 'other' ? '' : causes[why].toLowerCase())
+  /** What holds a job: the reason and what somebody wrote, "material. Door closer". With only one of them, that one. */
+  const holdOf = (o: { hold: string; holdWhy: Cause | null }) => [o.holdWhy ? cause(o.holdWhy) : '', o.hold].filter(Boolean).join('. ')
+  /** The same in a list, where only one fits: what somebody wrote, or the reason. */
+  const holdShort = (o: CrewOrder) => o.hold || (o.holdWhy ? cause(o.holdWhy) : '')
+  const with_ = (words: string, more: string) => (more ? `${words}: ${more}` : words)
+
+  const nobody = tx('Nadie asignado', 'Nobody assigned')
+  const lateWords = (ids: string[]) => {
+    const all = ids.map(task), n = all.length, who = n === 1 && all[0].who && alone(view) === null ? `, ${name(all[0].who)}` : ''
+    const which = n > 2 ? [...all.slice(0, 2).map((t) => t.what), tx(`${n - 2} más`, `${n - 2} more`)] : all.map((t) => t.what)
+    return tx(`${n} ${n === 1 ? 'tarea atrasada' : 'tareas atrasadas'}: ${listed(which)}${who}`, `${n} ${n === 1 ? 'task' : 'tasks'} late: ${listed(which)}${who}`)
+  }
+  /** The one reason of a job, a sentence without its period. */
+  const snag = (s: Snag, o: CrewOrder): string => {
+    switch (s.why) {
+      case 'noReport': return tx(`Falta el informe del ${short(s.day)}`, `The ${short(s.day)} visit has no report`)
+      case 'hold': return s.now ? tx('En pausa, revisa hoy', 'On hold, check today') : with_(tx('En pausa', 'On hold'), o.holdWhy === 'other' ? o.hold : cause(o.holdWhy!))
+      case 'nobody': return nobody
+      case 'tasksDone': return view.tasks.some((t) => t.job === o.id) ? tx('Tareas terminadas. ¿Listo para revisar?', 'All tasks done. Ready to check?') : tx('Visita hecha. ¿Listo para revisar?', 'Visit done. Ready to check?')
+      case 'noneGoing': return tx(`Nadie va el ${short(s.day)}`, `Nobody is going on ${short(s.day)}`)
+      case 'noVisit': return tx('Sin visita planeada', 'No visit planned')
+      case 'visitLate': return tx(`Próxima visita ${short(s.day)}, muy tarde`, `Next visit ${short(s.day)}, too late`)
+      case 'lateTasks': return lateWords(s.tasks)
+    }
+  }
+  const checkNow = (since: Day | null) => (since ? tx(`Revisar desde el ${short(since)}`, `Check since ${short(since)}`) : tx('Revisa hoy', 'Check today'))
+  const wasDue = (day: Day) => tx(`Era para el ${short(day)}`, `Was due ${short(day)}`)
+  const until = (day: Day) => (day === today ? tx('Para hoy', 'Due today') : day === addDays(today, 1) ? tx('Para mañana', 'Due tomorrow') : tx(`Para el ${short(day)}`, `Due ${short(day)}`))
+
+  const dueLine = (l: DueLine): Line => {
+    const base = { rest: null, quiet: false, bad: l.state === 'late', to: l.job && `job-${l.job}` }
+    if (l.of === 'todo') {
+      const t = task(l.task)
+      return { ...base, fact: t.what, rest: l.days ? late(l.days) : until(l.day), quiet: !l.days, about: alone(view) === null ? tx(`Pendiente, ${name(t.who)}`, `To-do, ${name(t.who)}`) : tx('Pendiente', 'To-do') }
+    }
+    const row = { ...base, about: about(l.job) }
+    if (l.of === 'tasks') return { ...row, fact: lateWords(l.tasks) }
+    if (l.of === 'task') {
+      const when = tx(`Para ${l.day === today ? 'hoy' : l.day === addDays(today, 1) ? 'mañana' : `el ${short(l.day)}`}`, until(l.day))
+      return { ...row, fact: task(l.task).what, rest: l.one ? when : tx(`${when}, nadie la tiene`, `${when}, nobody has it`), quiet: l.one }
+    }
+    const rest = l.snag ? snag(l.snag, order(l.job)) : l.visit && (l.visit.day === today ? tx(`Visita hoy${l.visit.time ? `, ${hour(l.visit.time)}` : ''}`, `Visit today${l.visit.time ? `, ${hour(l.visit.time)}` : ''}`)
+      : l.days ? tx(`Próxima visita ${short(l.visit.day)}`, `Next visit ${short(l.visit.day)}`) : tx(`Visita ${short(l.visit.day)}`, `Visit ${short(l.visit.day)}`))
+    if (l.state === 'unknown') return { ...row, fact: wasDue(l.day), rest: tx('Falta el informe', 'That visit has no report') }
+    return { ...row, fact: l.days ? late(l.days) : until(l.day), rest, quiet: !l.snag }
+  }
+
+  const grouped: Record<Group, string> = {
+    review: tx('Revisa el trabajo terminado', 'Check the finished work'), hold: tx('En pausa, revisa hoy', 'On hold, check today'), noReport: tx('Faltan informes', 'Missing reports'),
+    nobody: tx('Asigna a alguien', 'Assign someone'), plan: tx('Planea una visita', 'Plan a visit'), tasksDone: tx('Tareas terminadas', 'All tasks done'),
+    estimate: tx('Haz el estimado', 'Create the estimate'), declined: tx('No aprobaron el estimado', 'They declined the estimate'), answer: tx('Sin respuesta', 'No answer'), invoice: tx('Haz la factura', 'Create the invoice'),
+  }
+  const needLine = (n: Need): Line => {
+    const row = (fact: string, rest: string | null = null): Line => ({ fact, rest, bad: false, quiet: true, about: about(n.job!), to: `job-${n.job}` })
+    const wish = (by: Day | null) => by && tx(`Lo quieren para el ${short(by)}`, `They want it by ${short(by)}`)
+    switch (n.why) {
+      case 'clash': {
+        const many = n.people.length > 1
+        return { ...row(`${hour(n.time)}, ${dated(n.day)}: ${names(n.people)} ${tx(many ? 'tienen dos visitas' : 'tiene dos visitas', many ? 'have two visits' : 'has two visits')}`), about: n.jobs.map((j) => order(j).title).join(', ') }
+      }
+      case 'lateInvoices': return n.job ? { ...row(tx(`Cobra ${usd(n.owed)}`, `Collect ${usd(n.owed)}`), tx(`Venció el ${short(n.due)}`, `It was due ${short(n.due)}`)), bad: true }
+        : { fact: tx(`${n.count} facturas vencidas, ${usd(n.owed)}`, `${n.count} overdue invoices, ${usd(n.owed)}`), rest: null, about: tx(`La más antigua venció el ${short(n.due)}`, `The oldest was due ${short(n.due)}`), bad: true, quiet: true, to: 'money' }
+      case 'review': return row(grouped.review, n.due && (n.due < today ? wasDue(n.due) : until(n.due)))
+      case 'hold': return row(with_(checkNow(n.since), holdShort(order(n.job))))
+      case 'noReport': return row(with_(tx(`Falta el informe del ${short(n.day)}`, `The ${short(n.day)} visit has no report`), alone(view) === null && n.people.length ? names(n.people) : ''))
+      case 'nobody': return row(grouped.nobody)
+      case 'plan': return row(n.first ? tx('Planea la primera visita', 'Plan the first visit') : tx('Planea la próxima visita', 'Plan the next visit'))
+      case 'noneGoing': return row(tx(`Nadie va el ${short(n.day)}`, `Nobody is going on ${short(n.day)}`))
+      case 'tasksDone': return row(tx('Tareas terminadas. ¿Listo para revisar?', 'All tasks done. Ready to check?'))
+      case 'estimate': return row(n.draft ? tx('Termina el estimado', 'Finish the estimate') : grouped.estimate, wish(n.by))
+      case 'declined': return row(grouped.declined, wish(n.by))
+      case 'answer': return row(tx(`Sin respuesta desde el ${short(n.since)}`, `No answer since ${short(n.since)}`), wish(n.by))
+      case 'invoice': {
+        // After a deposit, only the rest is left to bill.
+        const rest = !n.draft && view.owner && billedOf(view.owner, n.job) > 0 ? usd(leftToBill(view.owner, n.job)!) : null
+        return row(n.draft ? tx('Termina la factura', 'Finish the invoice') : rest ? tx(`Factura lo que falta: ${rest}`, `Bill the remaining ${rest}`) : grouped.invoice)
+      }
+      case 'group': return { fact: `${grouped[n.of]}: ${jobs(n.jobs.length)}`, rest: null, about: listed(n.jobs.slice(0, 2).map((j) => order(j).title).concat(n.jobs.length > 2 ? tx(`${n.jobs.length - 2} más`, `${n.jobs.length - 2} more`) : [])), bad: false, quiet: true, to: `jobs-${n.of}` }
+    }
+  }
+
+  const step = (s: Next['step'] | { do: 'back' }): string => {
+    switch (s.do) {
+      case 'resume': return tx('Seguir', 'Resume')
+      case 'assign': return tx('Asignar a alguien', 'Assign someone')
+      case 'start': return tx('Empezar', 'Start work')
+      case 'review': return view.me.role === 'crew' ? tx('Mandar a revisar', 'Send to be checked') : tx('Marcar por revisar', 'Mark ready to check')
+      case 'done': return tx('Dar por terminado', 'Mark as done')
+      case 'back': return tx('Falta algo', 'Something is missing')
+      case 'report': return tx('Escribir informe', 'Write report')
+      case 'plan': return s.visit ? tx('Cambiar visita', 'Change visit') : tx('Planear visita', 'Plan a visit')
+      case 'estimate': return s.paper ? tx('Terminar estimado', 'Finish estimate') : tx('Hacer estimado', 'Create estimate')
+      case 'answer': return tx('Anotar la respuesta', 'Record the answer')
+      case 'invoice': return s.paper ? tx('Terminar factura', 'Finish invoice') : tx('Hacer factura', 'Create invoice')
+      case 'payment': return tx('Anotar un pago', 'Record a payment')
+    }
+  }
+  const starts: Record<StartRow['do'], string> = { name: tx('Ponle nombre a tu negocio', 'Name your business'), crew: tx('Añade a tu equipo', 'Add your crew'), job: tx('Crea tu primer trabajo', 'Create your first job') }
+
+  /** Several visits, in a few words: "today, 6:30 PM and Sat, Dec 26, 7:00 AM". */
+  const visitDays = (all: Pick<Visit, 'day' | 'time'>[]) => listed(all.map((v) => (v.day === today ? tx('hoy', 'today') + (v.time ? `, ${hour(v.time)}` : '') : moment(v.day, v.time))))
+
+  return {
+    visitDays, short, dated, hour, moment, name, names, about, late, holdOf, snag, until, wasDue, dueLine, needLine, jobs, grouped,
+    /** The fact and its reason in one sentence, for a screen reader or a single row. */
+    sentence: (l: Line) => (l.rest ? `${l.fact}. ${l.rest}` : l.fact),
+    /** For a choice of reasons, in their order. */
+    causeList: CAUSES.map((id) => ({ id, name: causes[id] })),
+    /** "Due dates" and, in red, "1 late". */
+    dueTitle: (l: DueList) => ({ title: tx('Fechas límite', 'Due dates'), until: tx(`Hasta el ${dated(l.until)}`, `Through ${dated(l.until)}`), late: l.late ? tx(`${l.late} ${l.late === 1 ? 'atrasado' : 'atrasados'}`, `${l.late} late`) : null }),
+    /** Without lines. `noDate` is a link to those jobs, or null. */
+    dueEmpty: (l: DueList) => ({ text: tx(`Nada vence hasta el ${dated(l.until)}.`, `Nothing is due by ${dated(l.until)}.`), noDate: l.noDate.length ? tx(`${jobs(l.noDate.length)} no ${l.noDate.length === 1 ? 'tiene' : 'tienen'} fecha límite`, `${jobs(l.noDate.length)} ${l.noDate.length === 1 ? 'has' : 'have'} no due date`) : null }),
+    /** The sentence under the date on the page of a job, the same that Today has. Null when nothing is wrong and no visit comes, and for the crew. */
+    underDue: (o: CrewOrder): { text: string; bad: boolean } | null => {
+      const l = lineOf(view, o, today)
+      if (!l) return null
+      const line = l.due ? dueLine(l.due) : needLine(l.need)
+      // The page already says "Due Dec 30", and why it is on hold.
+      if (l.need) return { text: l.need.why === 'hold' ? checkNow(l.need.since) : line.fact, bad: line.bad }
+      const text = l.due.of === 'job' && l.due.state === 'soon' ? line.rest : l.due.of === 'job' && l.due.state === 'unknown' ? snag(l.due.snag!, o) : line.rest ? `${line.fact}. ${line.rest}` : line.fact
+      return text ? { text, bad: line.bad } : null
+    },
+    /** The date of an open job as its page says it: "Due Jan 9. First date Dec 30". Null without a date or once it closed. */
+    dueOf: (o: CrewOrder): { text: string; first: string | null } | null =>
+      o.due && !o.closed ? { text: waiting(o) ? tx(`Lo quieren para el ${short(o.due)}`, `They want it by ${short(o.due)}`) : until(o.due), first: o.first && o.first !== o.due ? tx(`Primera fecha: ${short(o.first)}`, `First date ${short(o.first)}`) + moveWhy(o) : null } : null,
+    /** Who moved the date last and why, for the crew too. Null when it never moved. */
+    movedLine: (o: CrewOrder): string | null => {
+      const last = view.notes.filter((n) => n.job === o.id && n.data?.code === 'due' && n.data.from && n.data.to === o.due).sort((a, b) => a.at.localeCompare(b.at)).at(-1)
+      return last?.data?.code === 'due' ? `${name(last.by)} ${dueEvent(last.data)}` : null
+    },
+    /** After the name of somebody. */
+    dueEvent,
+    holdEvent: (e: { hold: string; why?: Cause | null; check?: Day | null }) => {
+      const why = holdOf({ hold: e.hold, holdWhy: e.why ?? null })
+      return e.why || e.hold ? with_(tx('lo puso en pausa', 'put it on hold'), why) + (e.check ? tx(`. Se revisa el ${short(e.check)}`, `. Check on ${short(e.check)}`) : '') : tx('quitó la pausa', 'resumed it')
+    },
+    /** For this person, or null when they know it. */
+    changed: (v: Visit): string | null => {
+      const was = v.was[view.me.id]
+      if (!was) return null
+      if (was.off) return tx('Ya no vas.', 'You no longer go.') + (v.people.length ? tx(` ${v.people.length === 1 ? 'Va' : 'Van'} ${names(v.people)}.`, ` ${names(v.people)} ${v.people.length === 1 ? 'goes' : 'go'}.`) : '')
+      return was.day === v.day && was.time === v.time ? tx(`Cambió. Era en ${was.place}`, `Changed. It was at ${was.place}`) : tx(`Cambió. Era el ${hourly(was.day, was.time)}`, `Changed. It was ${hourly(was.day, was.time)}`)
+    },
+    nextVisitLine: (v: Visit) => tx(`Próxima visita: ${moment(v.day, v.time)}`, `Next visit: ${moment(v.day, v.time)}`),
+    /** Before planning: the same, still to happen. */
+    willJoin: (ids: string[]) => (ids.length ? tx(`${names(ids)} ${ids.length === 1 ? 'entrará' : 'entrarán'} al equipo del trabajo.`, `${names(ids)} will join the job’s crew.`) : null),
+    /** After planning: who is on the job from now on. Null when nobody was added. */
+    joined: (ids: string[]) => (ids.length ? tx(`${names(ids)} ${ids.length === 1 ? 'entró' : 'entraron'} al equipo del trabajo.`, `${names(ids)} joined the job’s crew.`) : null),
+    /** Beside a visit of somebody who is somewhere else at that time: who, and where. */
+    clashAt: (c: Extract<Need, { why: 'clash' }>, visit: string) => { const many = c.people.length > 1, other = order(c.jobs[c.visits[0] === visit ? 1 : 0]).title; return tx(`${names(c.people)} también ${many ? 'tienen' : 'tiene'} otra visita a esa hora: ${other}`, `${names(c.people)} also ${many ? 'have' : 'has'} another visit at that time: ${other}`) },
+    /** The next visit of a job in a list, or that it has none. Null while there is nothing to plan. */
+    planned: (o: CrewOrder): string | null => {
+      if (o.stage !== 'open' || waiting(o) || held(o)) return null
+      const next = nextVisit(view, o.id, today)
+      return !next ? tx('Sin visita planeada', 'No visit planned') : next.day === today ? tx('Visita hoy', 'Visit today') : tx(`Visita ${dated(next.day)}`, `Visit ${dated(next.day)}`)
+    },
+    /** Why a late job is late, when it was on hold: "On hold Dec 5 to Dec 16: material". The last hold that lasted a day or more. */
+    wasHeld: (o: CrewOrder): string | null => {
+      if (!lateBy(view, o, today) || held(o)) return null
+      const day = (at: string) => dayOf(Date.parse(at), view.zone)
+      let from = null as { day: Day; why: string } | null, last: string | null = null
+      for (const n of view.notes.filter((n) => n.job === o.id && n.data?.code === 'hold').sort((a, b) => a.at.localeCompare(b.at))) {
+        const e = n.data as Extract<Event, { code: 'hold' }>
+        if (e.why || e.hold) from = { day: from?.day ?? day(n.at), why: holdOf({ hold: e.hold, holdWhy: e.why ?? null }) }
+        else if (from) { if (day(n.at) > from.day) last = with_(tx(`En pausa del ${short(from.day)} al ${short(day(n.at))}`, `On hold ${short(from.day)} to ${short(day(n.at))}`), from.why); from = null }
+      }
+      return last
+    },
+    /** The day of a to-do or a task: red only once it passed. */
+    dayOf: (t: Pick<Task, 'done' | 'due'>) => (t.due && !t.done ? { text: t.due < today ? late(Math.round((Date.parse(today) - Date.parse(t.due)) / 86400_000)) : until(t.due), bad: t.due < today } : null),
+    /** The words of the main button. */
+    step,
+    startTitle: tx('Para empezar', 'Get started'),
+    startName: (r: StartRow) => starts[r.do],
+  }
+
+  /** The last reason to move the date of a job, after its first date. */
+  function moveWhy(o: CrewOrder) {
+    const why = view.notes.filter((n) => n.job === o.id && n.data?.code === 'due' && n.data.why).sort((a, b) => a.at.localeCompare(b.at)).at(-1)?.data
+    const said = why?.code === 'due' && why.why ? cause(why.why) : ''
+    return said && tx(`. Se movió: ${said}`, `. Moved: ${said}`)
+  }
+  function hourly(day: Day, time: string | null) { return `${format(day, { weekday: 'short' })}${time ? `, ${hour(time)}` : `, ${short(day)}`}${time && Math.abs(Date.parse(day) - Date.parse(today)) > 6 * 86400_000 ? `, ${short(day)}` : ''}` }
+  function dueEvent({ from, to, why }: { from: Day | null; to: Day | null; why: Cause | null }) {
+    const said = !from ? tx(`puso la fecha límite: ${short(to!)}`, `set the due date: ${short(to!)}`) : !to ? tx(`quitó la fecha límite, que era el ${short(from)}`, `removed the due date, which was ${short(from)}`) : tx(`movió la fecha del ${short(from)} al ${short(to)}`, `moved the date from ${short(from)} to ${short(to)}`)
+    return why ? `${said}: ${why === 'other' ? tx('otra razón', 'other reason') : cause(why)}` : said
+  }
+}

@@ -1,10 +1,14 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { may } from '../domain/actions'
 import type { Place } from '../domain/types'
+import { byNeed, isOpen } from '../domain/work'
+import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
 import { Bar, MapLink, PhoneLink, Quiet, Rows } from '../ui/bits'
 import { Button, Field, Sheet, Tick, useSave } from '../ui/kit'
+import { JobRow } from './Jobs'
 
 export function PlaceSheet({ place, onClose, onSaved }: { place?: Place; onClose: () => void; onSaved?: (id: string) => void }) {
   const { tx } = useLang()
@@ -29,22 +33,29 @@ export function PlaceSheet({ place, onClose, onSaved }: { place?: Place; onClose
   )
 }
 
-/** How to reach a customer. Everybody on their jobs can open it, and an owner can change it from here. */
+/** How to reach a customer, and their jobs. Everybody on their jobs can open it, and whoever runs the work can change it and start another job from here. */
 export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const { view } = useStore()
   const { tx } = useLang()
-  const [editing, setEditing] = useState(false)
+  const [doing, setDoing] = useState<'edit' | 'job' | null>(null)
   const place = view.places.find((p) => p.id === id)
   if (!place) return null
-  if (editing) return <PlaceSheet place={place} onClose={onClose} />
+  if (doing === 'edit') return <PlaceSheet place={place} onClose={onClose} />
+  if (doing === 'job') return <JobSheet place={id} onClose={onClose} />
+  // The open ones first, then the last ones that were finished.
+  const jobs = view.orders.filter((o) => o.place === id).sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || (b.closed ?? '').localeCompare(a.closed ?? '') || byNeed(a, b))
   return (
-    <Sheet title={place.name} onClose={onClose} footer={view.owner ? <Button onClick={() => setEditing(true)}>{tx('Editar', 'Edit')}</Button> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}>
+    <Sheet title={place.name} onClose={onClose} footer={may(view.me, 'savePlace') ? <><Button onClick={() => setDoing('edit')}>{tx('Editar', 'Edit')}</Button>{may(view.me, 'addOrder') && <Button look="main" icon="plus" onClick={() => setDoing('job')}>{tx('Trabajo nuevo', 'New job')}</Button>}</> : <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}>
       <div className="flex flex-col items-start gap-2">
         {place.contact && <p>{place.contact}</p>}
         <PhoneLink place={place} />
         <MapLink place={place} />
         {!place.contact && !place.phone && !place.address && !place.town && <p className="text-soft">{tx('Sin teléfono ni dirección.', 'No phone or address yet.')}</p>}
       </div>
+      <section onClick={(e) => { if ((e.target as Element).closest('a')) onClose() }}>
+        <h3 className="mb-2 text-sm font-medium">{tx('Trabajos', 'Jobs')} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h3>
+        {jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <p className="text-sm text-soft">{tx('Ningún trabajo todavía.', 'No jobs yet.')}</p>}
+      </section>
     </Sheet>
   )
 }

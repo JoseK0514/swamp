@@ -1,7 +1,7 @@
 import type { Event, Note, Now, Person, State } from './types.ts'
 
 const PRIVATE: Event['code'][] = ['estimate', 'answer', 'invoice', 'payment']
-/** Money and estimates are for the owner, whatever the row says. */
+/** Money and estimates are for the owners, whatever the row says. A manager does not see them either. */
 export const forOwner = (n: Note) => n.private || (n.data !== null && PRIVATE.includes(n.data.code))
 
 /** Adds what happened to the history of a job. */

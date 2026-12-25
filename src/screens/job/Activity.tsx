@@ -1,4 +1,4 @@
-import { ArrowUpIcon, CheckIcon, CurrencyDollarIcon, FileIcon, LockSimpleIcon, PauseIcon, PlusIcon, TrashIcon, UsersIcon, VanIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { ArrowUpIcon, CalendarBlankIcon, CheckIcon, CurrencyDollarIcon, FileIcon, LockSimpleIcon, PauseIcon, PlusIcon, TrashIcon, UsersIcon, VanIcon, type Icon as Picture } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { Button as Base } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -16,7 +16,7 @@ import { PhaseMark } from '../../ui/Mark'
 
 // Comments and history in one line of time. The structure is Activity Feed, 21st.dev/@felipemenezes098/components/comment-thread-3.
 
-const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIcon, hold: PauseIcon, crew: UsersIcon, task: CheckIcon, visit: VanIcon, file: FileIcon, estimate: CurrencyDollarIcon, answer: CurrencyDollarIcon, invoice: CurrencyDollarIcon, payment: CurrencyDollarIcon }
+const LOOK: Record<Exclude<Event['code'], 'moved'>, Picture> = { created: PlusIcon, hold: PauseIcon, due: CalendarBlankIcon, crew: UsersIcon, off: UsersIcon, task: CheckIcon, visit: VanIcon, file: FileIcon, estimate: CurrencyDollarIcon, answer: CurrencyDollarIcon, invoice: CurrencyDollarIcon, payment: CurrencyDollarIcon }
 
 function Line({ note }: { note: Note }) {
   const { view } = useStore()

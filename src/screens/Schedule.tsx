@@ -1,9 +1,9 @@
-import { CaretRightIcon, CheckCircleIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
-import { visitsNow } from '../domain/attention'
+import { CaretRightIcon, CheckCircleIcon, WarningIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
+import { clashesOf, scheduleOf } from '../domain/attention'
 import { addDays } from '../domain/time'
-import type { Visit } from '../domain/types'
-import { clockOf, isOpen, waiting } from '../domain/work'
+import { runs, type Visit } from '../domain/types'
+import { alone, isOpen, lateBy, waiting } from '../domain/work'
 import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
@@ -11,36 +11,40 @@ import { ReportSheet } from '../sheets/VisitSheets'
 import { useStore } from '../store'
 import { Bar, MapLink, Names, PhoneLink, Quiet, Rows } from '../ui/bits'
 import { Button } from '../ui/kit'
+import { Hold } from './Jobs'
 
-/** One visit, in a list or in a day of the week (`small`). With a report it is finished, so it is quieter and leaves out how to get there. */
-export function VisitRow({ visit, dated, small, onReport }: { visit: Visit; dated?: boolean; small?: boolean; onReport?: () => void }) {
+/** One visit, in a list or in a day of the week (`small`). With a report it is finished, so it is quieter and leaves out how to get there. `next` is one of another day, among those of today. */
+export function VisitRow({ visit, dated, next, small, onReport }: { visit: Visit; dated?: boolean; next?: boolean; small?: boolean; onReport?: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const { hour, short, late: daysLate } = useLabels()
+  const { hour, short, late: daysLate, words } = useLabels()
   const job = view.orders.find((o) => o.id === visit.job)!
   const place = view.places.find((p) => p.id === job.place)
   const done = visit.report !== null
-  const late = !done && job.stage === 'open' ? clockOf(job, today)?.late : 0
+  const late = !done && job.stage === 'open' ? lateBy(view, job, today) : 0
   const missing = !done && visit.day < today && isOpen(job)
+  const changed = done ? null : words.changed(visit), off = !!visit.was[view.me.id]?.off
+  const clash = done ? undefined : clashesOf(view, job.id, today).find((c) => c.visits.includes(visit.id))
   return (
     <div className={cn('relative text-sm', small ? cn('rounded-md border border-transparent p-2.5', done ? 'bg-muted' : 'bg-white shadow-card hover:shadow-lift') : 'px-4 py-3.5 hover:bg-muted/60')}>
       <p className="flex flex-wrap items-center justify-between gap-x-3">
-        <span className={cn('inline-flex items-center gap-1.5 tabular-nums', done ? 'text-soft' : 'font-medium')}>{done && <CheckCircleIcon aria-hidden="true" weight="fill" className="size-4 text-brand" />}{dated && `${short(visit.day)}, `}{visit.time ? hour(visit.time) : tx('Sin hora', 'Any time')}</span>
-        <span className="text-xs text-soft"><Names ids={visit.people} /></span>
+        <span className={cn('inline-flex items-center gap-1.5 tabular-nums', done ? 'text-soft' : 'font-medium')}>{done && <CheckCircleIcon aria-hidden="true" weight="fill" className="size-4 text-brand" />}{next ? words.nextVisitLine(visit) : <>{dated && `${short(visit.day)}, `}{visit.time ? hour(visit.time) : tx('Sin hora', 'Any time')}</>}</span>
+        {alone(view) === null && <span className="text-xs text-soft"><Names ids={visit.people} /></span>}
       </p>
+      {changed && <p className="font-medium">{changed}</p>}
       <a href={`#job-${job.id}`} className={cn('mt-1 flex items-start justify-between gap-2 outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand', small ? 'after:rounded-md' : 'text-[0.9375rem]', !done && 'font-semibold')}><span className="min-w-0">{job.title}</span><CaretRightIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-soft" /></a>
       {!!late && <p className="font-medium text-bad">{daysLate(late)}</p>}
+      {clash && <p className="flex items-start gap-1.5"><WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{words.clashAt(clash, visit.id)}</span></p>}
+      {!done && <Hold job={job} />}
       {place && <p className="text-soft">{place.name}</p>}
-      {!done && place && <p className="flex flex-wrap gap-x-5"><MapLink place={place} short={small} /><PhoneLink place={place} /></p>}
-      {done ? <p className={cn('mt-1.5', small && 'line-clamp-4')}><span className="block text-xs font-medium text-soft">{tx('Informe', 'Report')}</span>{visit.report}</p> : visit.plan && <p className="mt-1.5">{visit.plan}</p>}
-      {!done && waiting(job) && <p className="mt-1.5">{tx('Solo para ver y medir. El cliente no ha aprobado el trabajo.', 'Look and measure only. The customer hasn’t approved the job.')}</p>}
+      {!done && !off && place && <p className="flex flex-wrap gap-x-5"><MapLink place={place} short={small} /><PhoneLink place={place} /></p>}
+      {done ? <p className={cn('mt-1.5', small && 'line-clamp-4')}><span className="block text-xs font-medium text-soft">{tx('Informe', 'Report')}</span>{visit.report}</p> : !off && visit.plan && <p className="mt-1.5">{visit.plan}</p>}
+      {!done && !off && waiting(job) && <p className="mt-1.5">{tx('Solo para ver y medir. El cliente no ha aprobado el trabajo.', 'Look and measure only. The customer hasn’t approved the job.')}</p>}
       {missing && !dated && <p className="mt-1.5 font-medium text-bad">{tx('Falta el informe', 'Report missing')}</p>}
-      {onReport && !done && visit.day <= today && isOpen(job) && <Button size="sm" className="relative z-1 mt-2.5" onClick={onReport}>{tx('Escribir informe', 'Write report')}</Button>}
+      {onReport && !done && !off && visit.day <= today && isOpen(job) && <Button size="sm" className="relative z-1 mt-2.5" onClick={onReport}>{tx('Escribir informe', 'Write report')}</Button>}
     </div>
   )
 }
-
-export const byTime = (a: Visit, b: Visit) => (a.time ?? '99').localeCompare(b.time ?? '99')
 
 export function Schedule() {
   const { view, today } = useStore()
@@ -51,9 +55,13 @@ export function Schedule() {
   // Here and not in its row: the row changes once the report is saved, and its photos are still on their way.
   const [report, setReport] = useState<Visit | null>(null)
   const from = short(start), to = short(addDays(start, 6))
-  const visits = visitsNow(view)
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((day) => ({ day, visits: visits.filter((v) => v.day === day).sort(byTime) }))
+  const visits = scheduleOf(view, today)
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((day) => ({ day, visits: visits.filter((v) => v.day === day) }))
   const any = days.some((d) => d.visits.length)
+  // The days that passed stay above, and the page opens on today.
+  const now = useRef<HTMLElement>(null)
+  useEffect(() => { if (now.current?.offsetParent && now.current.previousElementSibling) now.current.scrollIntoView() }, [])
+  const named = (day: string) => (day === today ? `${tx('Hoy', 'Today')}, ${full(day)}` : day === addDays(today, 1) ? `${tx('Mañana', 'Tomorrow')}, ${full(day)}` : full(day))
   return (
     <div className="flex min-h-full flex-col">
       <Bar title={<h1>{tx('Agenda', 'Schedule')}</h1>}>
@@ -64,7 +72,7 @@ export function Schedule() {
           <Button look="quiet" icon="next" aria-label={tx('Semana siguiente', 'Next week')} onClick={() => setStart(addDays(start, 7))} />
         </div>
       </Bar>
-      {!any ? <div className="px-4 py-6 md:px-6"><Quiet>{tx(`No hay visitas del ${from} al ${to}.`, `No visits from ${from} to ${to}.`)}{view.owner && tx(' Planea una desde un trabajo.', ' Plan one from a job.')}</Quiet></div> : <>
+      {!any ? <div className="px-4 py-6 md:px-6"><Quiet>{tx(`No hay visitas del ${from} al ${to}.`, `No visits from ${from} to ${to}.`)}{runs(view.me) && tx(' Planea una desde un trabajo.', ' Plan one from a job.')}</Quiet></div> : <>
         <div className="hidden grow grid-cols-7 divide-x divide-line xl:grid">
           {days.map(({ day, visits }) => (
             <section key={day} aria-label={full(day)} className={cn('min-w-0 p-2', day === today && 'bg-brand-wash/50')}>
@@ -74,7 +82,7 @@ export function Schedule() {
           ))}
         </div>
         <div className="max-w-2xl space-y-6 px-4 py-5 md:px-6 xl:hidden">
-          {days.filter((d) => d.visits.length || d.day === today).map(({ day, visits }) => <section key={day}><h3 className={cn('mb-2 font-semibold first-letter:uppercase', day === today && 'text-brand')}>{day === today ? tx('Hoy', 'Today') : full(day)}</h3>{visits.length ? <Rows>{visits.map((v) => <VisitRow key={v.id} visit={v} onReport={() => setReport(v)} />)}</Rows> : <p className="text-sm text-soft">{tx('Sin visitas.', 'No visits.')}</p>}</section>)}
+          {days.filter((d) => d.visits.length || d.day >= today).map(({ day, visits }) => <section key={day} ref={day === today ? now : undefined}><h3 className={cn('mb-2 font-semibold first-letter:uppercase', day === today && 'text-brand')}>{named(day)}</h3>{visits.length ? <Rows>{visits.map((v) => <VisitRow key={v.id} visit={v} onReport={() => setReport(v)} />)}</Rows> : <p className="text-sm text-soft">{tx('Sin visitas.', 'No visits.')}</p>}</section>)}
         </div>
       </>}
       {report && <ReportSheet job={report.job} visit={report} onClose={() => setReport(null)} />}

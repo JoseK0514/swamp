@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ALLOWED, guessFolder, isPicture, privateByDefault } from '../../domain/files'
-import { FOLDERS, type File as Stored, type Folder } from '../../domain/types'
+import { FOLDERS, runs, type File as Stored, type Folder } from '../../domain/types'
 import { sizeOf, useLabels } from '../../labels'
 import { useLang } from '../../lang'
 import { cn } from '../../lib/utils'
@@ -57,7 +57,7 @@ export function Files({ job, fixed }: { job: string; fixed: boolean }) {
   const { problem, reason } = useLabels()
   const [over, setOver] = useState(false)
   const files = view.files.filter((f) => f.job === job).sort((a, b) => b.at.localeCompare(a.at))
-  const may = !!view.owner || !fixed
+  const may = runs(view.me) || !fixed
   const here = { company: view.companyId, me: view.me.id, job }
   const rows = useUploads().filter((u) => u.job === job && u.company === here.company && u.me === here.me).sort((a, b) => Number(!!b.failure) - Number(!!a.failure))
   const go = async (file: File, id: string) => {

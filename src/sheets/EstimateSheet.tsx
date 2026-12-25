@@ -3,8 +3,9 @@ import { MAX } from '../domain/actions'
 import { estimateState, taxOf, totalOf } from '../domain/money'
 import { DEFAULTS, type Estimate } from '../domain/types'
 import { waiting } from '../domain/work'
-import { useLabels, usd } from '../labels'
+import { titleOf, useLabels, usd } from '../labels'
 import { useLang } from '../lang'
+import { useDueLimit } from '../screens/job/DateSheet'
 import { useStore } from '../store'
 import { useSay } from '../ui/bits'
 import { Ask, Button, complete, Fact, Facts, Field, Frame, Opened, Over, Select, Sheet, useSave } from '../ui/kit'
@@ -45,7 +46,7 @@ function Draft({ id, job, onClose }: { id: string; job: string; onClose: () => v
         {!pending && <Button look="main" busy={busy} onClick={async (e) => { if (complete(e)) await save(draft, { do: 'sendEstimate', id, day: sent }) }}>{tx('Terminar estimado', 'Finish estimate')}</Button>}
       </>}
     >
-      <p className="text-soft">{order.number}, {order.title}</p>
+      <p className="text-soft">{titleOf(order)}</p>
       <Field label={tx('Descripción', 'Description')} required missing={tx('Escribe qué incluye.', 'Write what it covers.')} lines={4} maxLength={MAX.bill} value={what} onChange={(e) => setWhat(e.target.value)} />
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label={tx('Precio, $', 'Price, $')} required missing={tx('Escribe el precio.', 'Enter the price.')} type="number" min={0.01} max={MAX.money} step={0.01} value={amount} onChange={(e) => setAmount(e.target.value)} hint={order.limit === null ? undefined : `${tx('Precio sugerido', 'Suggested price')}: ${usd(order.limit)}`} />
@@ -72,10 +73,12 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
   const [answer, setAnswer] = useState<NonNullable<Estimate['answer']> | ''>('')
   const [day, setDay] = useState(today)
   const [who, setWho] = useState('')
+  const [due, setDue] = useState(order.due ?? '')
+  const [old] = useState(order.due), limit = useDueLimit(order)
   const [undo, setUndo] = useState(false)
   const submit = async () => {
     const { settled } = order
-    if (!answer || !await save({ do: 'answerEstimate', id: e.id, answer, day, who: answer === 'withdrawn' ? '' : who.trim() })) return
+    if (!answer || !await save({ do: 'answerEstimate', id: e.id, answer, day, who: answer === 'withdrawn' ? '' : who.trim(), ...((due || null) !== old && { due: due || null }) })) return
     onClose()
     say(tx('Respuesta guardada', 'Answer saved'), [{ do: 'undoAnswer', id: e.id }, ...(settled ? [{ do: 'settleOrder', id: order.id, settled: true } as const] : [])])
   }
@@ -89,7 +92,7 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
         {open && <Button look="main" type="submit" busy={busy}>{tx('Guardar respuesta', 'Save answer')}</Button>}
       </>}
     >
-      <p><span className="block whitespace-pre-line">{e.what}</span><span className="block text-sm text-soft">{order.number}, {view.places.find((p) => p.id === order.place)?.name}</span></p>
+      <p><span className="block whitespace-pre-line">{e.what}</span><span className="block text-sm text-soft">{[order.number, view.places.find((p) => p.id === order.place)?.name].filter(Boolean).join(', ')}</span></p>
       <Facts>
         <Fact label="Total">{usd(totalOf(e))}<span className="block text-sm font-normal text-soft">{e.taxRate ? tx(`Incluye ${taxName}: ${usd(taxOf(e))}`, `Includes ${taxName}: ${usd(taxOf(e))}`) : tx('Sin impuesto', 'No tax')}</span></Fact>
         <Fact label={tx('Fecha', 'Date')}>{withYear(e.sent!)}</Fact>
@@ -106,7 +109,8 @@ function Sent({ e, onClose, answering = false }: { e: Estimate; onClose: () => v
           <Field label={tx('Día', 'Day')} type="date" required min={e.sent!} max={today} value={day} onChange={(x) => setDay(x.target.value)} />
         </div>
         {answer !== 'withdrawn' && <Field label={tx('Quién contestó', 'Who answered')} optional maxLength={MAX.who} value={who} onChange={(x) => setWho(x.target.value)} />}
-        {answer === 'approved' && waiting(order) && <p className="text-sm text-soft">{tx('El trabajo se puede empezar desde ese día.', 'Work can start from that day.')}</p>}
+        {/* The promise is made now. A date that nobody touches does not travel, so the job keeps the one it has. */}
+        {answer === 'approved' && waiting(order) && <Field label={tx('Fecha límite', 'Due date')} type="date" optional wrong={limit(due)} value={due} onChange={(x) => setDue(x.target.value)} />}
       </Opened>}
       {trouble}
     </Sheet>

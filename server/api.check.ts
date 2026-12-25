@@ -24,7 +24,7 @@ const auth = { site, emailOf: async (h: Headers) => h.get('x-email') }
 const removed: string[] = []
 const work = createWorkApi(pool, auth, () => now, { remove: async (key) => void removed.push(key) })
 const photo = createPhotoApi(pool, auth, () => now)
-const elena = 'elena@example.com', marta = 'marta@example.com', ivan = 'ivan@example.com'
+const dana = 'dana@example.com', elena = 'elena@example.com', marta = 'marta@example.com', ivan = 'ivan@example.com'
 
 const get = (email?: string) => work(new Request(`${site}/api/work`, { headers: email ? { 'x-email': email } : {} }))
 const post = (email: string, action: unknown, headers = {}) => work(new Request(`${site}/api/work`, { method: 'POST', headers: { 'x-email': email, 'content-type': 'application/json', ...headers }, body: JSON.stringify(action) }))
@@ -57,7 +57,7 @@ describe('saving', () => {
     expect(answers.map((a) => a.problem).sort()).toEqual(['pending', undefined])
   })
   it('starts a job when its estimate is approved', async () => {
-    await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis' })
+    await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis', due: '2026-07-01' })
     const s = await load(pool)
     expect(s.orders.find((o) => o.id === 'o11')).toMatchObject({ quote: true, started: today })
     expect(s.estimates.find((e) => e.id === 'e2')).toMatchObject({ answer: 'approved', answered: today, who: 'Luis' })
@@ -104,6 +104,86 @@ describe('the crew', () => {
   })
 })
 
+describe('a manager', () => {
+  it('never receives a price, a private thing or an email, in a reading, after a change or after a refusal', async () => {
+    await send(elena, { do: 'comment', id: 'c1', job: 'o1', text: 'SECRETO', private: true })
+    await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'SECRETO', due: '2026-07-01' })
+    await send(elena, { do: 'editFile', id: 'f1', set: { name: 'SECRETO.pdf', private: true } })
+    await send(elena, { do: 'saveTodo', id: 'mine', todo: { what: 'SECRETO', who: 'elena', due: today } })
+    await admin.query(`update orders set "limit" = 98765, note = 'SECRETO', settled = '1987-06-05' where company = 'main'; update invoices set amount = 98765, what = 'SECRETO' where company = 'main'; update estimates set amount = 98765, what = 'SECRETO', who = 'SECRETO' where company = 'main'; update payments set amount = 98765, how = 'SECRETO' where company = 'main'; update settings set contact = 'SECRETO', tax_name = 'SECRETO' where company = 'main'; update files set name = 'SECRETO.pdf' where company = 'main' and (private or job is null)`)
+    const order = { number: '', place: 'faro', title: 'x', about: '', issued: today, due: null, crew: [], urgent: false, limit: 5, note: '', quote: false }
+    const asked: [unknown, string | undefined][] = [
+      [{ do: 'editOrder', id: 'o2', set: { title: 'Other' } }, undefined], [{ do: 'setDue', id: 'o2', due: '2026-07-20', why: 'material' }, undefined], [{ do: 'moveOrder', id: 'o6', to: 'done', day: today }, undefined], [{ do: 'setDue', id: 'o3', due: '2026-07-20', why: null }, 'reason'],
+      [{ do: 'editOrder', id: 'o1', set: { limit: 1 } }, 'notAllowed'], [{ do: 'editOrder', id: 'o1', set: { note: '' } }, 'notAllowed'], [{ do: 'addOrder', id: 'x', order, tasks: [] }, 'notAllowed'], [{ do: 'cancelOrder', id: 'o9' }, 'notAllowed'], [{ do: 'startOrder', id: 'o12', day: today }, 'notAllowed'], [{ do: 'settleOrder', id: 'o7', settled: true }, 'notAllowed'], [{ do: 'settleOrder', id: 'o7', settled: false }, 'notAllowed'],
+      [{ do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount: 1, how: '' } }, 'notAllowed'], [{ do: 'removeComment', id: 'c1' }, 'gone'], [{ do: 'comment', id: 'c1', job: 'o1', text: 'x', private: false }, 'gone'], [{ do: 'removeFile', id: 'f1' }, 'gone'], [{ do: 'removeFile', id: 'f7' }, 'gone'],
+      [{ do: 'editFile', id: 'f1', set: { private: false } }, 'notAllowed'], [{ do: 'removeTask', id: 'mine' }, 'gone'], [{ do: 'savePerson', id: 'dana', person: { name: 'Dana', email: dana, role: 'owner', active: true } }, 'notAllowed'], [{ do: 'saveSettings', ...DEFAULTS, company: 'x' }, 'notAllowed'],
+    ]
+    const texts = [await (await get(dana)).text()]
+    for (const [action, problem] of asked) {
+      const text = await (await post(dana, action)).text()
+      expect((JSON.parse(text) as Reply).problem).toBe(problem)
+      texts.push(text)
+    }
+    for (const text of texts) expect(text).not.toMatch(/SECRETO|98765|1987-06-05|settled|"limit"|"note"|taxRate|taxName|estimates|invoices|payments|@example|"c1"|"f1"|"f2"|"f3"|"f7"|"mine"|"code":"(estimate|answer|invoice|payment)"/)
+    const { view } = JSON.parse(texts[0]) as Reply
+    expect([view.owner, view.orders.length, view.people.length]).toEqual([null, 12, 5])
+    expect(Object.keys(view.orders[0]).sort()).toEqual(['about', 'begun', 'closed', 'crew', 'due', 'first', 'hold', 'holdCheck', 'holdWhy', 'id', 'issued', 'number', 'place', 'quote', 'stage', 'started', 'title', 'urgent'])
+    expect(Object.keys(view.people[0]).sort()).toEqual(['active', 'id', 'name'])
+  })
+  it('has the to-dos that are theirs, and nobody else gets one that an owner keeps', async () => {
+    const ids = async (email: string) => ((await (await get(email)).json()) as Reply).view.tasks.filter((t) => !t.job).map((t) => t.id)
+    expect([await ids(elena), await ids(dana), await ids(ivan), await ids(marta)]).toEqual([['d1', 'd2'], ['d2'], ['d2'], []])
+    await send(elena, { do: 'savePerson', id: 'zoe', person: { name: 'Zoe', email: 'zoe@example.com', role: 'owner', active: true } })
+    const text = await (await get('zoe@example.com')).text()
+    expect(text).not.toContain('Renew the liability insurance')
+    expect(text).toContain('Take the van for service')
+  })
+})
+
+describe('dates, holds and to-dos', () => {
+  it('saves each of them, and gives them back', async () => {
+    const actions: [string, Action][] = [
+      [dana, { do: 'setDue', id: 'o4', due: '2026-07-02', why: 'people' }], [ivan, { do: 'setHold', id: 'o4', hold: { why: 'permit', note: 'City', check: '2026-06-18' } }],
+      [dana, { do: 'saveTodo', id: 't', todo: { what: 'Call back', who: 'dana', due: null } }], [dana, { do: 'planVisit', id: 'v5', visit: { job: 'o3', day: '2026-06-20', time: '08:00', people: ['marta', 'noel', 'ivan'], plan: '' } }],
+    ]
+    for (const [email, action] of actions) expect((await send(email, action)).problem).toBeUndefined()
+    const s = await load(pool)
+    expect(s.orders.find((o) => o.id === 'o4')).toMatchObject({ due: '2026-07-02', first: '2026-06-26', hold: 'City', holdWhy: 'permit', holdCheck: '2026-06-18' })
+    expect(s.orders.find((o) => o.id === 'o3')!.crew).toEqual(['marta', 'noel', 'ivan'])
+    expect(s.tasks.find((t) => t.id === 't')).toEqual({ id: 't', job: null, position: 0, what: 'Call back', done: null, doneBy: null, who: 'dana', due: null, by: 'dana' })
+    expect(s.visits.find((v) => v.id === 'v5')!.was).toEqual({ marta: { day: '2026-06-16', time: '09:00', place: null }, noel: { day: '2026-06-17', time: '07:00', place: null } })
+    expect((await send(marta, { do: 'seeVisit', id: 'v5' })).view.visits.find((v) => v.id === 'v5')!.was).toEqual({})
+    expect(Object.keys((await load(pool)).visits.find((v) => v.id === 'v5')!.was)).toEqual(['noel'])
+    expect(s.notes.slice(seed(today).notes.length).map((n) => n.data)).toEqual([{ code: 'due', from: '2026-06-26', to: '2026-07-02', why: 'people' }, { code: 'hold', hold: 'City', why: 'permit', check: '2026-06-18' }, { code: 'crew', added: ['ivan'], removed: [] }])
+  })
+  it('takes whoever leaves the crew off the visits to come, and tells whoever was taken off one', async () => {
+    const plan = (await load(pool)).visits.find((v) => v.id === 'v5')!
+    await send(dana, { do: 'planVisit', id: 'v5', visit: { job: plan.job, day: plan.day, time: plan.time, people: ['noel'], plan: '' } })
+    const { view } = (await (await get(marta)).json()) as Reply
+    expect(view.visits.find((v) => v.id === 'v5')).toMatchObject({ people: ['noel'], was: { marta: { ...plan.was.marta, off: true } } })
+    expect(view.notes.at(-1)!.data).toEqual({ code: 'off', visit: 'v5', day: plan.day, people: ['marta'] })
+    await send(dana, { do: 'editOrder', id: plan.job, set: { crew: [] } })
+    expect((await load(pool)).visits.find((v) => v.id === 'v5')).toMatchObject({ people: [], was: {} })
+  })
+  it('refuses the second of two changes made from the same old date, and keeps the first', async () => {
+    const [due] = (await load(pool)).orders.filter((o) => o.id === 'o3').map((o) => o.due)
+    const answers = await Promise.all([send(dana, { do: 'setDue', id: 'o3', due: '2026-07-20', why: 'material', from: due }), send(elena, { do: 'setDue', id: 'o3', due: '2026-07-27', why: 'weather', from: due })])
+    expect(answers.map((a) => a.problem).sort()).toEqual(['changed', undefined])
+  })
+  it('makes a job once when its answer was lost, with the last words of the form', async () => {
+    const add = (due: string, what: string) => send(dana, { do: 'addOrder', id: 'x1', order: { number: 'B-7', place: 'faro', title: 'x', about: '', issued: today, due, crew: ['marta'], urgent: false, quote: false, limit: null, note: '' }, tasks: [{ id: 't1', what }] })
+    for (const answer of [await add('2026-07-01', 'One'), await add('2026-07-02', 'Two')]) expect(answer.problem).toBeUndefined()
+    const s = await load(pool)
+    expect([s.orders.filter((o) => o.id === 'x1').map((o) => [o.due, o.first]), s.tasks.filter((t) => t.job === 'x1').map((t) => t.what)]).toEqual([[['2026-07-02', '2026-07-02']], ['Two']])
+  })
+  it('keeps one number for each customer when two phones send it at once, and any number of jobs without one', async () => {
+    const add = (id: string, number: string, place = 'faro') => send(elena, { do: 'addOrder', id, order: { number, place, title: 'x', about: '', issued: today, due: null, crew: [], urgent: false, limit: null, note: '', quote: false }, tasks: [] })
+    expect((await Promise.all([add('x1', 'B-1'), add('x2', ' b-1 ')])).map((r) => r.problem).sort()).toEqual(['sameNumber', undefined])
+    expect((await Promise.all([add('x3', 'B-1', 'norte'), add('x4', ''), add('x5', '')])).map((r) => r.problem)).toEqual([undefined, undefined, undefined])
+    await expect(admin.query(`update orders set number = 'A-1042', place = 'faro' where company = 'main' and id = 'o5'`)).rejects.toThrow('unique')
+  })
+})
+
 describe('the board and the conversation', () => {
   const card = async (id: string) => (await load(pool)).orders.find((o) => o.id === id)!
   it('keeps one line for each real move when two people move one card at once', async () => {
@@ -126,15 +206,15 @@ describe('the board and the conversation', () => {
     expect(await card('o4')).toMatchObject({ begun: today, hold: '', urgent: false })
   })
   it('saves why it stopped, and who does a task until when', async () => {
-    await send(marta, { do: 'setHold', id: 'o1', hold: 'Falta la lechada' })
+    await send(marta, { do: 'setHold', id: 'o1', hold: { why: 'material', note: 'Lechada', check: '2026-06-18' } })
     await send(elena, { do: 'editOrder', id: 'o1', set: { urgent: false } })
     await send(elena, { do: 'editTask', id: 'o1-t3', set: { who: 'ivan', due: '2026-06-20' } })
-    expect(await card('o1')).toMatchObject({ hold: 'Falta la lechada', urgent: false })
+    expect(await card('o1')).toMatchObject({ hold: 'Lechada', holdWhy: 'material', holdCheck: '2026-06-18', urgent: false })
     expect((await load(pool)).tasks.find((t) => t.id === 'o1-t3')).toMatchObject({ who: 'ivan', due: '2026-06-20', what: 'Grout at the entrance' })
   })
   it('never sends the crew a private comment, a line about money or a private file, in any reply', async () => {
     await send(elena, { do: 'comment', id: 'c1', job: 'o1', text: 'SECRETO', private: true })
-    await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'SECRETO' })
+    await send(elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'SECRETO', due: '2026-07-01' })
     await send(elena, { do: 'editFile', id: 'f1', set: { name: 'SECRETO.pdf', private: true } })
     await admin.query(`update files set name = 'SECRETO.pdf' where company = 'main' and (private or job is null)`)
     const texts = await Promise.all([get(marta), post(marta, { do: 'comment', id: 'c2', job: 'o1', text: 'Listo', private: false }), post(marta, { do: 'comment', id: 'c3', job: 'o1', text: 'x', private: true }), post(marta, { do: 'removeComment', id: 'c1' }), post(marta, { do: 'removeFile', id: 'f1' }), post(marta, { do: 'editFile', id: 'f1', set: { private: false } }), post(marta, { do: 'editTask', id: 'o1-t3', set: {} })].map(async (r) => (await r).text()))
@@ -145,7 +225,7 @@ describe('the board and the conversation', () => {
     await send(elena, { do: 'editOrder', id: 'o1', set: { crew: ['ivan'] } })
     const { view } = (await (await get(marta)).json()) as Reply
     for (const list of [view.tasks, view.visits, view.notes, view.files]) expect(list.some((x) => x.job === 'o1')).toBe(false)
-    for (const action of [{ do: 'moveOrder', id: 'o1', to: 'review', day: today }, { do: 'setHold', id: 'o1', hold: 'x' }, { do: 'comment', id: 'c1', job: 'o1', text: 'x', private: false }, { do: 'removeFile', id: 'f1' }] as Action[]) expect((await send(marta, action)).problem).toBe('gone')
+    for (const action of [{ do: 'moveOrder', id: 'o1', to: 'review', day: today }, { do: 'setHold', id: 'o1', hold: null }, { do: 'comment', id: 'c1', job: 'o1', text: 'x', private: false }, { do: 'removeFile', id: 'f1' }] as Action[]) expect((await send(marta, action)).problem).toBe('gone')
     await send(elena, { do: 'editOrder', id: 'o1', set: { crew: ['ivan', 'marta'] } })
     expect((await send(marta, { do: 'moveOrder', id: 'o1', to: 'review', day: today })).problem).toBeUndefined()
   })
@@ -315,7 +395,15 @@ describe('what a phone sends', () => {
     ['date that does not exist', { do: 'moveOrder', id: 'o1', to: 'done', day: '2026-02-30' }],
     ['half a cent', { do: 'addPayment', id: 'x', payment: { invoice: 'i3', day: today, amount: 1.005, how: '' } }],
     ['card to a place that is not on the board', { do: 'moveOrder', id: 'o1', to: 'cancelled', day: today }],
-    ['reason that is too long', { do: 'setHold', id: 'o1', hold: 'x'.repeat(201) }],
+    ['reason that is too long', { do: 'setHold', id: 'o1', hold: { why: 'material', note: 'x'.repeat(201), check: null } }],
+    ['reason that is not one', { do: 'setHold', id: 'o1', hold: { why: 'lazy', note: '', check: null } }],
+    ['old date that is not a day', { do: 'setDue', id: 'o1', due: today, why: null, from: 'soon' }],
+    ['old to-do with something else', { do: 'saveTodo', id: 'x', todo: { what: 'x', who: 'elena', due: null }, from: { what: 'x', who: 'elena', due: null, by: 'elena' } }],
+    ['due date hidden in an edit', { do: 'editOrder', id: 'o1', set: { due: today } }],
+    ['first date of a job', { do: 'editOrder', id: 'o1', set: { first: today } }],
+    ['role that does not exist', { do: 'savePerson', id: 'marta', person: { name: 'x', email: null, role: 'boss', active: true } }],
+    ['to-do made for somebody else', { do: 'saveTodo', id: 'x', todo: { what: 'x', who: 'marta', due: null, by: 'marta' } }],
+    ['to-do of nobody', { do: 'saveTodo', id: 'x', todo: { what: 'x', who: null, due: null } }],
     ['empty comment', { do: 'comment', id: 'x', job: 'o1', text: ' ', private: false }],
     ['comment that is too long', { do: 'comment', id: 'x', job: 'o1', text: 'x'.repeat(2001), private: false }],
     ['comment signed as somebody else', { do: 'comment', id: 'x', job: 'o1', text: 'x', private: false, by: 'marta' }],
@@ -335,7 +423,7 @@ describe('what a phone sends', () => {
     ['negative amount', { do: 'saveDraft', id: 'x', invoice: { job: 'o7', what: 'a', amount: -5, taxRate: null } }],
     ['empty report', { do: 'reportVisit', id: 'x', job: 'o1', day: today, people: ['marta'], report: '  ', tasks: [] }],
     ['task that is too long', { do: 'addTask', id: 'x', job: 'o1', what: 'x'.repeat(MAX.task + 1) }],
-    ['days that are too many', { do: 'editOrder', id: 'o1', set: { days: MAX.days + 1 } }],
+    ['days, as before', { do: 'editOrder', id: 'o1', set: { days: 5 } }],
   ])('refuses: %s', async (_, action) => expect((await post(elena, action)).status).toBe(400))
 })
 
@@ -352,6 +440,11 @@ describe('photos', () => {
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
   const add = (email: string, visit: string, body: Buffer = jpeg) => photo(new Request(`${site}/api/photo?id=f1&visit=${visit}`, { method: 'POST', headers: { 'x-email': email, 'content-type': 'image/jpeg' }, body: new Uint8Array(body) }))
   const see = (email: string) => photo(new Request(`${site}/api/photo?id=f1`, { headers: { 'x-email': email } }))
+  it('lets a manager add one to any job, and see it', async () => {
+    expect((await add(dana, 'v8')).status).toBe(200)
+    expect((await see(dana)).status).toBe(200)
+    expect((await see(marta)).status).toBe(404)
+  })
   it('opens only for the crew of that job and the owner', async () => {
     expect((await add(marta, 'v5')).status).toBe(200)
     expect((await add(marta, 'v5')).status).toBe(200)

@@ -1,32 +1,36 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { DEFAULTS, ZONES, type Person, type Zone } from '../domain/types'
 import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
-import { Bar, Face, Part, Rows } from '../ui/bits'
-import { Button, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
+import { Bar, Face, Part, Rows, useSay } from '../ui/bits'
+import { Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
 
-function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
+export function PersonSheet({ person, onClose }: { person?: Person; onClose: () => void }) {
   const { view } = useStore()
   const me = person?.id === view.me.id
   const { tx } = useLang()
   const { roleAbout, problem } = useLabels()
   const { save, busy, trouble } = useSave()
+  const say = useSay()
   const [id] = useState(person?.id ?? newId())
   const [p, set] = useState<Omit<Person, 'id'>>({ name: person?.name ?? '', email: person?.email ?? '', role: person?.role ?? 'crew', active: person?.active ?? true })
+  const submit = async () => {
+    if (!await save({ do: 'savePerson', id, person: { ...p, name: p.name.trim(), email: p.email?.trim() || null } })) return
+    onClose()
+    const first = p.name.trim().split(' ')[0]
+    say(!person || person.role === p.role ? tx(`${first}: guardado`, `${first}: saved`) : { owner: tx(`${first} ahora ve todo, como dueño`, `${first} is now an owner`), manager: tx(`${first} ahora está a cargo de los trabajos`, `${first} is now a manager`), crew: tx(`${first} ahora ve solo sus trabajos`, `${first} is now crew`) }[p.role])
+  }
   return (
-    <Sheet title={person ? person.name : tx('Nueva persona', 'New person')} onClose={onClose} onSubmit={async () => { if (await save({ do: 'savePerson', id, person: { ...p, name: p.name.trim(), email: p.email?.trim() || null } })) onClose() }} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
+    <Sheet title={person ? person.name : tx('Nueva persona', 'New person')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
       <Field label={tx('Nombre', 'Name')} required maxLength={80} value={p.name} onChange={(e) => set({ ...p, name: e.target.value })} />
       {me ? <>
         <Facts><Fact label={tx('Correo', 'Email')}><span className="break-words">{p.email}</span></Fact><Fact label={tx('Qué puede ver', 'What they can see')}>{roleAbout[p.role]}</Fact></Facts>
         <p className="text-sm text-soft">{problem.ownAccess}{!view.owner!.people.some((x) => x.id !== person.id && x.role === 'owner' && x.active && x.email) && tx(' Primero añade a otro dueño.', ' Add another owner first.')}</p>
       </> : <>
       <Field label={tx('Correo', 'Email')} type="email" optional value={p.email ?? ''} onChange={(e) => set({ ...p, email: e.target.value })} hint={tx('Con este correo entra al programa. Sin correo, solo aparece en las listas.', 'They sign in with this email. Without one, they only appear in the lists.')} />
-      <Select label={tx('Qué puede ver', 'What they can see')} value={p.role} onChange={(e) => set({ ...p, role: e.target.value as Person['role'] })}>
-        <option value="crew">{roleAbout.crew}</option>
-        <option value="owner">{roleAbout.owner}</option>
-      </Select>
+      <Choices label={tx('Qué puede ver', 'What they can see')} className="grid-cols-1" value={p.role} onChange={(role) => set({ ...p, role })} items={(['crew', 'manager', 'owner'] as const).map((id) => ({ id, name: roleAbout[id] }))} />
       <Tick checked={p.active} onChange={(active) => set({ ...p, active })}>{tx('Trabaja aquí. Sin esta marca, no puede entrar.', 'Works here. Without this mark, they can’t sign in.')}</Tick>
       </>}
       {trouble}
@@ -49,11 +53,12 @@ export function Settings() {
   const [saved, setSaved] = useState(false)
   const [zone, setZone] = useState<Zone>(s?.zone ?? DEFAULTS.zone)
   const [state, setState] = useState(s?.state ?? '')
+  const crew = useRef<HTMLDivElement>(null)
   const [taxName, setTaxName] = useState(s?.taxName ?? DEFAULTS.taxName)
   const zones: Record<Zone, string> = { 'America/New_York': tx('Este (Nueva York)', 'Eastern (New York)'), 'America/Chicago': tx('Central (Chicago)', 'Central (Chicago)'), 'America/Denver': tx('Montaña (Denver)', 'Mountain (Denver)'), 'America/Phoenix': 'Arizona (Phoenix)', 'America/Los_Angeles': tx('Pacífico (Los Ángeles)', 'Pacific (Los Angeles)'), 'America/Anchorage': 'Alaska (Anchorage)', 'Pacific/Honolulu': tx('Hawái (Honolulu)', 'Hawaii (Honolulu)'), 'America/Puerto_Rico': 'Puerto Rico' }
   return (
     <>
-      <Bar title={<h1>{tx('Ajustes', 'Settings')}</h1>} />
+      <Bar title={<h1>{tx('Ajustes', 'Settings')}</h1>}><Button look="quiet" onClick={() => { crew.current?.scrollIntoView(); crew.current?.querySelector('button')?.focus({ preventScroll: true }) }}>{tx('Ir al equipo', 'Go to crew')}</Button></Bar>
       <div className="max-w-3xl space-y-10 px-4 py-6 md:px-6">
         <Part title={tx('Tu negocio', 'Your business')}>
           <form className="space-y-5" onChange={() => setSaved(false)} onSubmit={async (e) => { e.preventDefault(); setSaved(await save({ do: 'saveSettings', company: company.trim(), contact: contact.trim(), zone, state: state.trim().toUpperCase(), taxName: taxName.trim(), taxRate: tax === '' ? null : Number(tax), payDays: Number(days) })) }}>
@@ -72,14 +77,14 @@ export function Settings() {
             {trouble}
           </form>
         </Part>
-        <Part title={tx('Equipo', 'Crew')} action={<Button look="quiet" size="sm" icon="plus" onClick={() => setPerson('new')}>{tx('Añadir persona', 'Add person')}</Button>}>
+        <div ref={crew}><Part title={tx('Equipo', 'Crew')} action={<Button look="quiet" size="sm" icon="plus" onClick={() => setPerson('new')}>{tx('Añadir persona', 'Add person')}</Button>}>
           <Rows>{owner.people.map((p) => (
             <button key={p.id} type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 hover:bg-muted/60" onClick={() => setPerson(p)}>
               <Face id={p.id} className="size-8" /><span className="min-w-0 grow text-sm"><span className="block font-medium">{p.name}</span><span className="block text-soft">{p.active ? roleAbout[p.role] : tx('Ya no trabaja aquí', 'No longer here')}</span><span className="block truncate text-soft">{p.email ?? tx('Sin correo, no puede entrar', 'No email, so they can’t sign in')}</span></span>
               <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
             </button>
           ))}</Rows>
-        </Part>
+        </Part></div>
       </div>
       {person && <PersonSheet person={person === 'new' ? undefined : person} onClose={() => setPerson(null)} />}
     </>

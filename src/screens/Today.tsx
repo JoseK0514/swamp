@@ -1,130 +1,149 @@
-import { CalendarPlusIcon, CaretRightIcon, CheckCircleIcon, ClockIcon, FileTextIcon, HourglassMediumIcon, MagnifyingGlassIcon, PauseIcon, ReceiptIcon, UserPlusIcon, WarningIcon, type Icon as Picture } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { CalendarPlusIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, ClockIcon, FileTextIcon, HourglassMediumIcon, MagnifyingGlassIcon, PauseIcon, NotePencilIcon, ReceiptIcon, UserPlusIcon, WarningIcon, type Icon as Picture } from '@phosphor-icons/react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Checkbox } from '@/components/ui/checkbox'
-import { moneyNow, needsOf, unreported, visitsNow, type Need } from '../domain/attention'
-import { billedOf, leftToBill } from '../domain/money'
-import { addDays } from '../domain/time'
-import type { Task, Visit } from '../domain/types'
-import { isOpen, phaseOf, tasksFor } from '../domain/work'
+import { may } from '../domain/actions'
+import { shownOf, todayOf, type DueLine, type Need, type Snag } from '../domain/attention'
+import { runs, type CrewOrder, type Task, type Visit } from '../domain/types'
+import { phaseOf } from '../domain/work'
 import { useLabels, usd } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
+import type { Line } from '../words'
 import { JobSheet } from '../sheets/JobSheet'
+import { AddTodo, editsTodo, NewButton, TodoSheet } from '../sheets/TodoSheet'
 import { ReportSheet } from '../sheets/VisitSheets'
 import { useStore } from '../store'
 import { Bar, Part, Quiet, Rows, useAct } from '../ui/bits'
-import { Button } from '../ui/kit'
-import { JobRow } from './Jobs'
-import { byTime, VisitRow } from './Schedule'
+import { JobRow, Urgent } from './Jobs'
+import { VisitRow } from './Schedule'
+import { PersonSheet } from './Settings'
 
-const LOOK: Record<Need['why'], Picture> = { review: MagnifyingGlassIcon, hold: PauseIcon, lateInvoice: WarningIcon, toBill: ReceiptIcon, estimate: FileTextIcon, declined: FileTextIcon, unassigned: UserPlusIcon, noVisit: CalendarPlusIcon, lateWork: ClockIcon, answer: HourglassMediumIcon }
+const LOOK: Record<Exclude<Need['why'], 'group'>, Picture> = { clash: WarningIcon, lateInvoices: WarningIcon, review: MagnifyingGlassIcon, hold: PauseIcon, noReport: NotePencilIcon, nobody: UserPlusIcon, plan: CalendarPlusIcon, noneGoing: UserPlusIcon, tasksDone: CheckCircleIcon, estimate: FileTextIcon, declined: FileTextIcon, answer: HourglassMediumIcon, invoice: ReceiptIcon }
 
-/** More than these fit in one look only after asking for them. */
-const MOST = 8
+/** What is wrong, in a picture. A line without a problem has the clock. */
+const WRONG: Record<Snag['why'], Picture> = { noReport: NotePencilIcon, hold: PauseIcon, nobody: UserPlusIcon, tasksDone: CheckCircleIcon, noneGoing: UserPlusIcon, noVisit: CalendarPlusIcon, visitLate: WarningIcon, lateTasks: WarningIcon }
 
-function NeedRow({ need }: { need: Need }) {
-  const { view, today } = useStore()
+type Row = { key: string; line: Line; look: Picture; job?: CrewOrder; /** Opens the form of a to-do. */ open?: () => void }
+function LineRow({ line, look: Shape, job, open }: Row) {
+  const row = 'flex w-full items-center gap-3 px-4 py-3 text-left', press = cn(row, '-outline-offset-2 hover:bg-muted/60')
+  const inside = <>
+    <Shape aria-hidden="true" className={cn('size-5 shrink-0 max-[19rem]:hidden', line.bad ? 'text-bad' : 'text-soft')} />
+    <span className="min-w-0 grow text-sm"><span className="line-clamp-3 max-[19rem]:line-clamp-none"><span className={cn('font-medium', line.bad && 'text-bad')}>{line.fact}</span>{line.rest && <span className={line.quiet ? 'text-soft' : undefined}>. {line.rest}</span>}</span> <span className="block text-soft">{job?.urgent && <span className="mr-2"><Urgent job={job} /></span>}{line.about}</span></span>
+  </>
+  const arrow = <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
+  if (line.to) return <a href={`#${line.to}`} className={press}>{inside}{arrow}</a>
+  return open ? <button type="button" onClick={open} className={press}>{inside}{arrow}</button> : <div className={row}>{inside}</div>
+}
+function Lines({ lines }: { lines: Row[] }) {
   const { tx } = useLang()
-  const { short, late } = useLabels()
-  const owner = view.owner!
-  const job = view.orders.find((o) => o.id === need.job)!
-  const draft = (all: { job: string; sent: string | null }[]) => all.some((x) => x.job === job.id && !x.sent)
-  const said = (): string => {
-    switch (need.why) {
-      case 'lateInvoice': { const due = owner.invoices.find((i) => i.id === need.invoice)!.due!; return tx(`Cobra ${usd(need.owed)}. Venció el ${short(due)}`, `Collect ${usd(need.owed)}. It was due ${short(due)}`) }
-      case 'lateWork': return late(need.days)
-      case 'review': return tx('Revisa el trabajo', 'Check the finished work')
-      case 'hold': return tx(`En pausa: ${job.hold}`, `On hold: ${job.hold}`)
-      case 'toBill': return draft(owner.invoices) ? tx('Termina la factura', 'Finish the invoice') : billedOf(owner, job.id) > 0 ? tx(`Factura lo que falta: ${usd(leftToBill(owner, job.id)!)}`, `Bill the remaining ${usd(leftToBill(owner, job.id)!)}`) : tx('Haz la factura', 'Create the invoice')
-      case 'estimate': return draft(owner.estimates) ? tx('Termina el estimado', 'Finish the estimate') : tx('Haz el estimado', 'Create the estimate')
-      case 'declined': return tx('No aprobaron el estimado', 'They declined the estimate')
-      case 'unassigned': return tx('Asigna a alguien', 'Assign someone')
-      case 'noVisit': return tx('Planea la primera visita', 'Plan the first visit')
-      case 'answer': { const sent = short(addDays(today, -need.days)); return tx(`Estimado sin respuesta desde el ${sent}`, `Estimate: no answer since ${sent}`) }
-    }
-  }
-  const bad = need.why === 'lateWork' || need.why === 'lateInvoice'
-  const Shape = LOOK[need.why]
-  return (
-    <a href={`#job-${job.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-muted/60">
-      <Shape aria-hidden="true" className={cn('size-5', bad ? 'text-bad' : 'text-soft')} />
-      <span className="min-w-0 text-sm"><span className={cn('font-medium', need.why === 'hold' ? 'line-clamp-3' : 'block', bad && 'text-bad')}>{said()}</span><span className="block truncate text-soft max-[19rem]:whitespace-normal">{job.title}, {view.places.find((p) => p.id === job.place)?.name}</span></span>
-      <CaretRightIcon aria-hidden="true" className="size-4 text-soft" />
-    </a>
-  )
+  const [all, setAll] = useState(false)
+  const list = useRef<HTMLDivElement>(null)
+  const shown = shownOf(lines.length), left = lines.length - shown
+  // The button goes away, so the keyboard goes on with the first line that it brought.
+  const more = () => { flushSync(() => setAll(true)); (list.current?.querySelectorAll('[data-line]')[shown]?.firstElementChild as HTMLElement | null)?.focus() }
+  return <div ref={list}><Rows>{lines.slice(0, all ? undefined : shown).map((l) => <div key={l.key} data-line><LineRow {...l} /></div>)}{!all && left > 0 && <button type="button" onClick={more} className="min-h-11 w-full px-4 py-3 text-left text-sm font-medium text-brand -outline-offset-2 hover:bg-muted/60">{tx(`Ver ${left} más`, `Show ${left} more`)}</button>}</Rows></div>
 }
 
-/** Only the box finishes a task. The words open its job. */
-function MyTask({ task, onFinish }: { task: Task; onFinish: () => void }) {
+/** Only the box finishes a task. The words open its job, or the form of a to-do for whoever may change it. */
+function MyTask({ task, onFinish, onOpen }: { task: Task; onFinish: () => void; onOpen: () => void }) {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const day = useLabels().taskDay(task)
+  const { words, taskDay } = useLabels()
+  const day = task.done ? taskDay(task) : words.dayOf(task)
   const act = useAct()
-  const job = view.orders.find((o) => o.id === task.job)!
+  const job = view.orders.find((o) => o.id === task.job)
   const set = async (done: boolean) => {
     if (!done) return void act({ do: 'setTask', id: task.id, done })
     onFinish()
     const open = { do: 'setTask' as const, id: task.id, done: false }
     // The first finished task starts the job, so taking it back takes that back too.
-    void act({ do: 'setTask', id: task.id, done }, { said: tx('Tarea terminada', 'Task finished'), undo: phaseOf(job) === 'todo' ? [open, { do: 'moveOrder', id: job.id, to: 'todo', day: today }] : open })
+    void act({ do: 'setTask', id: task.id, done }, { said: job ? tx('Tarea terminada', 'Task finished') : tx('Pendiente terminado', 'To-do finished'), undo: job && phaseOf(job) === 'todo' ? [open, { do: 'moveOrder', id: job.id, to: 'todo', day: today }] : open })
   }
+  const row = 'flex min-w-0 grow items-center gap-3 py-2.5 pr-4 pl-1.5 text-left text-sm', press = cn(row, '-outline-offset-2 hover:bg-muted/60')
+  const inside = <span className="min-w-0 grow"><span className={cn('block font-medium', task.done && 'font-normal text-soft line-through')}>{task.what}</span> <span className="block text-soft">{job?.title ?? tx('Pendiente', 'To-do')}</span>{day && <span className={cn('block first-letter:uppercase', day.bad ? 'font-medium text-bad' : 'text-soft')}>{day.text}</span>}</span>
+  const arrow = <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
   return (
     <div className="flex items-center pl-1.5">
       <label className="grid size-11 shrink-0 place-items-center"><Checkbox checked={!!task.done} onCheckedChange={(on) => void set(on === true)} aria-label={task.what} className="size-5" /></label>
-      <a href={`#job-${job.id}`} className="flex min-w-0 grow items-center gap-3 py-2.5 pr-4 pl-1.5 text-sm -outline-offset-2 hover:bg-muted/60">
-        <span className="min-w-0 grow"><span className={cn('block font-medium', task.done && 'font-normal text-soft line-through')}>{task.what}</span><span className="block text-soft">{job.title}</span>{day && <span className={cn('block first-letter:uppercase', day.bad ? 'font-medium text-bad' : 'text-soft')}>{day.text}</span>}</span>
-        <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
-      </a>
+      {job ? <a href={`#job-${job.id}`} className={press}>{inside}{arrow}</a> : !task.done && editsTodo(view.me, task) ? <button type="button" onClick={onOpen} className={press}>{inside}{arrow}</button> : <div className={row}>{inside}</div>}
     </div>
   )
 }
 
-/** The rows that a phone shows first come first, and a wide screen reads the same order, one column after the other. */
+/** A to-do that somebody else has. Its maker sees who has it and when it was done. */
+function GivenRow({ task, onOpen }: { task: Task; onOpen: () => void }) {
+  const { view } = useStore()
+  const { words, taskDay } = useLabels()
+  const day = task.done ? taskDay(task) : words.dayOf(task), inside = <>
+    {task.done ? <CheckCircleIcon aria-hidden="true" weight="fill" className="size-5 shrink-0 text-brand" /> : <CircleIcon aria-hidden="true" className="size-5 shrink-0 text-soft" />}
+    <span className="min-w-0 grow"><span className={cn('block', task.done ? 'text-soft' : 'font-medium')}>{task.what}</span> <span className="block text-soft">{words.name(task.who)}{day && <>, <span className={cn(day.bad && 'font-medium text-bad')}>{task.done ? day.text : day.text.charAt(0).toLowerCase() + day.text.slice(1)}</span></>}</span></span>
+  </>
+  const row = 'flex w-full items-center gap-3 px-4 py-3 text-left text-sm'
+  return !task.done && editsTodo(view.me, task) ? <button type="button" onClick={onOpen} className={cn(row, '-outline-offset-2 hover:bg-muted/60')}>{inside}<CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" /></button> : <div className={row}>{inside}</div>
+}
+
+/** The order of a phone. A wide screen reads the same one, one column after the other. */
 export function Today() {
   const { view, today } = useStore()
   const { tx } = useLang()
-  const { full } = useLabels()
-  const [adding, setAdding] = useState(false)
-  const [all, setAll] = useState(false)
+  const { full, words } = useLabels()
+  const [adding, setAdding] = useState<'job' | 'person' | null>(null)
+  const [todo, setTodo] = useState<Task | null>(null)
   const [finished, setFinished] = useState<string[]>([])
   // Here and not in its row: the row goes away once the report is saved, and its photos are still on their way.
   const [report, setReport] = useState<Visit | null>(null)
-  const owner = view.owner
-  const mine = (people: string[]) => !!owner || people.includes(view.me.id)
-  const now = visitsNow(view).filter((v) => v.day === today && mine(v.people)).sort(byTime)
-  const missing = unreported(view, today).filter((v) => mine(v.people))
-  const needs = owner ? needsOf(owner, today) : []
-  const mineLeft = owner ? [] : tasksFor(view, view.me.id)
+  const { start, due, needs, calm, money, scheduleFirst, visits: now, changed, next, missing, mine, given, jobs } = todayOf(view, today)
   // What was finished here keeps its place until the person leaves.
-  const tasks = [...mineLeft, ...view.tasks.filter((t) => t.done && finished.includes(t.id))].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || view.tasks.indexOf(a) - view.tasks.indexOf(b))
-  const jobs = view.orders.filter(isOpen)
-  const money = owner && moneyNow(owner, today)
-  const visits = <>
-    <Part title={tx('Agenda de hoy', 'Today’s schedule')} count={now.length || undefined}>{now.length ? <Rows>{now.map((v) => <VisitRow key={v.id} visit={v} onReport={() => setReport(v)} />)}</Rows> : <Quiet>{owner ? tx('Nadie tiene visitas hoy. Planea una desde un trabajo.', 'No one has a visit today. Plan one from a job.') : tx('No tienes visitas hoy.', 'You have no visits today.')}</Quiet>}</Part>
-    {missing.length > 0 && <Part title={tx('Faltan informes', 'Missing reports')} count={missing.length}><Rows>{missing.map((v) => <VisitRow key={v.id} visit={v} dated onReport={() => setReport(v)} />)}</Rows></Part>}
-  </>
+  const tasks = [...mine, ...view.tasks.filter((t) => t.done && finished.includes(t.id))].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || view.tasks.indexOf(a) - view.tasks.indexOf(b))
+  const dueRow = (l: DueLine): Row => {
+    const own = l.of === 'todo' ? view.tasks.find((t) => t.id === l.task) : undefined
+    return { key: l.key, line: words.dueLine(l), look: l.of === 'job' && l.snag ? WRONG[l.snag.why] : l.of === 'tasks' ? WarningIcon : l.of === 'task' && !l.one ? UserPlusIcon : ClockIcon, job: view.orders.find((o) => o.id === l.job), open: own && editsTodo(view.me, own) ? () => setTodo(own) : undefined }
+  }
+  const lists = due && (() => {
+    const { title, until, late } = words.dueTitle(due), empty = words.dueEmpty(due)
+    return <>
+      <Part title={<span>{title}{late && <>, <span className="text-bad">{late}</span></>}</span>} action={due.lines.length > 0 && <span className="text-xs text-soft">{until}</span>}>
+        {due.lines.length ? <Lines lines={due.lines.map(dueRow)} /> : <Quiet>{empty.text}{empty.noDate && <a href="#jobs-noDate" className="mt-1 flex min-h-6 items-center font-medium text-brand hover:underline pointer-coarse:-mb-3 pointer-coarse:min-h-11">{empty.noDate}</a>}</Quiet>}
+      </Part>
+      <Part title={tx('Te toca a ti', 'Needs you')} count={needs.length || undefined}>
+        {needs.length ? <Lines lines={needs.map((n) => ({ key: n.key, line: words.needLine(n), look: LOOK[n.why === 'group' ? n.of : n.why], job: n.why === 'group' || n.why === 'clash' ? undefined : view.orders.find((o) => o.id === n.job) }))} /> : <Quiet>{calm ? tx('Estás al día.', 'You’re all caught up.') : tx('Nada espera una decisión tuya.', 'Nothing is waiting for a decision.')}</Quiet>}
+      </Part>
+      {money && <a href="#money" className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg px-4 py-3 text-sm -outline-offset-2 hover:bg-muted"><span><span className="font-medium tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</a>}
+    </>
+  })()
+  const schedule = <Part title={tx('Agenda de hoy', 'Today’s schedule')} count={now.length || undefined}>
+    {now.length || next ? <Rows>{now.map((v) => <VisitRow key={v.id} visit={v} onReport={() => setReport(v)} />)}{next && <VisitRow visit={next} next />}</Rows>
+      : <Quiet>{due ? tx('Nadie tiene visitas hoy. Planea una desde un trabajo.', 'No one has a visit today. Plan one from a job.') : tx('No tienes visitas hoy.', 'You have no visits today.')}</Quiet>}
+  </Part>
+  const unwritten = missing.length > 0 && <Part title={tx('Faltan informes', 'Missing reports')} count={missing.length}><Rows>{missing.map((v) => <VisitRow key={v.id} visit={v} dated onReport={() => setReport(v)} />)}</Rows></Part>
+  const news = changed.length > 0 && <Part title={tx('Visitas que cambiaron', 'Changed visits')} count={changed.length}><Rows>{changed.map((v) => <VisitRow key={v.id} visit={v} dated />)}</Rows></Part>
+  const list = tasks.length > 0 && <Rows>{tasks.map((t) => <MyTask key={t.id} task={t} onFinish={() => setFinished((ids) => [...ids, t.id])} onOpen={() => setTodo(t)} />)}</Rows>
+  // Before the first job there are three things to do, and an empty list would be a fourth.
+  const todos = runs(view.me) && (list || !start) && <Part title={tx('Mis pendientes', 'My to-dos')} count={mine.length || undefined} action={<AddTodo />}>{list || <Quiet>{tx('No tienes pendientes.', 'You have no to-dos.')}</Quiet>}</Part>
+  const others = given.length > 0 && <Part title={tx('Pendientes que di', 'To-dos I gave')} count={given.filter((t) => !t.done).length || undefined}><Rows>{given.map((t) => <GivenRow key={t.id} task={t} onOpen={() => setTodo(t)} />)}</Rows></Part>
+  // The first visit, then the crew, then whoever runs the work.
+  const [one, two] = start ? [<Part title={words.startTitle}><Rows>{start.map((r) => (
+    <button key={r.do} type="button" onClick={() => (r.do === 'name' ? (location.hash = 'settings') : setAdding(r.do === 'crew' ? 'person' : 'job'))} className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium -outline-offset-2 hover:bg-muted/60">
+      {r.done ? <CheckCircleIcon aria-hidden="true" weight="fill" className="size-5 shrink-0 text-brand" /> : <CircleIcon aria-hidden="true" className="size-5 shrink-0 text-soft" />}
+      <span className="min-w-0 grow">{words.startName(r)}{r.done && <span className="sr-only">. {tx('Hecho', 'Done')}</span>}</span><CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft" />
+    </button>
+  ))}</Rows></Part>, todos && <>{todos}{others}</>]
+    : !lists ? [<>{schedule}{news}{unwritten}</>, <>
+      <Part title={tx('Mis tareas', 'My tasks')} count={mine.length || undefined}>{list || <Quiet>{tx('No te queda ninguna tarea.', 'You have no tasks left.')}</Quiet>}</Part>
+      <Part title={tx('Mis trabajos', 'My jobs')} count={jobs.length || undefined}>{jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <Quiet>{tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</Quiet>}</Part>
+    </>]
+    : scheduleFirst ? [<>{schedule}{news}</>, <>{lists}{todos}{others}</>] : [lists, <>{schedule}{news}{todos}{others}</>]
   return (
     <>
-      <Bar title={<h1>{tx('Hoy', 'Today')} <span className="hidden text-base font-normal tracking-normal text-soft sm:inline">{full(today)}</span></h1>}>{owner && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</Bar>
+      <Bar title={<h1>{tx('Hoy', 'Today')} <span className="block text-sm/5 font-normal tracking-normal text-soft first-letter:uppercase sm:inline sm:text-base">{full(today)}</span></h1>}>{may(view.me, 'addOrder') && <NewButton onJob={() => setAdding('job')} />}</Bar>
       <div className="grid max-w-6xl grid-cols-[minmax(0,1fr)] items-start gap-x-10 gap-y-8 px-4 py-6 md:px-6 lg:grid-cols-2">
-        {owner ? <>
-          <div className="space-y-4">
-            <Part title={tx('Te toca a ti', 'Needs you')} count={needs.length || undefined}>
-              {needs.length ? <Rows>{needs.slice(0, all ? undefined : MOST).map((n) => <NeedRow key={n.why + n.job + ('invoice' in n ? n.invoice : '')} need={n} />)}{!all && needs.length > MOST && <button type="button" onClick={() => setAll(true)} className="w-full px-4 py-3 text-left text-sm font-medium text-brand -outline-offset-2 hover:bg-muted/60">{tx(`Ver ${needs.length - MOST} más`, `Show ${needs.length - MOST} more`)}</button>}</Rows>
-                : <p className="flex items-center gap-2 rounded-lg bg-muted px-4 py-5 text-sm text-soft"><CheckCircleIcon aria-hidden="true" className="size-5 text-brand" />{tx('Estás al día.', 'You’re all caught up.')}</p>}
-            </Part>
-            {money && money.owed > 0 && <a href="#money" className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg px-4 py-3 text-sm hover:bg-muted"><span><span className="font-medium tabular-nums">{usd(money.owed)}</span> <span className="text-soft">{tx('por cobrar', 'owed to you')}</span></span>{money.late > 0 && <span className="font-medium text-bad tabular-nums">{usd(money.late)} {tx('vencido', 'overdue')}</span>}</a>}
-          </div>
-          <div className="space-y-8">{visits}</div>
-        </> : <>
-          <div className="space-y-8">{visits}</div>
-          <div className="space-y-8">
-            <Part title={tx('Mis tareas', 'My tasks')} count={mineLeft.length || undefined}>{tasks.length ? <Rows>{tasks.map((t) => <MyTask key={t.id} task={t} onFinish={() => setFinished((ids) => [...ids, t.id])} />)}</Rows> : <Quiet>{tx('No te queda ninguna tarea.', 'You have no tasks left.')}</Quiet>}</Part>
-            <Part title={tx('Mis trabajos', 'My jobs')} count={jobs.length || undefined}>{jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <Quiet>{tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</Quiet>}</Part>
-          </div>
-        </>}
+        <div className="space-y-8">{one}</div>
+        {two && <div className="space-y-8">{two}</div>}
       </div>
-      {adding && <JobSheet onClose={() => setAdding(false)} />}
+      {adding === 'job' && <JobSheet onClose={() => setAdding(null)} />}
+      {adding === 'person' && <PersonSheet onClose={() => setAdding(null)} />}
+      {todo && <TodoSheet key={todo.id} todo={todo} onClose={() => setTodo(null)} />}
       {report && <ReportSheet job={report.job} visit={report} onClose={() => setReport(null)} />}
     </>
   )

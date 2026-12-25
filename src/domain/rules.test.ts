@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { act, CREW_ACTIONS, type Action } from './actions.ts'
-import { moneyNow, needsOf, unplanned, unreported, visitsNow } from './attention.ts'
+import { jobsOf, moneyNow, needsOf, unreported, visitsNow } from './attention.ts'
 import { ALLOWED, finishFile, guessFolder, MAX_COMPANY, MAX_FILE, mayAdd, maySee, privateByDefault, startFile, startsPrivate, typeOf } from './files.ts'
 import { approvedOf, balanceOf, billingOf, leftToBill, invoiceState, nextNumber, toBill, totalOf } from './money.ts'
 import { forOwner, notesOf } from './notes.ts'
@@ -8,7 +8,7 @@ import { examples, seed } from './seed.ts'
 import { dayOf, nowFor } from './time.ts'
 import { DEFAULTS, FOLDERS, ZONES, type Event, type File, type State } from './types.ts'
 import { viewFor } from './view.ts'
-import { byNeed, clockOf, phaseOf, tasksFor } from './work.ts'
+import { byNeed, daysPast, lateBy, phaseOf, tasksFor } from './work.ts'
 
 const today = '2026-06-15'
 const now = { today, at: '2026-06-15T16:00:00.000Z' }
@@ -49,12 +49,16 @@ describe('what the crew sees', () => {
     expect(view.places[1]).toEqual({ id: 'norte', name: 'Example Pharmacy', town: 'Overland Park', state: 'KS', zip: '66210', address: '220 Sample Ave', contact: 'Luis', phone: '913-555-0126', active: true })
     expect(view.zone).toBe('America/Chicago')
   })
-  it('gives the owner everything', () => expect(viewFor(base, elena).owner).toBe(base))
+  it('gives the owner everything', () => {
+    const alone = { ...base, tasks: base.tasks.filter((t) => t.job) }
+    expect(viewFor(alone, elena).owner).toBe(alone)
+    expect(viewFor(base, elena).owner).toBe(base)
+  })
 })
 
 describe('what the crew can do', () => {
   it('is refused every owner action', () => {
-    const names: Action['do'][] = ['addOrder', 'editOrder', 'cancelOrder', 'settleOrder', 'addTask', 'editTask', 'removeTask', 'editFile', 'planVisit', 'removeVisit', 'startOrder', 'holdOrder', 'saveEstimate', 'dropEstimate', 'sendEstimate', 'answerEstimate', 'undoAnswer', 'saveDraft', 'dropDraft', 'sendInvoice', 'voidInvoice', 'addPayment', 'removePayment', 'savePerson', 'savePlace', 'saveSettings']
+    const names: Action['do'][] = ['addOrder', 'editOrder', 'setDue', 'saveTodo', 'cancelOrder', 'settleOrder', 'addTask', 'editTask', 'removeTask', 'editFile', 'planVisit', 'removeVisit', 'startOrder', 'holdOrder', 'saveEstimate', 'dropEstimate', 'sendEstimate', 'answerEstimate', 'undoAnswer', 'saveDraft', 'dropDraft', 'sendInvoice', 'voidInvoice', 'addPayment', 'removePayment', 'savePerson', 'savePlace', 'saveSettings']
     expect(names.some((n) => CREW_ACTIONS.includes(n))).toBe(false)
     for (const name of names) expect(problem(base, marta, { do: name } as Action)).toBe('notAllowed')
   })
@@ -89,17 +93,26 @@ describe('the work', () => {
     const s = run(base, ivan, { do: 'setTask', id: 'o4-t0', done: true })
     expect(phaseOf(order(s, 'o4'))).toBe('working')
   })
-  it('counts days from the issue date and stops when closed', () => {
-    expect(clockOf(order(base, 'o1'), today)).toMatchObject({ day: 37, days: 30, late: 7 })
-    expect(clockOf(order(base, 'o7'), '2027-01-01')).toMatchObject({ day: 29, late: 0 })
+  it('counts the days after the due date, and stops when closed', () => {
+    const late = (o: Partial<State['orders'][number]>, day = today) => daysPast({ ...order(base, 'o4'), ...o }, day)
+    expect(lateBy(base, order(base, 'o1'), today)).toBe(7)
+    expect([late({ due: today }), late({ due: '2026-06-14' }), late({ due: null })]).toEqual([0, 1, 0])
+    expect(lateBy(base, order(base, 'o7'), '2027-01-01')).toBe(0)
+    expect(late({ stage: 'done', due: '2026-06-01', closed: '2026-06-03' }, '2027-01-01')).toBe(2)
+    // The days when clocks change have 23 and 25 hours.
+    expect([late({ due: '2026-03-07' }, '2026-03-09'), late({ due: '2026-10-31' }, '2026-11-02')]).toEqual([2, 2])
   })
   it('saves a new order once and refuses a repeated number', () => {
-    const fields = { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, days: null, crew: [], urgent: false, limit: null, note: '', quote: false }
+    const fields = { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, due: null, crew: [], urgent: false, limit: null, note: '', quote: false }
     const add: Action = { do: 'addOrder', id: 'n1', order: fields, tasks: [{ id: 't1', what: 'Una' }] }
     const s = run(base, elena, add, add)
     expect(s.orders.length).toBe(base.orders.length + 1)
     expect(s.tasks.length).toBe(base.tasks.length + 1)
     expect(problem(s, elena, { ...add, id: 'n2', order: { ...fields, number: ' b-1 ' } })).toBe('sameNumber')
+    // Two customers may use the same number, and a job may have none.
+    const other = run(s, elena, { ...add, id: 'n2', tasks: [], order: { ...fields, place: 'norte' } })
+    expect(problem(other, elena, { do: 'editOrder', id: 'n2', set: { place: 'faro' } })).toBe('sameNumber')
+    expect(run(s, elena, ...['n3', 'n4'].map((id): Action => ({ ...add, id, tasks: [], order: { ...fields, number: '' } }))).orders.length).toBe(s.orders.length + 2)
   })
   it('keeps two edits of different fields', () => {
     const s = run(base, elena, { do: 'editOrder', id: 'o4', set: { title: 'Nuevo' } }, { do: 'editOrder', id: 'o4', set: { crew: ['noel'] } })
@@ -181,10 +194,16 @@ describe('the money', () => {
     const s = run(base, elena, me({ name: 'Elena R.', email: ` ${elena.email!.toUpperCase()} ` }))
     expect(s.people.find((p) => p.id === 'elena')).toEqual({ ...elena, name: 'Elena R.' })
   })
+  it('lets a manager change nobody, also not their own access', () => {
+    const dana = person('dana')
+    for (const change of [{}, { name: 'Dana R.' }, { role: 'owner' as const }, { email: 'other@example.com' }]) expect(problem(base, dana, { do: 'savePerson', id: 'dana', person: { ...dana, ...change } })).toBe('notAllowed')
+    // An owner gives and takes that role.
+    expect(run(base, elena, { do: 'savePerson', id: 'dana', person: { ...dana, role: 'crew' } }).people.find((p) => p.id === 'dana')!.role).toBe('crew')
+  })
   describe('a finished job with an approved price', () => {
     const paid = (id: string, amount: number): Action[] => [{ do: 'saveDraft', id, invoice: { job: 'o3', what: 'x', amount, taxRate: null } }, { do: 'sendInvoice', id, day: today }, { do: 'addPayment', id: `${id}p`, payment: { invoice: id, day: today, amount, how: '' } }]
     const done = run(base, elena, ...paid('d', 1000), { do: 'moveOrder', id: 'o3', to: 'done', day: today })
-    const waits = (s: State) => needsOf(s, today).some((n) => n.why === 'toBill' && n.job === 'o3')
+    const waits = (s: State) => jobsOf(viewFor(s, elena), today, 'invoice').includes('o3')
     const settle = (settled: boolean): Action => ({ do: 'settleOrder', id: 'o3', settled })
     it('keeps the rest to bill after a paid deposit', () => {
       expect(billingOf(run(base, elena, ...paid('d', 1000)), order(base, 'o3'), today)).toBe('paid')
@@ -213,6 +232,14 @@ describe('the money', () => {
       const answer = (yes: 'approved' | 'declined') => run(more, elena, { do: 'answerEstimate', id: 'q', answer: yes, day: today, who: '' })
       expect([waits(answer('approved')), waits(answer('declined'))]).toEqual([true, false])
     })
+    it('is only between the owners: a manager never receives it and never sends it', () => {
+      const dana = person('dana'), s = run(done, elena, settle(true))
+      expect(JSON.stringify(viewFor(s, dana))).not.toContain('settled')
+      expect([true, false].map((on) => problem(s, dana, settle(on)))).toEqual(['notAllowed', 'notAllowed'])
+      expect(jobsOf(viewFor(done, dana), today, 'invoice')).toEqual([])
+      // The work goes on again, so there may be more to bill.
+      expect(order(run(s, dana, { do: 'moveOrder', id: 'o3', to: 'working', day: today }), 'o3').settled).toBeNull()
+    })
     it('works for a job without any price, and only once it is done', () => {
       expect(toBill(base, order(base, 'o7'))).toBe(true)
       const s = run(base, elena, { do: 'settleOrder', id: 'o7', settled: true })
@@ -231,9 +258,9 @@ describe('the money', () => {
 })
 
 describe('what waits for the owner', () => {
-  const found = (s: State) => needsOf(s, today).map((n) => `${n.why} ${n.job}`)
-  it('lists what is late first, then each reason, and nothing that is settled', () => {
-    expect(found(base)).toEqual(['lateInvoice o8', 'lateWork o1', 'review o6', 'hold o2', 'toBill o7', 'estimate o12', 'unassigned o5', 'answer o11'])
+  const found = (s: State) => needsOf(viewFor(s, elena), today).map((n) => `${n.why} ${n.job}`)
+  it('lists each reason in its order, and nothing that is settled or has a date', () => {
+    expect(found(base)).toEqual(['clash o4', 'lateInvoices o8', 'review o6', 'hold o2', 'estimate o12', 'answer o11', 'invoice o7'])
   })
   it('leaves an estimate to the customer for three days', () => {
     const sent = (day: string) => found({ ...base, estimates: base.estimates.map((e) => (e.id === 'e2' ? { ...e, sent: day } : e)) })
@@ -242,12 +269,13 @@ describe('what waits for the owner', () => {
   })
   it('asks for a visit when a job has crew and no day', () => {
     const none = { ...base, visits: base.visits.filter((v) => v.job !== 'o4') }
-    expect(found(none)).toContain('noVisit o4')
-    expect(found(run(none, elena, { do: 'setHold', id: 'o4', hold: 'Material' }))).not.toContain('noVisit o4')
-    expect(found(run(none, elena, { do: 'planVisit', id: 'x', visit: { job: 'o4', day: '2026-06-20', time: null, people: ['ivan'], plan: '' } }))).not.toContain('noVisit o4')
+    const quiet = { ...none, tasks: none.tasks.filter((t) => t.job !== 'o4') }
+    expect(found(quiet)).toContain('plan o4')
+    expect(found(run(quiet, elena, { do: 'setHold', id: 'o4', hold: { why: 'material', note: '', check: '2026-06-18' } }))).not.toContain('plan o4')
+    expect(found(run(quiet, elena, { do: 'planVisit', id: 'x', visit: { job: 'o4', day: '2026-06-20', time: null, people: ['ivan'], plan: '' } }))).not.toContain('plan o4')
     // It has a visit from before the approval, and that one was only to look.
-    const approved = run(base, elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: '' })
-    expect(unplanned(approved, order(approved, 'o11'))).toBe(true)
+    const approved = run(base, elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: '', due: null })
+    expect(found(approved)).toContain('plan o11')
   })
   it('forgets the planned visits of a cancelled job, and keeps the reported ones', () => {
     const s = run(base, elena, { do: 'cancelOrder', id: 'o4' }, { do: 'cancelOrder', id: 'o2' })
@@ -265,13 +293,13 @@ describe('what waits for the owner', () => {
 
 describe('an estimate before the work', () => {
   const start = (s: State, id: string) => order(s, id).started
-  const approve: Action = { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis' }
+  const approve: Action = { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis', due: '2026-07-01' }
   const draft = (id: string, job: string, amount = 100): Action => ({ do: 'saveEstimate', id, estimate: { job, what: 'Prueba', amount, taxRate: 11.5 } })
   const send = (id: string): Action => ({ do: 'sendEstimate', id, day: today })
 
   it('holds the job until the client approves', () => {
     expect(phaseOf(order(base, 'o11'))).toBe('quote')
-    expect(clockOf(order(base, 'o11'), today)).toBeNull()
+    expect(lateBy(base, order(base, 'o11'), '2027-01-01')).toBe(0)
     expect(problem(base, marta, { do: 'setTask', id: 'o11-t0', done: true })).toBe('waiting')
     expect(problem(base, marta, { do: 'moveOrder', id: 'o11', to: 'review', day: today })).toBe('waiting')
     expect(problem(base, elena, { do: 'moveOrder', id: 'o11', to: 'done', day: today })).toBe('waiting')
@@ -281,16 +309,16 @@ describe('an estimate before the work', () => {
     expect(problem(base, marta, { ...visit, tasks: ['o11-t0'] })).toBe('waiting')
     expect(phaseOf(order(run(base, marta, { ...visit, tasks: [] }), 'o11'))).toBe('quote')
   })
-  it('starts the job and its clock on the day of the approval', () => {
+  it('starts the job on the day of the approval, with the date agreed then', () => {
     const s = run(base, elena, approve, approve)
     expect(start(s, 'o11')).toBe(today)
     expect(phaseOf(order(s, 'o11'))).toBe('todo')
-    expect(clockOf(order(s, 'o11'), today)).toMatchObject({ start: today, day: 0, days: 20, late: 0 })
+    expect(order(s, 'o11')).toMatchObject({ due: '2026-07-01', first: '2026-07-01' })
     expect(approvedOf(s, 'o11')).toBe(2480)
   })
   it('keeps waiting after a no, and takes another estimate', () => {
     const s = run(base, elena, { ...approve, answer: 'declined' })
-    expect(needsOf(s, today)).toContainEqual({ why: 'declined', job: 'o11' })
+    expect(needsOf(viewFor(s, elena), today)).toContainEqual({ why: 'declined', key: 'declined o11', job: 'o11', draft: false, by: '2026-07-01' })
     const again = run(s, elena, draft('n1', 'o11'), send('n1'))
     expect(again.estimates.at(-1)).toMatchObject({ number: 'E2026-003', sent: today, answer: null })
   })
@@ -331,7 +359,9 @@ describe('an estimate before the work', () => {
 })
 
 describe('who goes to the planned visits when the crew changes', () => {
-  const visit = (people: string[], day = today) => run(base, elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'ivan'] } }, { do: 'planVisit', id: 'pv', visit: { job: 'o1', day, time: null, people, plan: '' } })
+  // Written by hand: a visit planned now brings whoever goes into the crew, but an older one can have somebody from outside.
+  const planned = (s: State, people: string[], day = today): State => ({ ...s, visits: [...s.visits.filter((v) => v.id !== 'pv'), { id: 'pv', job: 'o1', day, time: null, people, plan: '', report: null, by: null, was: {} }] })
+  const visit = (people: string[], day = today) => planned(run(base, elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'ivan'] } }), people, day)
   const after = (s: State, crew: string[]) => run(s, elena, { do: 'editOrder', id: 'o1', set: { crew } }).visits.find((v) => v.id === 'pv')!.people
   it('follows the crew when all of it was going, or when nobody else is left', () => {
     expect(after(visit(['ivan', 'marta']), ['marta', 'noel'])).toEqual(['marta', 'noel'])
@@ -347,7 +377,7 @@ describe('who goes to the planned visits when the crew changes', () => {
     const three = run(base, elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'ivan', 'noel'] } }, { do: 'planVisit', id: 'pv', visit: { job: 'o1', day: today, time: null, people: ['ivan', 'marta'], plan: '' } })
     expect(after(three, ['marta', 'noel'])).toEqual(['marta'])
     // Somebody from outside the crew was going, and now joins it.
-    expect(after(run(three, elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'ivan', 'elena'] } }, { do: 'planVisit', id: 'pv', visit: { job: 'o1', day: today, time: null, people: ['marta', 'ivan', 'noel'], plan: '' } }), ['marta', 'elena', 'noel'])).toEqual(['noel', 'marta'])
+    expect(after(planned(run(three, elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'ivan', 'elena'] } }), ['marta', 'ivan', 'noel']), ['marta', 'elena', 'noel'])).toEqual(['noel', 'marta'])
     expect(after(visit(['elena']), ['marta'])).toEqual(['elena'])
     expect(after(visit(['ivan']), ['marta', 'ivan', 'noel'])).toEqual(['ivan'])
     expect(after(visit(['ivan', 'marta'], '2026-06-14'), ['noel'])).toEqual(['ivan', 'marta'])
@@ -357,6 +387,22 @@ describe('who goes to the planned visits when the crew changes', () => {
   it('keeps who goes when only the day or the hour of a visit changes', () => {
     const s = run(visit(['marta', 'ivan']), elena, { do: 'editOrder', id: 'o1', set: { crew: ['noel'] } }, { do: 'planVisit', id: 'pv', visit: { job: 'o1', day: today, time: '09:00', people: null, plan: '' } })
     expect(s.visits.find((v) => v.id === 'pv')).toMatchObject({ people: ['noel'], time: '09:00' })
+  })
+  it('tells whoever stays that the visit moved, and leaves nothing to see for whoever left', () => {
+    const plan = (time: string): Action => ({ do: 'planVisit', id: 'pv', visit: { job: 'o1', day: today, time, people: null, plan: '' } })
+    const was = (s: State) => s.visits.find((v) => v.id === 'pv')!.was
+    const knew = { day: today, time: null, place: null }
+    const s = run(visit(['marta', 'ivan']), elena, plan('09:00'))
+    expect(was(s)).toEqual({ marta: knew, ivan: knew })
+    const next = run(s, elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'noel'] } })
+    expect(next.visits.find((v) => v.id === 'pv')!.people).toEqual(['marta', 'noel'])
+    expect(was(next)).toEqual({ marta: knew })
+    expect(was(run(next, marta, { do: 'seeVisit', id: 'pv' }))).toEqual({})
+  })
+  it('does not hide from a manager who changes only the crew what they had not seen of their own visit', () => {
+    const dana = person('dana'), s = run(visit(['marta', 'dana']), elena, { do: 'editOrder', id: 'o1', set: { crew: ['marta', 'dana'] } }, { do: 'planVisit', id: 'pv', visit: { job: 'o1', day: today, time: '09:00', people: null, plan: '' } })
+    const next = run(s, dana, { do: 'editOrder', id: 'o1', set: { crew: ['dana', 'noel'] } }).visits.find((v) => v.id === 'pv')!
+    expect(next).toMatchObject({ people: ['dana', 'noel'], was: { dana: { day: today, time: null, place: null } } })
   })
 })
 
@@ -418,7 +464,7 @@ describe('moving a card', () => {
     expect(phaseOf(order(run(base, marta, { do: 'reportVisit', id: 'x', job: 'o3', day: '2026-06-08', people: ['marta'], report: 'Medidas', tasks: [] }), 'o3'))).toBe('todo'))
   it('does not begin with a visit reported on the day of the approval but before it, even when somebody corrects it', () => {
     const look: Action = { do: 'reportVisit', id: 'x', job: 'o11', day: today, people: ['marta'], report: 'Medidas', tasks: [] }
-    const s = run(run(base, marta, look), elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis' })
+    const s = run(run(base, marta, look), elena, { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis', due: '2026-07-01' })
     expect(order(s, 'o11')).toMatchObject({ started: today, begun: null })
     // The same report again after a lost answer, and then other words.
     const corrected = run(s, marta, look, { ...look, report: 'Medidas: 14 pies' })
@@ -428,18 +474,19 @@ describe('moving a card', () => {
     expect(order(run(corrected, marta, { ...look, tasks: ['o11-t0'] }), 'o11').begun).toBe(today)
   })
   it('says why the work is stopped, until it goes on or ends', () => {
-    const hold: Action = { do: 'setHold', id: 'o1', hold: 'Falta la lechada' }
+    const hold = { do: 'setHold', id: 'o1', hold: { why: 'material', note: 'Lechada', check: '2026-06-18' } } as const
+    const on = { hold: 'Lechada', holdWhy: 'material', holdCheck: '2026-06-18' }, off = { hold: '', holdWhy: null, holdCheck: null }
     const s = run(base, marta, hold, hold)
-    expect(order(s, 'o1').hold).toBe('Falta la lechada')
-    expect(wrote(base, s)).toEqual([{ code: 'hold', hold: 'Falta la lechada' }])
-    expect(order(run(s, marta, { ...hold, hold: '' }), 'o1').hold).toBe('')
-    expect(order(run(s, elena, move('o1', 'review')), 'o1').hold).toBe('Falta la lechada')
-    expect(order(run(s, elena, move('o1', 'done')), 'o1').hold).toBe('')
+    expect(order(s, 'o1')).toMatchObject(on)
+    expect(wrote(base, s)).toEqual([{ code: 'hold', hold: 'Lechada', why: 'material', check: '2026-06-18' }])
+    expect(order(run(s, marta, { ...hold, hold: null }), 'o1')).toMatchObject(off)
+    expect(order(run(s, elena, move('o1', 'review')), 'o1')).toMatchObject(on)
+    expect(order(run(s, elena, move('o1', 'done')), 'o1')).toMatchObject(off)
     expect(problem(base, marta, { ...hold, id: 'o2' })).toBe('gone')
     expect(problem(base, elena, { ...hold, id: 'o7' })).toBe('locked')
   })
-  it('puts the urgent ones first, then the nearest end date', () =>
-    expect(base.orders.filter((o) => o.stage === 'open').sort(byNeed).map((o) => o.id)).toEqual(['o1', 'o5', 'o4', 'o2', 'o3', 'o11', 'o12']))
+  it('puts the urgent ones first, then the nearest due date', () =>
+    expect(base.orders.filter((o) => o.stage === 'open').sort(byNeed).map((o) => o.id)).toEqual(['o1', 'o5', 'o4', 'o2', 'o11', 'o3', 'o12']))
 })
 
 describe('who does each task', () => {
@@ -459,7 +506,7 @@ describe('who does each task', () => {
   })
   it('lists what one person has to do', () => {
     expect(tasksFor(base, 'marta').map((t) => t.id)).toEqual(['o1-t3', 'o3-t0'])
-    expect(tasksFor(viewFor(base, ivan), 'ivan').map((t) => t.id)).toEqual(['o4-t0', 'o2-t1'])
+    expect(tasksFor(viewFor(base, ivan), 'ivan').map((t) => t.id)).toEqual(['o4-t0', 'o2-t1', 'd2'])
   })
 })
 
@@ -498,24 +545,24 @@ describe('the conversation and the history', () => {
   })
   it('writes everything about money for the owner alone', () => {
     const s = run(base, elena,
-      { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis' }, { do: 'undoAnswer', id: 'e2' }, { do: 'answerEstimate', id: 'e2', answer: 'declined', day: today, who: 'Luis' },
+      { do: 'answerEstimate', id: 'e2', answer: 'approved', day: today, who: 'Luis', due: '2026-07-02' }, { do: 'undoAnswer', id: 'e2' }, { do: 'answerEstimate', id: 'e2', answer: 'declined', day: today, who: 'Luis', due: '2026-07-01' },
       { do: 'saveEstimate', id: 'x', estimate: { job: 'o11', what: 'Otra', amount: 100, taxRate: null } }, { do: 'sendEstimate', id: 'x', day: today }, { do: 'sendEstimate', id: 'x', day: today },
       { do: 'sendInvoice', id: 'i4', day: today }, { do: 'sendInvoice', id: 'i4', day: today }, { do: 'voidInvoice', id: 'i4' }, { do: 'voidInvoice', id: 'i4' },
       { do: 'addPayment', id: 'p', payment: { invoice: 'i2', day: today, amount: 50, how: '' } }, { do: 'removePayment', id: 'p' }, { do: 'removePayment', id: 'p' })
     expect(wrote(base, s)).toEqual([
-      { code: 'answer', number: 'E2026-002', answer: 'approved' }, { code: 'moved', from: 'quote', to: 'todo' },
+      { code: 'answer', number: 'E2026-002', answer: 'approved' }, { code: 'due', from: '2026-07-01', to: '2026-07-02', why: null }, { code: 'moved', from: 'quote', to: 'todo' },
       { code: 'answer', number: 'E2026-002', answer: null }, { code: 'moved', from: 'todo', to: 'quote' },
       { code: 'answer', number: 'E2026-002', answer: 'declined' }, { code: 'estimate', number: 'E2026-003', total: 100 },
       { code: 'invoice', number: '2026-014', total: 898.8, void: false }, { code: 'invoice', number: '2026-014', total: 898.8, void: true },
       { code: 'payment', number: '2026-012', amount: 50, removed: false }, { code: 'payment', number: '2026-012', amount: 50, removed: true },
     ])
     const codes = viewFor(s, marta).notes.flatMap((n) => (n.data ? [n.data.code] : []))
-    expect(new Set(codes)).toEqual(new Set<Event['code']>(['created', 'moved', 'crew', 'hold', 'visit']))
+    expect(new Set(codes)).toEqual(new Set<Event['code']>(['created', 'moved', 'crew', 'hold', 'visit', 'due']))
     // Even a row that somehow lost its mark.
     expect(s.notes.map((n) => ({ ...n, private: false })).filter(forOwner).length).toBe(s.notes.filter((n) => n.data && ['answer', 'estimate', 'invoice', 'payment'].includes(n.data.code)).length)
   })
   it('begins with the order itself', () => {
-    const s = run(base, elena, { do: 'addOrder', id: 'n1', order: { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, days: null, crew: ['marta'], urgent: true, limit: 5, note: '', quote: false }, tasks: [] })
+    const s = run(base, elena, { do: 'addOrder', id: 'n1', order: { number: 'B-1', place: 'faro', title: 'Prueba', about: '', issued: today, due: null, crew: ['marta'], urgent: true, limit: 5, note: '', quote: false }, tasks: [] })
     expect(notesOf(s, 'n1')).toMatchObject([{ by: 'elena', at: now.at, data: { code: 'created' }, private: false }])
   })
 })
@@ -542,6 +589,12 @@ describe('files', () => {
     for (const job of ['o2', 'o8', 'nada', null]) expect(mayAdd(base, marta, { job, folder: 'plans', private: false })).toBe(false)
     for (const job of ['o2', 'o8', null]) expect(mayAdd(base, elena, { job, folder: 'contracts', private: true })).toBe(true)
     expect(mayAdd(base, elena, { job: 'nada', folder: 'plans', private: false })).toBe(false)
+  })
+  it('lets a manager add to any job, also a finished one, but never in private or for the business', () => {
+    const dana = person('dana')
+    for (const job of ['o1', 'o2', 'o8']) expect(mayAdd(base, dana, { job, folder: 'plans', private: false })).toBe(true)
+    for (const file of [{ job: null, folder: 'plans', private: false }, { job: 'o1', folder: 'plans', private: true }, { job: 'o1', folder: 'receipts', private: false }] as const) expect(mayAdd(base, dana, file)).toBe(false)
+    expect(viewFor(base, dana).files.map((f) => f.id)).toEqual(['f1', 'f4', 'f5', 'f6'])
   })
   it('guesses the folder by the words, and money counts before the ending', () => {
     const guess = (...names: string[]) => names.map(guessFolder)
