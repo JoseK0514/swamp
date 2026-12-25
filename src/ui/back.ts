@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 
 // Back closes what is open over the page, one at a time, and only then leaves the page.
 // Each open thing adds one step to the history with the same address, and Back takes that one.
+// The state of a step has `steps`, how many of ours are under it, and `place`, the name that ui/place.tsx gives to its page.
 
 interface Layer { leave: () => void; /** It will stay, to ask first or because it is saving. */ stays: () => boolean }
 const open: Layer[] = []
@@ -11,13 +12,13 @@ let page = ''
 let leaving = false
 
 /** How many of our steps are under the current place of the history. */
-const steps = () => (typeof history.state === 'number' ? history.state : 0)
+const steps = (): number => history.state?.steps ?? 0
 /** As many steps as open things. */
 function settle() {
   if (leaving) return
   if (steps() > open.length) { leaving = true; return history.go(open.length - steps()) }
   // In a frame without history, Back leaves the page, as always.
-  try { while (steps() < open.length) { page = location.href; history.pushState(steps() + 1, '') } } catch { /* nothing to do */ }
+  try { while (steps() < open.length) { page = location.href; history.pushState({ ...history.state, steps: steps() + 1 }, '') } } catch { /* nothing to do */ }
 }
 
 addEventListener('popstate', () => {

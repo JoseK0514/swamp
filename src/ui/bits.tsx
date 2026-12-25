@@ -10,6 +10,7 @@ import { addressOf, useLabels } from '../labels'
 import { useLang } from '../lang'
 import { cn } from '../lib/utils'
 import { useStore } from '../store'
+import { Flow } from './flow'
 
 // Small pieces that every screen shares. Buttons, menus, fields and dialogs come from src/components/ui.
 
@@ -47,10 +48,10 @@ export function Names({ ids }: { ids: string[] }) {
 export function MapLink({ place, short, className }: { place: SeenPlace; short?: boolean; className?: string }) {
   const { tx } = useLang()
   if (!place.address && !place.town) return null
-  return <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5', className)}><NavigationArrowIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{tx('Cómo llegar', 'Directions')}: {short ? place.address || place.town : addressOf(place)}</span></a>
+  return <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-3', className)}><NavigationArrowIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{tx('Cómo llegar', 'Directions')}: {short ? place.address || place.town : addressOf(place)}</span></a>
 }
 export const PhoneLink = ({ place, className }: { place: SeenPlace; className?: string }) => place.phone ? (
-  <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-2.5', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
+  <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-3', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
 ) : null
 
 /** How many photos of a report have not arrived. After a week nobody waits for them. */
@@ -119,6 +120,6 @@ export const Part = ({ title, count, action, children, className }: { title: Rea
     {children}
   </section>
 )
-/** A list whose rows share one white card. */
-export const Rows = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cn('divide-y divide-line overflow-clip rounded-lg border border-transparent bg-white shadow-card', className)}>{children}</div>
+/** A list whose rows share one white card. They open, close and slide when the list changes (ui/flow.tsx), so each one needs its key. */
+export const Rows = ({ children, className }: { children: ReactNode; className?: string }) => <Flow className={cn('rows overflow-clip rounded-lg border border-transparent bg-white shadow-card', className)}>{children}</Flow>
 export const Quiet = ({ children }: { children: ReactNode }) => <p className="rounded-lg bg-muted px-4 py-5 text-sm text-soft">{children}</p>

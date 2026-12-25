@@ -21,6 +21,8 @@ import type { Board as BoardOf } from '../ui/Board'
 import { Button, Choices, Field, Sheet, Tabs, Tick, useSave } from '../ui/kit'
 import { late, Late } from '../ui/Late'
 import { PhaseMark, TaskCount, TaskRing } from '../ui/Mark'
+import { BackLink } from '../ui/place'
+import { WaitBoard } from '../ui/Waiting'
 
 const GOALS: Goal[] = ['todo', 'working', 'review', 'done']
 export const search = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -224,7 +226,7 @@ function SomeJobs({ only }: { only: Only }) {
   const ids = jobsOf(view, today, only), jobs = view.orders.filter((o) => ids.includes(o.id)).sort(byNeed)
   return (
     <>
-      <Bar title={<Base asChild variant="ghost" className="-ml-3 text-soft"><a href="#jobs"><ArrowLeftIcon aria-hidden="true" />{tx('Todos los trabajos', 'All jobs')}</a></Base>} />
+      <Bar title={<Base asChild variant="ghost" className="-ml-3 text-soft"><BackLink to="jobs"><ArrowLeftIcon aria-hidden="true" />{tx('Todos los trabajos', 'All jobs')}</BackLink></Base>} />
       <div className="max-w-3xl px-4 py-6 md:px-6">
         <h1 className="mb-4">{names[only]} <span className="font-normal text-soft tabular-nums">{jobs.length || ''}</span></h1>
         {jobs.length ? <Rows>{jobs.map((o) => <JobRow key={o.id} job={o} />)}</Rows> : <Quiet>{tx('Ya no queda ninguno.', 'None left.')}</Quiet>}
@@ -239,7 +241,7 @@ export function Jobs({ only }: { only?: string }) {
   return some && mayOpen(view.me, some) ? <SomeJobs only={some} /> : <AllJobs />
 }
 
-const remembered = () => { try { return localStorage.getItem('jobs') === 'list' } catch { return false } }
+export const remembered = () => { try { return localStorage.getItem('jobs') === 'list' } catch { return false } }
 function AllJobs() {
   const { view, today } = useStore()
   const { tx } = useLang()
@@ -269,7 +271,7 @@ function AllJobs() {
   useEffect(() => { if (old) { older.current?.scrollIntoView({ block: 'center' }); older.current?.focus({ preventScroll: true }) } }, [old])
   const workers = all ? view.people.filter((p) => view.orders.some((o) => o.crew.includes(p.id))) : []
   return (
-    <div className="flex min-h-full flex-col">
+    <div data-page className="flex min-h-full flex-col">
       <Bar title={<h1>{all ? tx('Trabajos', 'Jobs') : tx('Mis trabajos', 'My jobs')}</h1>}>
         <div className="hidden lg:block"><Tabs label={tx('Vista', 'View')} value={list ? 'list' : 'board'} onChange={choose} items={[{ value: 'board', label: tx('Tablero', 'Board') }, { value: 'list', label: tx('Lista', 'List') }]} /></div>
         {mayAdd && <NewButton onJob={() => setAdding(true)} />}
@@ -284,7 +286,7 @@ function AllJobs() {
         <div className="grid grow place-content-center justify-items-center gap-4 px-6 py-20 text-center"><PhaseMark phase="working" className="size-12 text-brand" /><div><h2 className="text-base">{mayAdd ? tx('Crea tu primer trabajo', 'Create your first job') : tx('Todavía no tienes trabajos', 'You have no jobs yet')}</h2><p className="mt-1 max-w-sm text-soft">{mayAdd ? tx('Escribe qué hay que hacer y dónde. Lo demás puede esperar.', 'Write what needs doing and where. The rest can wait.') : tx('Aparecen aquí cuando te asignan a uno.', 'They show up here when you’re assigned to one.')}</p></div>{mayAdd && <Button look="main" icon="plus" onClick={() => setAdding(true)}>{tx('Trabajo nuevo', 'New job')}</Button>}</div>
       ) : (
         <>
-          {board ? <div className="flex min-h-0 grow flex-col"><Late><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
+          {board ? <div className="flex min-h-0 grow flex-col"><Late wait={WaitBoard}><Board label={tx('Trabajos por estado', 'Jobs by status')} onMove={(id, to) => move(id, to as Phase)} onOpen={(id) => { location.hash = `job-${id}` }} columns={PHASES.slice(0, 5).map((p) => ({ id: p, name: phase[p], mark: <PhaseMark phase={p} />, empty: filtered ? '' : empty[p], locked: p === 'quote' || (p === 'done' && !all), cards: at(p).filter(recent).map((job) => ({ id: job.id, name: job.title, job })), foot: p === 'done' && !at(p).every(recent) && <Button look="quiet" size="sm" className="self-start" onClick={seeOld}>{tx('Ver los anteriores', 'See older jobs')}<ArrowRightIcon aria-hidden="true" /></Button> }))} draw={(c) => <JobCard job={c.job} />} /></Late></div>
           : <div className="space-y-6 px-4 pt-5 pb-8 md:px-6">
             {groups.filter((g) => old || words || !closed(g.p)).map(({ p, jobs }) => <section key={p}><h2 ref={p === 'done' ? older : undefined} tabIndex={-1} className="mb-2 flex items-center gap-2 text-sm outline-none"><PhaseMark phase={p} />{phase[p]}<span className="font-normal text-soft tabular-nums">{jobs.length}</span></h2><Rows>{jobs.map((o) => <JobRow key={o.id} job={o} status={false} />)}</Rows></section>)}
             {!old && !words && groups.some((g) => closed(g.p)) && <Button look="quiet" className="-ml-3 shrink whitespace-normal text-left" onClick={() => setOld(true)}>{all ? tx('Ver terminados y cancelados', 'Show done and cancelled jobs') : tx('Ver los terminados', 'Show done jobs')}<ArrowRightIcon aria-hidden="true" /></Button>}

@@ -101,9 +101,9 @@ export function JobSheet({ order, place = '', onClose }: { order?: CrewOrder & P
         </fieldset>}
         {!order && <Clash visit={{ ...visit, job: id, people: f.crew }} place={f.place} />}
         <Collapsible open={more} onOpenChange={setMore}>
-          <CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand"><CaretRightIcon aria-hidden="true" className="size-3.5 group-data-[state=open]:rotate-90" />{tx('Más detalles', 'More details')}</CollapsibleTrigger>
+          <CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 text-sm font-medium text-brand pointer-coarse:min-h-11"><CaretRightIcon aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />{tx('Más detalles', 'More details')}</CollapsibleTrigger>
           {/* Closed, its fields still count. One with something wrong opens it. */}
-          <CollapsibleContent forceMount onInvalidCapture={() => setMore(true)} className="space-y-5 pt-4 data-[state=closed]:hidden">
+          <CollapsibleContent forceMount onInvalidCapture={() => setMore(true)} className="space-y-5 pt-4">
             <Field label={tx('Detalles para el equipo', 'Details for the crew')} optional lines={3} maxLength={MAX.about} value={f.about} onChange={(e) => put({ about: e.target.value })} />
             {!order && <Field label={tx('Tareas, una por línea', 'Tasks, one per line')} optional lines={3} wrong={long ? tx(`La tarea ${long} pasa de ${MAX.task} letras.`, `Task ${long} is over ${MAX.task} characters.`) : lines.length > MAX.tasks && tx(`Escribe hasta ${MAX.tasks} tareas.`, `Write up to ${MAX.tasks} tasks.`)} value={tasks} onChange={(e) => setTasks(e.target.value)} />}
             <div className="grid gap-5 sm:grid-cols-2">

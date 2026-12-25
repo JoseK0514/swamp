@@ -130,7 +130,7 @@ async function call(company: string | null, path: string, init?: RequestInit, se
   } catch { return 'offline' }
 }
 
-export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => void) => ReactNode; waiting: (failed: boolean, retry: () => void) => ReactNode }) {
+export function LiveStore({ children, door, waiting }: { children: ReactNode; door: (enter: () => void) => ReactNode; waiting: (failed: boolean, retry: () => Promise<void>) => ReactNode }) {
   const [reply, draw] = useState<Reply | null>(null)
   const newest = useRef<Reply | null>(null)
   const setReply = useCallback((r: Reply | null) => { newest.current = r; draw(r) }, [])
@@ -154,7 +154,6 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
   const refresh = useCallback(async () => {
     if (changes.current.going) return void (changes.current.again = true)
     const mine = ++turn.current
-    setFailed(false)
     let r = await call(company.current, '/api/work')
     // Perhaps they only left the company that this phone remembers. Ids mean something else in the next one.
     if (r === 'signed-out' && company.current && mine === turn.current) {
@@ -163,7 +162,8 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
       r = await call(null, '/api/work')
       if (typeof r !== 'string') location.hash = 'today'
     }
-    if (receive(mine, r) === 'offline') setFailed(true)
+    // Until the answer comes, a page without a connection still says so, and its button works.
+    setFailed(receive(mine, r) === 'offline')
   }, [receive])
   useEffect(() => {
     void refresh()
@@ -232,6 +232,6 @@ export function LiveStore({ children, door, waiting }: { children: ReactNode; do
   useEffect(() => { try { if (reply) localStorage.setItem('inside', '1') } catch { /* Without storage it counts. */ } }, [reply])
 
   if (out) return door(() => { setOut(false); void refresh() })
-  if (!reply) return waiting(failed, () => void refresh())
+  if (!reply) return waiting(failed, refresh)
   return <Context value={{ today: reply.today, view: reply.view, ...rest }}>{children}</Context>
 }

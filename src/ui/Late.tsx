@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { useLang } from '../lang'
-import { Button } from './kit'
+import { Button } from './form'
 
 // Parts of the program that arrive when somebody opens them.
 
@@ -15,15 +15,14 @@ function reloaded() {
 }
 export const late = <T extends ComponentType<any>>(get: () => Promise<T>) => lazy(() => get().then((part) => ({ default: part }), (error) => { if (reloaded()) return new Promise<never>(() => {}); throw error }))
 
-const Say = ({ failed }: { failed?: boolean }) => {
+const Failed = () => {
   const { tx } = useLang()
-  return failed
-    ? <div role="alert" className="grid justify-items-start gap-4 px-4 py-6 md:px-6"><p>{tx('Esta página no llegó. Revisa tu conexión.', 'This page didn’t load. Check your connection.')}</p><Button look="main" onClick={() => location.reload()}>{tx('Intentar otra vez', 'Try again')}</Button></div>
-    : <p role="status" className="animate-in fade-in fill-mode-both delay-300 px-4 py-6 text-sm text-soft md:px-6">{tx('Abriendo', 'Opening')}</p>
+  return <div role="alert" className="grid justify-items-start gap-4 px-4 py-6 md:px-6"><p>{tx('Esta página no llegó. Revisa tu conexión.', 'This page didn’t load. Check your connection.')}</p><Button look="main" onClick={() => location.reload()}>{tx('Intentar otra vez', 'Try again')}</Button></div>
 }
-/** Give it a key that changes with the page, so that a page that failed does not hide the next one. */
-export class Late extends Component<{ children: ReactNode }, { failed: boolean }> {
+const Outline = ({ of: Shape }: { of: ComponentType<{ says?: string }> }) => <Shape says={useLang().tx('Abriendo', 'Opening')} />
+/** `wait` is the outline of what comes, from ui/Waiting.tsx. Give it a key that changes with the page, so that a page that failed does not hide the next one. */
+export class Late extends Component<{ wait: ComponentType<{ says?: string }>; children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError = () => ({ failed: true })
-  render = () => (this.state.failed ? <Say failed /> : <Suspense fallback={<Say />}>{this.props.children}</Suspense>)
+  render = () => (this.state.failed ? <Failed /> : <Suspense fallback={<Outline of={this.props.wait} />}>{this.props.children}</Suspense>)
 }

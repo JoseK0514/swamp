@@ -88,3 +88,25 @@ For small service companies anywhere in the United States. The mainland comes fi
 - Write copy in Spanish and English together with `tx(es, en)`. English is the default. Short, active and specific. An empty list says what to do next.
 - A link that covers a row is named by the job and its customer only. Status, dates and people sit beside the link.
 - The board loads on wide screens only, through `late` in `src/ui/Late.tsx`. Its `Late` shows a message if it cannot load.
+
+## Movement and waiting
+
+Everything that arrives, waits, changes or leaves uses one of these. Do not write another time, easing, spinner or keyframe in a screen.
+
+| State | Piece |
+| --- | --- |
+| The times and easings | The tokens in `src/styles.css`: `duration-quick`, `duration-move`, `duration-leave`, `ease-arrive`, `ease-leave`. A plain `transition-colors` already uses the quick one. |
+| A button works, or it worked | `Button`. Return the promise from `onClick`, and `true` in it shows a check for a moment. A form uses `busy` and `done`. It never changes its size. |
+| Something worked | `Done`, with `big` for a finished paper, a payment or an answer. A message has the small one already. The words say it too. |
+| Something is on its way | `WaitRows`, `WaitPaper`, `WaitJob`, `WaitBoard` or `WaitPage` in `src/ui/Waiting.tsx`, with `says` for a screen reader. They stay hidden for the first moment. When a page changes its shape, change its outline. |
+| A line, a notice or a part opens, closes or changes its height | `<Grow>{wrong && <p>…</p>}</Grow>` in `src/ui/flow.tsx`. It stays in its place, and only what is inside comes and goes. `show` brings it into view. |
+| Rows arrive, leave or change places | `Rows`, or `Flow` without the card. Each child needs its key. In a table, `Places` around the rows. |
+| A row changed in its place | `useSettle(value)` as its `ref`. |
+| A page arrives | Nothing to do: `App` has `data-page`. For what a tab or a filter shows, `className="arrive"` with a `key`. |
+| Going back | `src/ui/place.tsx` returns to the same height and the same row. A tab or a filter that has to be there too uses `useKept`. A link to the page above is a `BackLink`. |
+| A sheet, or one sheet after another | `Sheet` and `Frame`. Close it at once, without waiting: its picture leaves by itself. |
+| A message | `useSay` and `useAct`. In a sheet it has its own room over the buttons. Something else fixed at the bottom of the screen tells `useFloor`. |
+
+- Only opacity and place move. A height moves through `Grow` and `Flow` only. Nothing makes the next tap wait.
+- With less motion the state still shows, at once.
+- `src/ui/flow.tsx` and `src/ui/Waiting.tsx` know nothing of the store. The customer's page uses them, and it stays small.

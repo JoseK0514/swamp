@@ -33,7 +33,7 @@ export function More({ summary, children }: { summary: string; children: ReactNo
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <div className="flex flex-wrap items-center gap-x-3 text-sm"><CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 font-medium text-brand pointer-coarse:min-h-11"><CaretRightIcon aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />{tx('Más detalles', 'More details')}</CollapsibleTrigger>{!open && <span className="text-soft">{summary}</span>}</div>
-      <CollapsibleContent forceMount onInvalidCapture={() => setOpen(true)} className="pt-4 data-[state=closed]:hidden"><div className="grid gap-5 sm:grid-cols-2">{children}</div></CollapsibleContent>
+      <CollapsibleContent forceMount onInvalidCapture={() => setOpen(true)} className="pt-4"><div className="grid gap-5 sm:grid-cols-2">{children}</div></CollapsibleContent>
     </Collapsible>
   )
 }

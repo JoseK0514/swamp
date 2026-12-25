@@ -82,7 +82,7 @@ export function Activity({ job }: { job: string }) {
       <form className="mb-6 rounded-lg border border-input bg-white has-[textarea:focus-visible]:border-brand has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void send() }}>
         <Textarea aria-label={tx('Escribe un comentario', 'Write a comment')} placeholder={secret ? tx('Una nota que solo ven los dueños', 'A note only owners see') : tx('Escríbele al equipo', 'Write to the crew')} maxLength={MAX.comment} value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }} className="min-h-14 resize-none border-0 outline-none" />
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
-          {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft"><Switch checked={secret} onCheckedChange={(on) => write({ secret: on })} />{tx('Solo dueños', 'Owners only')}</label> : <span />}
+          {view.owner ? <label className="flex min-h-9 items-center gap-2 px-1 text-xs text-soft pointer-coarse:min-h-11"><Switch checked={secret} onCheckedChange={(on) => write({ secret: on })} />{tx('Solo dueños', 'Owners only')}</label> : <span />}
           <Base type="submit" size="icon-sm" disabled={!text.trim() || busy} aria-label={tx('Comentar', 'Send comment')}><ArrowUpIcon weight="bold" /></Base>
         </div>
       </form>

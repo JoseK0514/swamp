@@ -1,13 +1,16 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { ToastRoom, useFloor } from '@/components/ui/sonner'
 import type { Action } from '../domain/actions'
 import { useLabels, type Failure } from '../labels'
 import { useLang } from '../lang'
+import { cn } from '../lib/utils'
 import { useStore } from '../store'
 import { Face } from './bits'
 import { OnBack } from './back'
+import { from, Grow } from './flow'
 import { Button, useWrong, Wrong } from './form'
 
 export { Amount, Button, Choices, Fact, Facts, Field, Opened, Select } from './form'
@@ -21,7 +24,7 @@ export function People({ label, from, value, onChange, required, missing, about 
   const id = useId()
   const { wrong, clear, onInvalid } = useWrong(missing)
   return (
-    <fieldset className="relative" aria-describedby={wrong ? `${id}w` : undefined}>
+    <fieldset className="relative scroll-my-4" aria-describedby={wrong ? `${id}w` : undefined}>
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {/* Nobody chosen stops the form like any other empty field. */}
       {required && <input aria-hidden="true" tabIndex={-1} required value={value.join()} onChange={() => {}} onInvalid={onInvalid} className="sr-only" />}
@@ -41,7 +44,7 @@ export function Tabs<T extends string>({ label, items, value, onChange }: { labe
     <fieldset className="flex gap-x-5 overflow-x-auto [scrollbar-width:none] max-[19rem]:flex-wrap">
       <legend className="sr-only">{label}</legend>
       {items.map((i) => (
-        <label key={i.value} className="relative flex min-h-10 shrink-0 items-center gap-1.5 text-sm font-medium text-soft has-checked:text-ink has-checked:after:absolute has-checked:after:inset-x-0 has-checked:after:bottom-0 has-checked:after:border-b-2 has-checked:after:border-brand has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-brand hover:text-ink pointer-coarse:min-h-11"><input type="radio" name={name} className="sr-only" checked={i.value === value} onChange={() => onChange(i.value)} />{i.label}{i.count !== undefined && <span className="font-normal text-soft tabular-nums">{i.count}</span>}</label>
+        <label key={i.value} className="relative flex min-h-10 shrink-0 items-center gap-1.5 text-sm font-medium text-soft transition-colors after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-brand after:opacity-0 after:transition-opacity has-checked:text-ink has-checked:after:opacity-100 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-brand hover:text-ink pointer-coarse:min-h-11"><input type="radio" name={name} className="sr-only" checked={i.value === value} onChange={() => onChange(i.value)} />{i.label}{i.count !== undefined && <span className="font-normal text-soft tabular-nums">{i.count}</span>}</label>
       ))}
     </fieldset>
   )
@@ -51,7 +54,7 @@ export function Tabs<T extends string>({ label, items, value, onChange }: { labe
 let saving = 0
 
 /** The sheet that a shell shows now. `written`: somebody put something in it that is not saved. */
-interface Inside { frame: boolean; close: () => void; leave: () => void; written: boolean }
+interface Inside { frame: boolean; close: () => void; leave: () => void; written: boolean; /** How tall its content was. */ height?: number }
 const InShell = createContext<Inside | null>(null)
 
 /** The X, Escape and Back leave the same way. With something written, they ask first. While it saves, they wait. */
@@ -65,7 +68,7 @@ function Shell({ frame = false, children }: { frame?: boolean; children: ReactNo
     <>
       <OnBack leave={inside.leave} stays={() => inside.written || saving > 0} />
       <Dialog open onOpenChange={(open) => { if (!open) inside.leave() }}>
-        <DialogContent showCloseButton={false} aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className="top-auto bottom-0 max-w-none translate-y-0 gap-0 rounded-t-xl rounded-b-none border-transparent p-0 shadow-lift sm:top-1/2 sm:bottom-auto sm:max-w-xl sm:-translate-y-1/2 sm:rounded-xl"><InShell value={inside}>{children}</InShell></DialogContent>
+        <DialogContent data-sheet showCloseButton={false} aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className="top-auto bottom-0 max-w-none translate-y-0 gap-0 rounded-t-xl rounded-b-none border-transparent p-0 shadow-lift sm:top-1/2 sm:bottom-auto sm:max-w-xl sm:-translate-y-1/2 sm:rounded-xl"><InShell value={inside}>{children}</InShell></DialogContent>
       </Dialog>
       {asking && <Over><Sheet title={tx('¿Salir sin guardar?', 'Leave without saving?')} onClose={() => setAsking(false)} footer={<><Button onClick={() => setAsking(false)}>{tx('Seguir editando', 'Keep editing')}</Button><Button look="danger" onClick={() => inside.close()}>{tx('Salir sin guardar', 'Leave without saving')}</Button></>}>
         <p>{tx('Se pierde lo que no se guardó.', 'You’ll lose what isn’t saved.')}</p>
@@ -87,16 +90,28 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
   useEffect(() => { inside.close = onClose })
   // The next one in the same frame starts with nothing written.
   useEffect(() => { inside.written = false }, [inside])
+  const buttons = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null)
+  useFloor(buttons)
+  // It takes the place of the one before in the same frame, which can be shorter or longer.
+  const [second] = useState(() => inside.height !== undefined)
+  useLayoutEffect(() => {
+    const el = body.current!
+    if (inside.height !== undefined) from(el, inside.height)
+    const seen = new ResizeObserver(() => { inside.height = el.offsetHeight })
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [inside])
   useEffect(() => { if (written) inside.written = true }, [inside, written])
   return (
-    <form className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
+    <form className="flex max-h-[92dvh] min-w-0 flex-col overflow-y-auto rounded-[inherit]" onChange={() => { inside.written = true }} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2.5 pr-3 pl-5">
         <DialogTitle className="text-base leading-6">{title}</DialogTitle>
         <Button look="quiet" icon="close" aria-label={tx('Cerrar', 'Close')} onClick={() => inside.leave()} />
       </header>
       {/* With large text the buttons take several rows. The fields keep some room, and then the whole form scrolls. */}
-      <div className="min-h-24 grow space-y-5 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
-      <footer className="flex shrink-0 *:max-w-full *:[button]:h-auto *:[button]:min-h-9 *:[button]:whitespace-normal pointer-coarse:*:[button]:min-h-11 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{note && <p className="w-full pb-1 text-sm">{note}</p>}{footer}</footer>
+      <div ref={body} className={cn('min-h-24 grow space-y-5 overflow-y-auto overscroll-contain px-5 py-5', second && 'arrive')}>{children}{note && <p className="text-sm min-[19rem]:hidden">{note}</p>}</div>
+      <ToastRoom />
+      <footer ref={buttons} className="sticky bottom-0 flex bg-white shrink-0 *:max-w-full *:[button]:h-auto *:[button]:min-h-9 *:[button]:whitespace-normal pointer-coarse:*:[button]:min-h-11 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{note && <p className="w-full pb-1 text-sm max-[19rem]:hidden">{note}</p>}{footer}</footer>
     </form>
   )
 }
@@ -104,11 +119,11 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
 export const complete = (e: MouseEvent<HTMLButtonElement>) => e.currentTarget.form!.reportValidity()
 
 /** Each failure brings its words into view, also when the same one happens again. */
-function Trouble({ failure }: { failure: { why: Failure } }) {
+function Trouble({ failure }: { failure: { why: Failure } | null }) {
   const { problem } = useLabels()
   const at = useRef<HTMLParagraphElement>(null)
   useEffect(() => void at.current?.scrollIntoView({ block: 'nearest' }), [failure])
-  return <p ref={at} role="alert" className="scroll-my-5 text-sm font-medium text-bad">{problem[failure.why]}</p>
+  return <Grow show>{failure && <p ref={at} role="alert" className="scroll-my-5 text-sm font-medium text-bad">{problem[failure.why]}</p>}</Grow>
 }
 /** Sends actions one after the other and keeps the first problem in view. */
 export function useSave() {
@@ -129,7 +144,7 @@ export function useSave() {
     setBusy(false)
     return !found
   }
-  return { save, busy, trouble: failure && <Trouble failure={failure} /> }
+  return { save, busy, trouble: <Trouble failure={failure} /> }
 }
 
 /** For `from`: what a form showed, and each thing that it sends. An answer can get lost, so what is saved now may be something from here. */

@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { useLeave } from "@/ui/flow"
 import { XIcon } from "@phosphor-icons/react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
@@ -31,15 +32,18 @@ function DialogClose({
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 }
 
+// How both arrive and leave is in styles.css.
 function DialogOverlay({
   className,
+  ref,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
+      ref={useLeave(ref)}
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-ink/35 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        "fixed inset-0 z-50 bg-ink/35",
         className
       )}
       {...props}
@@ -70,7 +74,7 @@ function DialogContent(props: ContentProps) {
 
 // Drawn each time that it opens. These dialogs open from state, without a DialogTrigger, so Radix does not know where the focus was.
 // When it closes, the keyboard goes back to what opened it, or to the title of the page.
-function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, onCloseAutoFocus, ...props }: ContentProps) {
+function Panel({ className, children, ref, showCloseButton = true, onOpenAutoFocus, onCloseAutoFocus, ...props }: ContentProps) {
   const [from] = React.useState(() => {
     const el = opener(), below = inside(el, "dialog")
     // The button can go away before its dialog does. When it went first, the dialog itself has the focus and already has its opener.
@@ -79,9 +83,10 @@ function Panel({ className, children, showCloseButton = true, onOpenAutoFocus, o
   })
   return (
     <DialogPrimitive.Content
+      ref={useLeave(ref)}
       data-slot="dialog-content"
       className={cn(
-        "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+        "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg outline-none sm:max-w-lg",
         className
       )}
       onOpenAutoFocus={(e) => {

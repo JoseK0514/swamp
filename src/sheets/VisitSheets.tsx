@@ -186,9 +186,9 @@ export function ReportSheet({ job, visit, onClose }: { job: string; visit?: Visi
         <div role="status" className="space-y-1 text-sm">{finished && openLeft > 0 && <p>{openTasks(openLeft)}</p>}{finished && visitsLeft.length > 0 && <p>{openVisits(visitsLeft, false)}</p>}</div>
       </div>}
       <Collapsible open={more} onOpenChange={setMore}>
-        <CollapsibleTrigger className="group flex min-h-9 w-full flex-wrap items-center gap-x-3 py-1 text-left text-sm pointer-coarse:min-h-11"><span className="flex items-center gap-1.5 font-medium text-brand"><CaretRightIcon aria-hidden="true" className="size-3.5 group-data-[state=open]:rotate-90" />{tx('Más detalles', 'More details')}</span>{!more && <span className="text-soft first-letter:uppercase">{day === today ? tx('Hoy', 'Today') : day && full(day)}{!one && people.length > 0 && <>. <Names ids={people} /></>}</span>}</CollapsibleTrigger>
+        <CollapsibleTrigger className="group flex min-h-9 w-full flex-wrap items-center gap-x-3 py-1 text-left text-sm pointer-coarse:min-h-11"><span className="flex items-center gap-1.5 font-medium text-brand"><CaretRightIcon aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />{tx('Más detalles', 'More details')}</span>{!more && <span className="text-soft first-letter:uppercase">{day === today ? tx('Hoy', 'Today') : day && full(day)}{!one && people.length > 0 && <>. <Names ids={people} /></>}</span>}</CollapsibleTrigger>
         {/* Closed, its fields still count. One with something wrong opens it. */}
-        <CollapsibleContent forceMount onInvalidCapture={() => setMore(true)} className="space-y-5 pt-4 data-[state=closed]:hidden">
+        <CollapsibleContent forceMount onInvalidCapture={() => setMore(true)} className="space-y-5 pt-4">
           <Field label={tx('Día', 'Day')} type="date" required max={today} value={day} onChange={(e) => setDay(e.target.value)} />
           {!(one && people.length) && <People label={tx('Quién fue', 'Who went')} required missing={tx('Marca al menos a una persona.', 'Check at least one person.')} from={from} value={people} onChange={setPeople} />}
         </CollapsibleContent>

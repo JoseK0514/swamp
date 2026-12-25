@@ -9,6 +9,7 @@ import { OnBack } from '../ui/back'
 import { Button, Field, Opened } from '../ui/form'
 import { PrintButton } from '../ui/Paper'
 import { PaperDoc } from '../ui/PaperDoc'
+import { WaitCustomer } from '../ui/Waiting'
 
 type Answer = LinkAnswer['answer']
 const OWED = ['sent', 'partial', 'late'], ANSWERED = ['approved', 'changes', 'declined']
@@ -138,7 +139,7 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
               {owed && (paper!.howToPay ? <section className="rounded-lg bg-white p-5 shadow-card sm:px-8"><h2>{w.page.howToPay}</h2><p className="mt-1 text-base whitespace-pre-line">{paper!.howToPay}</p></section> : <p>{w.page.callToPay}</p>)}
               {callNow && call}
             </div>
-          ) : <Opening words={w.page.opening} />}
+          ) : <WaitCustomer says={w.page.opening} />}
           {paper && b && <>
             <PaperDoc paper={paper} />
             <div className={`flex flex-wrap gap-2 print:hidden ${callNow ? '' : 'max-sm:*:grow'}`}>{!callNow && call}<PrintButton paper={paper} lang={lang} look={paper.kind === 'estimate' ? 'quiet' : 'main'} className={callNow && paper.kind === 'estimate' ? `-ml-3.5 ${TALL}` : TALL} /></div>
@@ -169,11 +170,4 @@ export function CustomerPage({ store, paperKey }: { store: PaperStore; paperKey:
       </div>
     </Speak>
   )
-}
-
-/** Only when it takes a while, so a fast page does not blink. */
-function Opening({ words }: { words: string }) {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => { const wait = setTimeout(() => setSlow(true), 300); return () => clearTimeout(wait) }, [])
-  return <p role="status" className="text-soft">{slow && words}</p>
 }

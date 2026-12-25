@@ -1,11 +1,11 @@
 import { AddressBookIcon, CalendarBlankIcon, CaretUpDownIcon, CheckIcon, CheckSquareIcon, CurrencyDollarIcon, FileIcon, GearSixIcon, KanbanIcon, SignOutIcon, SunHorizonIcon, TranslateIcon, type Icon as Picture } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { Button as Base } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Toaster } from '@/components/ui/sonner'
+import { Toaster, useFloor } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { runs, type Task } from './domain/types'
 import { phaseOf } from './domain/work'
@@ -14,7 +14,7 @@ import { addressOf, useLabels } from './labels'
 import { useLang } from './lang'
 import { Customers, CustomerSheet } from './screens/Customers'
 import { JobPage } from './screens/job/JobPage'
-import { Jobs, search } from './screens/Jobs'
+import { Jobs, remembered, search } from './screens/Jobs'
 import { Money } from './screens/Money'
 import { Schedule } from './screens/Schedule'
 import { Settings } from './screens/Settings'
@@ -27,19 +27,10 @@ import { goTo, OnBack } from './ui/back'
 import { Icon } from './ui/Icon'
 import { Button } from './ui/kit'
 import { Logo, PhaseMark } from './ui/Mark'
+import { leftBy, useScreen } from './ui/place'
+import { FRAME, WaitFrame, WaitJob, WaitPage } from './ui/Waiting'
 
 // The frame follows Dashboard Shell, 21st.dev/@isaiahbjork/components/app-dashboard-shell: a side bar on a wide screen, a bar near the thumb on a phone.
-
-function useScreen() {
-  const read = () => location.hash.slice(1) || 'today'
-  const [screen, setScreen] = useState(read)
-  useEffect(() => {
-    const go = () => { setScreen(read()); document.getElementById('main')?.scrollTo(0, 0); scrollTo(0, 0) }
-    addEventListener('hashchange', go)
-    return () => removeEventListener('hashchange', go)
-  }, [])
-  return screen
-}
 
 /** The example says what it is, and lets anyone look at it as another person. */
 function DemoBar() {
@@ -138,8 +129,9 @@ function Company({ small }: { small?: boolean }) {
 function Frame() {
   const { view } = useStore()
   const { tx } = useLang()
-  const screen = useScreen()
-  const main = useRef<HTMLElement>(null)
+  const now = useScreen(), { screen } = now
+  const main = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null)
+  useFloor(bar)
   const first = useRef(true)
   const [finding, setFinding] = useState(false)
   const [customer, setCustomer] = useState<string | null>(null)
@@ -151,8 +143,10 @@ function Frame() {
     toast.dismiss()
     const title = main.current?.querySelector('h1')
     title?.setAttribute('tabindex', '-1')
-    title?.focus({ preventScroll: true })
-  }, [screen])
+    // Back in a list, it goes to the row that was opened.
+    const at = (now.back && leftBy()) || title
+    at?.focus({ preventScroll: true })
+  }, [now])
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); /* A key held down repeats itself. Over an open sheet it would leave the page and what is written there. */ if (!e.repeat) setFinding((on) => !on && !document.querySelector('[role=dialog][data-state=open]')) } }
     addEventListener('keydown', key)
@@ -174,11 +168,11 @@ function Frame() {
   useEffect(() => { document.title = title; return () => { document.title = 'NEVORA Field' } }, [title])
   const who = `${view.companyId} ${view.me.id}`
   return (
-    <div className="flex min-h-dvh flex-col md:h-dvh md:overflow-hidden">
+    <div className={FRAME.page}>
       {DEMO && <DemoBar />}
-      <div className="flex min-h-0 grow flex-col md:grid md:grid-cols-[14.5rem_minmax(0,1fr)]">
-        <div className="flex h-13 shrink-0 items-center justify-between gap-2 bg-white px-2 md:hidden"><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
-        <div className="hidden min-h-0 flex-col gap-1 overflow-y-auto p-3 md:flex">
+      <div className={FRAME.grid}>
+        <div className={FRAME.top}><Company small /><span className="flex shrink-0"><Button look="quiet" icon="search" aria-label={tx('Buscar', 'Search')} onClick={() => setFinding(true)} /><Account small /></span></div>
+        <div className={FRAME.side}>
           <Company />
           <button type="button" onClick={() => setFinding(true)} className="mt-2 mb-3 flex h-9 items-center gap-2 rounded-md border border-transparent bg-white px-2.5 text-sm text-soft shadow-card hover:text-ink"><Icon name="search" />{tx('Buscar', 'Search')}<kbd className="ml-auto font-sans text-xs">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
           <nav aria-label={tx('Secciones', 'Sections')} className="flex flex-col gap-0.5">
@@ -186,13 +180,14 @@ function Frame() {
           </nav>
           <div className="mt-auto"><Account /></div>
         </div>
-        <main id="main" ref={main} className="relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card">
-          {job ? <JobPage key={`${job} ${view.me.role}`} id={job} paper={paper} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}
+        <main id="main" ref={main} className={FRAME.main}>
+          {/* Each page arrives, and its bar only changes its words (styles.css). */}
+          <div key={job ? `job ${job}` : only ? screen : here} data-page data-returning={now.back || undefined} className="contents">{job ? <JobPage key={`${job} ${view.me.role}`} id={job} paper={paper} /> : here === 'jobs' ? <Jobs only={only} /> : here === 'schedule' ? <Schedule /> : here === 'money' ? <Money /> : here === 'customers' ? <Customers /> : here === 'settings' ? <Settings key={view.companyId} /> : <Today key={who} />}</div>
         </main>
       </div>
       {/* Each place is as wide as its word. The words grow with the person's text size until the bar is full. */}
-      <nav aria-label={tx('Secciones', 'Sections')} className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className="grid min-h-15 flex-1 place-content-center justify-items-center gap-0.5 text-[min(0.75rem,5vw)] font-medium text-soft -outline-offset-2 aria-[current]:text-brand"><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="whitespace-nowrap px-0.5">{name}</span></a>)}
+      <nav ref={bar} aria-label={tx('Secciones', 'Sections')} className={FRAME.bar}>
+        {places.filter(([to]) => to !== 'settings').map(([to, name, Shape]) => <a key={to} href={`#${to}`} aria-current={here === to ? 'page' : undefined} className={`${FRAME.place} text-soft -outline-offset-2 transition-colors aria-[current]:text-brand`}><Shape aria-hidden="true" weight={here === to ? 'fill' : 'regular'} className="size-6" /><span className="whitespace-nowrap px-0.5">{name}</span></a>)}
       </nav>
       <Finder open={finding} onClose={() => setFinding(false)} onCustomer={setCustomer} onTodo={setTodo} />
       {todo && <TodoSheet key={todo.id} todo={todo} onClose={() => setTodo(null)} />}
@@ -202,9 +197,15 @@ function Frame() {
   )
 }
 
-function Waiting({ failed, retry }: { failed: boolean; retry: () => void }) {
+/** Somebody of the company was here before, so the app is what comes. Anybody else may have to sign in first. */
+const known = () => { try { return localStorage.getItem('inside') !== null } catch { return false } }
+function Waiting({ failed, retry }: { failed: boolean; retry: () => Promise<void> }) {
   const { tx } = useLang()
-  return <main className="grid min-h-dvh place-content-center justify-items-center gap-4 p-4"><Logo className="size-10" /><p role="status" className="text-soft">{failed ? tx('Sin conexión.', 'No connection.') : tx('Abriendo tus trabajos', 'Opening your jobs')}</p>{failed && <Button look="main" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button>}</main>
+  const says = tx('Abriendo tus trabajos', 'Opening your jobs'), at = location.hash.slice(1)
+  // The outline of the HTML was already there. This one goes on from the same moment.
+  const [since] = useState(() => ({ '--since': `${-Math.round(performance.now())}ms` }) as CSSProperties)
+  if (!failed && known()) return <WaitFrame style={since}>{at.startsWith('job-') ? <WaitJob says={says} /> : <WaitPage says={says} board={at === 'jobs' && !remembered()} />}</WaitFrame>
+  return <main className="grid min-h-dvh place-content-center justify-items-center gap-4 p-4"><Logo className="size-10" /><p role="status" className={failed ? 'arrive text-soft' : 'wait text-soft'}>{failed ? tx('Sin conexión.', 'No connection.') : says}</p>{failed && <Button look="main" onClick={retry}>{tx('Intentar otra vez', 'Try again')}</Button>}</main>
 }
 
 /** The example also shows what a customer sees, in place of the app. */

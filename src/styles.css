@@ -51,8 +51,23 @@
   --radius-xl: 0.875rem;
   --shadow-card: 0 0 0 1px oklch(0.25 0.02 165 / 0.07), 0 1px 2px oklch(0.25 0.02 165 / 0.06);
   --shadow-lift: 0 0 0 1px oklch(0.25 0.02 165 / 0.08), 0 12px 28px -8px oklch(0.25 0.02 165 / 0.28);
+  --transition-duration-quick: var(--quick);
+  --transition-duration-move: var(--move);
+  --transition-duration-leave: var(--leave);
+  --ease-arrive: var(--arriving);
+  --ease-leave: var(--leaving);
+  --default-transition-duration: var(--quick);
+  --default-transition-timing-function: var(--arriving);
 }
 :root {
+  /* The only times and easings of the app. `--big` is for a big confirmation and `--wait` for how long an outline stays hidden. */
+  --quick: 120ms;
+  --move: 220ms;
+  --leave: 160ms;
+  --big: 460ms;
+  --wait: 250ms;
+  --arriving: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --leaving: cubic-bezier(0.4, 0, 0.9, 0.6);
   --canvas: oklch(0.962 0.004 165);
   --background: #fff;
   --foreground: oklch(0.225 0.014 165);
@@ -85,7 +100,53 @@
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   h1:focus { outline: none; }
 }
-@media screen and (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
+@layer components {
+  /* Arrives: a page, the content of a tab, a message. The bar of a page stays where it is and only its words change. */
+  .arrive, [data-page] > :not(header, [data-page]) { animation: arrive var(--move) var(--arriving) backwards; }
+  [data-page] > header > *, [data-returning] > :not(header, [data-page]) { animation: appear var(--move) var(--arriving) backwards; }
+
+  [data-slot='dialog-overlay'] { animation: appear var(--move) var(--arriving); }
+  [data-slot='dialog-content'] { animation: panel-in var(--move) var(--arriving); }
+  [data-slot='dialog-overlay'][data-state='closed'] { animation: fade var(--leave) var(--leaving) forwards; }
+  [data-slot='dialog-content'][data-state='closed'] { animation: panel-out var(--leave) var(--leaving) forwards; }
+  /* On a phone a sheet comes from the thumb and goes back there. */
+  @media (width < 40rem) {
+    [data-sheet] { animation-name: sheet-in; }
+    [data-sheet][data-state='closed'] { animation-name: sheet-out; }
+  }
+
+  /* ui/flow.tsx. Without `flow-root` the gaps above and below a closed box would become one. */
+  .grow-box { display: flow-root; }
+  [data-moving] { overflow: clip; transition: height var(--move) var(--arriving), margin-top var(--move) var(--arriving), opacity var(--move) var(--arriving); }
+  [data-moving='out'] { transition-duration: var(--leave); transition-timing-function: var(--leaving); }
+  [data-sliding] { background: var(--background); transition: translate var(--move) var(--arriving); }
+  /* The line between two rows takes no room, so a row that leaves takes nothing else with it. */
+  .rows > .grow-box:not(:first-child) > * { border-top: 1px solid var(--border); margin-top: -1px; }
+  [data-settle] { animation: settle calc(var(--big) * 2) linear; }
+
+  .done > * { animation: draw var(--move) var(--arriving) backwards; }
+  .done > circle + path { animation-duration: var(--leave); animation-delay: var(--leave); }
+  .done[data-big] > * { animation-duration: 300ms; }
+  .done[data-big] > circle + path { animation-duration: var(--move); animation-delay: 240ms; }
+
+  /* The outline of something that is on its way (ui/Waiting.tsx). `--since` is what already passed when the page itself was opening. */
+  .wait { animation: appear var(--move) var(--arriving) both, breathe 1.1s ease-in-out infinite alternate; animation-delay: calc(var(--wait) + var(--since, 0ms)), calc(var(--wait) + var(--move) + 400ms + var(--since, 0ms)); }
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes fade { to { opacity: 0; } }
+@keyframes panel-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
+@keyframes panel-out { to { opacity: 0; transform: translateY(4px) scale(0.985); } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+@keyframes settle { 0%, 40% { background-color: var(--brand-wash); } }
+@keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes breathe { to { opacity: 0.55; } }
+/* The state still shows, at once. An outline keeps its delay. */
+@media screen and (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  .done > * { animation-delay: 0s !important; }
+}
 /* With the colors of the person, a background says nothing. These marks say what is chosen. */
 @media (forced-colors: active) {
   [cmdk-item] { outline: none; }
@@ -138,8 +199,16 @@
 /* The answers stay in view under the paper, so the keyboard does not lose its place behind them. */
 html:has(.answers) { scroll-padding-bottom: 9rem; }
 
-/* The live site refuses the styles that the dialogs write by themselves, so this one stops the page behind. */
+/* The live site refuses the styles that the dialogs write by themselves, so this one stops the page behind.
+   The room of the scroll bar is always there, so nothing moves sideways when the bar comes or goes. On a wide screen the app scrolls inside #main. */
 body[data-scroll-locked] { overflow: hidden; }
+html body[data-scroll-locked] { margin-right: 0 !important; }
+#main { scrollbar-gutter: stable; }
+@media screen { html:not(:has(#main)) { scrollbar-gutter: stable; } }
+@media screen and (width < 48rem) { html { scrollbar-gutter: stable; } }
+/* The messages move like everything else. */
+[data-sonner-toaster] { transition: bottom var(--move) var(--arriving); }
+[data-sonner-toaster] [data-sonner-toast] { transition-duration: var(--move); transition-timing-function: var(--arriving); }
 /* The page has no margin, so the browser's own title and address find no room. */
 @page paper { size: letter; margin: 0; }
 @media print {

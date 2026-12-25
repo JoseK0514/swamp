@@ -29,10 +29,10 @@ function Row({ file }: { file: Stored }) {
     <div className="flex items-center gap-3 py-2 pr-2 pl-3">
       {isPicture(file.type) ? <img src={fileUrl(file.id)} alt="" loading="lazy" className="size-9 rounded-sm object-cover outline outline-1 -outline-offset-1 outline-black/10" /> : <Shape aria-hidden="true" weight="duotone" className={cn('mx-0.5 size-7 shrink-0', tone)} />}
       <div className="min-w-0 grow">
-        <a href={fileUrl(file.id)} target="_blank" rel="noreferrer" title={`${file.name}, ${sizeOf(file.size)}`} className="block truncate text-sm font-medium hover:underline">{file.name}</a>
+        <a href={fileUrl(file.id)} target="_blank" rel="noreferrer" title={`${file.name}, ${sizeOf(file.size)}`} className="relative block text-sm font-medium after:absolute after:inset-x-0 after:-top-2 after:-bottom-4 hover:underline"><span className="block truncate">{file.name}</span></a>
         <p className="text-xs text-soft">{folder[file.folder]}, {when(file.at)}</p>
         {view.owner && <DropdownMenu>
-          <DropdownMenuTrigger asChild><button type="button" aria-label={`${sees}. ${tx('Cambiar quién lo ve', 'Change who sees it')}`} className="flex min-h-6 items-center gap-1 text-xs hover:underline pointer-coarse:min-h-10">{file.private && <LockSimpleIcon aria-hidden="true" className="size-3.5 text-soft" />}{sees}<CaretDownIcon aria-hidden="true" className="size-3 text-soft" /></button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><button type="button" aria-label={`${sees}. ${tx('Cambiar quién lo ve', 'Change who sees it')}`} className="flex min-h-6 items-center gap-1 text-xs hover:underline pointer-coarse:min-h-11">{file.private && <LockSimpleIcon aria-hidden="true" className="size-3.5 text-soft" />}{sees}<CaretDownIcon aria-hidden="true" className="size-3 text-soft" /></button></DropdownMenuTrigger>
           <DropdownMenuContent align="start"><DropdownMenuRadioGroup value={file.private ? 'owners' : 'crew'} onValueChange={(to) => void act({ do: 'editFile', id: file.id, set: { private: to === 'owners' } })}><DropdownMenuRadioItem value="owners">{who.owners}</DropdownMenuRadioItem><DropdownMenuRadioItem value="crew">{who.crew}</DropdownMenuRadioItem></DropdownMenuRadioGroup></DropdownMenuContent>
         </DropdownMenu>}
       </div>
