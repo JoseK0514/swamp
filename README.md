@@ -52,8 +52,9 @@ GitHub runs the type check and the last three rows on every push and pull reques
 - After an approval, another estimate either replaces the approved price or adds extra work. The owner chooses.
 - An estimate can ask for a deposit. It is an invoice of its own, and the next invoice for the work subtracts it.
 - Invoices have their own numbers, such as 2026-001. The job shows how much is left to pay. A finished job stays in To bill until all of it is billed, or the owner says that nothing is left.
-- When a customer stops after paying a part, Cancel job (or Close with what was paid, on the invoice) keeps the payments and asks for nothing more. The owner can record money that went back, and the customer's link says both.
-- In Settings, an owner downloads one zip with lists for Excel: customers, jobs, estimates, invoices, tax, and payments and refunds. It is of this year, last year or everything. Pictures and files are not in it.
+- When a customer stops after paying a part, Cancel job (or Close with what was paid, on the invoice) keeps the payments and asks for nothing more. The owner can record money that went back, and the customer's link says both. When a payment that a later invoice already subtracted goes away, as with a check that bounced, the job says how much is missing.
+- In Settings, an owner downloads one zip with lists for Excel: customers, jobs, estimates, invoices, tax, and payments and refunds. It is of this year, last year or everything. Pictures and files are not in it. Estimates, invoices, tax and payments keep the customer and the job as they were on the paper, and the last column has the customer's name of today.
+- History in Money has the paid, closed and voided invoices, each with what the company kept of it.
 - Estimates and invoices print from the browser, or save as PDF, in the language of the customer. A finished one keeps the name, address and words of its day.
 
 ## Prepare a database
