@@ -126,7 +126,7 @@ export function Select({ label, missing, className = '', children, onChange, ...
   return (
     <div data-field className={`min-w-0 scroll-my-4 ${className}`}>
       <Label htmlFor={id} className="mb-1.5">{label}</Label>
-      <span className="relative block"><select id={id} {...rest} onInvalid={onInvalid} onChange={(e) => { clear(); onChange?.(e) }} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `${id}w` : undefined} className="h-10 w-full appearance-none truncate rounded-md border border-input bg-white pr-9 pl-3 text-base aria-invalid:border-destructive md:h-9 md:text-sm pointer-coarse:min-h-11">{children}</select><CaretUpDownIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-soft" /></span>
+      <span className="relative block"><select id={id} {...rest} onInvalid={onInvalid} onChange={(e) => { clear(); onChange?.(e) }} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `${id}w` : undefined} className="h-10 w-full appearance-none truncate rounded-md border border-input bg-white pr-9 pl-3 text-base max-[19rem]:pr-7 max-[19rem]:pl-2 max-[19rem]:text-sm aria-invalid:border-destructive md:h-9 md:text-sm pointer-coarse:min-h-11">{children}</select><CaretUpDownIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-soft" /></span>
       <Wrong id={`${id}w`}>{wrong}</Wrong>
     </div>
   )

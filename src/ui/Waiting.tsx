@@ -62,7 +62,7 @@ export const WaitPaper = ({ says }: { says?: string }) => (
   <Waits says={says}><div className="paper [--ink:var(--border)]!">
     <header><div><p className="company"><Big className="w-44" /></p><Said className="w-40" /><div className="sm:hidden"><Said className="w-32" /></div><Said className="w-28" /></div><p className="number sm:*:justify-end"><Said className="w-16" /><strong className="sm:*:justify-end"><Big className="w-24" /></strong></p></header>
     <dl><div className="wide">{['w-14', 'w-36', 'w-24', 'w-44'].map((w) => <Said key={w} className={w} />)}</div><div className="wide"><Said className="w-16" /><Said className="w-32" /></div>{['w-10', 'w-16'].map((w) => <div key={w}><Said className={w} /><Said className="w-24" /></div>)}</dl>
-    <table><thead><tr><th><Said className="w-20" /></th><th><Said end className="w-10" /></th></tr></thead><tbody><tr><td><Said className="w-40" /><Said className="w-28" /></td><td><Said end className="w-16" /></td></tr></tbody><tbody className="sums"><tr className="total"><th><Said className="w-12" /></th><td><Said end className="w-20" /></td></tr></tbody></table>
+    <table><thead><tr><th><Said className="w-20" /></th><th><Said end className="w-10" /></th></tr></thead><tbody><tr><td><Said className="w-40" /><Said className="w-28" /></td><td><Said end className="w-16" /></td></tr></tbody><tbody className="sums"><tr><th><Said className="w-20" /></th><td><Said end className="w-14" /></td></tr><tr className="total"><th><Said className="w-12" /></th><td><Said end className="w-20" /></td></tr></tbody></table>
   </div></Waits>
 )
 /** The customer's page before its paper: the sentence that says where it stands, and the paper. */
@@ -70,13 +70,13 @@ export const WaitCustomer = ({ says }: { says?: string }) => <><Waits says={says
 /** The company and the number, in the bar over them. */
 export const WaitCompany = () => <Waits><Words line="h-[1.375rem]" className="w-32" /><Words className="w-28" /></Waits>
 
-/** The classes of the frame of the app (App.tsx), so its outline is the same one. */
+/** The classes of the frame of the app (App.tsx), so its outline is the same one. On a phone, a message has room under the last thing of a page. */
 export const FRAME = {
   page: 'flex min-h-dvh flex-col md:h-dvh md:overflow-hidden',
   grid: 'flex min-h-0 grow flex-col md:grid md:grid-cols-[14.5rem_minmax(0,1fr)]',
   top: 'flex min-h-13 shrink-0 items-center justify-between gap-2 bg-white px-2 md:hidden',
   side: 'hidden min-h-0 flex-col gap-1 overflow-y-auto p-3 md:flex',
-  main: 'relative min-w-0 grow bg-white pb-20 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card',
+  main: 'relative min-w-0 grow bg-white pb-36 md:my-2 md:mr-2 md:overflow-y-auto md:rounded-xl md:border md:border-transparent md:pb-0 md:shadow-card',
   bar: 'fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden',
   place: 'grid min-h-15 flex-1 place-content-center justify-items-center gap-0.5 text-[min(0.75rem,5vw)] font-medium',
 }

@@ -46,8 +46,8 @@ function DemoBar() {
   return (
     <div className="flex h-9 shrink-0 items-center justify-center gap-x-3 bg-ink px-4 text-xs text-white">
       <span className="min-w-0 leading-tight max-[19rem]:hidden">{tx('Datos inventados', 'Made-up data')}</span>
-      <label className="flex items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
-        <select className="h-7 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={asCustomer ? 'customer' : view.me.id} onChange={(e) => see(e.target.value)}>
+      <label className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">{tx('Ver como', 'View as')}
+        <select className="h-7 min-w-0 rounded-sm bg-white/15 px-1.5 font-medium *:text-ink focus-visible:outline-white" value={asCustomer ? 'customer' : view.me.id} onChange={(e) => see(e.target.value)}>
           <option value="elena">{tx('Elena, dueña', 'Elena, owner')}</option><option value="dana">{tx('Dana, encargada', 'Dana, manager')}</option><option value="marta">{tx('Marta, equipo', 'Marta, crew')}</option><option value="ivan">{tx('Iván, equipo', 'Iván, crew')}</option><option value="customer">{tx('Cliente', 'Customer')}</option>
         </select>
       </label>
@@ -77,7 +77,9 @@ function Finder({ open, onClose, onCustomer, onTodo }: { open: boolean; onClose:
       <DialogContent aria-describedby={undefined} showCloseButton={false} className="top-[12%] translate-y-0 overflow-hidden rounded-xl border-transparent p-0 shadow-lift sm:max-w-xl">
         <DialogTitle className="sr-only">{tx('Buscar', 'Search')}</DialogTitle>
         <Command label={tx('Buscar', 'Search')} filter={(_, typed, texts) => (finds(typed.trim(), texts ?? []) ? 1 : 0)}>
-          <CommandInput placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base md:text-sm" />
+          {/* With large text the field is too short for these words, so they are over it. */}
+          <p aria-hidden="true" className="px-3 pt-3 text-sm text-soft min-[26rem]:hidden">{tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')}</p>
+          <CommandInput placeholder={tx('Cliente, trabajo, pendiente, teléfono o archivo', 'Customer, job, to-do, phone or file')} className="h-12 text-base max-[26rem]:placeholder:text-transparent md:text-sm" />
           <CommandList label={tx('Resultados', 'Results')} className="h-[60dvh] max-h-none sm:max-h-112">
             <CommandEmpty>{tx('Nada coincide.', 'Nothing matches.')}</CommandEmpty>
             <CommandGroup heading={tx('Clientes', 'Customers')}>{view.places.map((p) => <CommandItem key={p.id} value={`place ${p.id}`} keywords={[p.name, p.contact, p.phone, addressOf(p)]} onSelect={() => { onClose(); onCustomer(p.id) }} className={row}><AddressBookIcon aria-hidden="true" className="mt-0.5 size-4 text-soft" />{words(p.name, p.contact, p.phone)}</CommandItem>)}</CommandGroup>

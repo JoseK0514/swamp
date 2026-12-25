@@ -172,7 +172,7 @@ export function Billing({ id }: { id: string }) {
 export const Hold = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
   const why = useLabels().words.holdOf(job)
-  return held(job) && isOpen(job) ? <span className="flex items-start gap-1.5 text-xs text-ink"><PauseIcon aria-hidden="true" weight="fill" className="mt-0.5 size-3 shrink-0 text-working" /><span className="line-clamp-2"><span className="font-medium">{tx('En pausa', 'On hold')}{why && ':'}</span> {why}</span></span> : null
+  return held(job) && isOpen(job) ? <span className="flex items-start gap-1.5 text-xs text-ink"><PauseIcon aria-hidden="true" weight="fill" className="mt-0.5 size-3 shrink-0 text-working" /><span className="line-clamp-2 max-[19rem]:line-clamp-none"><span className="font-medium">{tx('En pausa', 'On hold')}{why && ':'}</span> {why}</span></span> : null
 }
 export const Urgent = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
@@ -219,7 +219,7 @@ export function JobRow({ job, status = true }: { job: CrewOrder; status?: boolea
         {/* The whole row opens the job, and the link says only the job and its customer. */}
         <a href={`#job-${job.id}`} className="block outline-none after:absolute after:inset-0">
           <span className="block text-sm font-medium">{job.title}</span>
-          <span className="block truncate text-xs text-soft">{view.places.find((p) => p.id === job.place)?.name}</span>
+          <span className="block truncate text-xs text-soft max-[19rem]:whitespace-normal">{view.places.find((p) => p.id === job.place)?.name}</span>
         </a>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-soft empty:hidden">{status && <span className="inline-flex items-center gap-1.5 text-ink"><PhaseMark phase={now} className="size-3.5" />{phase[now]}</span>}<Urgent job={job} />{waiting(job) && <span>{waitsFor(job)}</span>}<Due job={job} icon={false} />{tasks.length > 0 && isOpen(job) && !waiting(job) && <TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} />}{planned && <span>{planned}</span>}{job.stage === 'done' && <Billing id={job.id} />}</span>
         {held(job) && isOpen(job) && <span className="mt-1 block"><Hold job={job} /></span>}
@@ -307,7 +307,7 @@ function AllJobs() {
         {mayAdd && <NewButton onJob={() => setAdding(true)} />}
       </Bar>
       {!nothing && <div className="flex flex-wrap items-center gap-x-2 px-4 pt-4 md:px-6">
-        <label className="relative w-full sm:w-72"><span className="sr-only">{tx('Filtrar trabajos', 'Filter jobs')}</span><FunnelSimpleIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-soft" /><Input ref={filter} type="search" className="pl-9" placeholder={tx('Filtrar por trabajo o cliente', 'Filter by job or customer')} value={words} onChange={(e) => setWords(e.target.value)} /></label>
+        <label className="w-full sm:w-72"><span className="mb-1.5 block text-sm font-medium min-[19rem]:sr-only">{tx('Filtrar por trabajo o cliente', 'Filter by job or customer')}</span><span className="relative block"><FunnelSimpleIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-soft" /><Input ref={filter} type="search" className="pl-9 placeholder-shown:pr-1 max-[19rem]:placeholder:text-transparent" placeholder={tx('Filtrar por trabajo o cliente', 'Filter by job or customer')} value={words} onChange={(e) => setWords(e.target.value)} /></span></label>
         {workers.length > 1 && <fieldset className="max-sm:-ml-2 max-lg:mt-2"><legend className="sr-only">{tx('Persona', 'Person')}</legend><div className="flex flex-wrap items-center gap-1">{workers.map((p) => <button key={p.id} type="button" aria-pressed={who === p.id} aria-label={p.name} onClick={() => setWho(who === p.id ? '' : p.id)} className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm aria-pressed:bg-brand-wash aria-pressed:outline-2 aria-pressed:-outline-offset-2 aria-pressed:outline-brand hover:bg-muted focus-visible:outline-offset-2 pointer-coarse:h-11"><Face id={p.id} />{p.name.split(' ')[0]}</button>)}</div></fieldset>}
         {/* On a wide screen it goes beside the filter. On a narrow one it opens its own line. */}
         <div className="max-lg:w-full"><Grow className="max-lg:pt-2">{filtered && <div className="flex flex-wrap items-center gap-x-2"><p role="status" className="text-sm text-soft">{(matches.length ? `${matches.length} ${matches.length === 1 ? tx('trabajo', 'job') : tx('trabajos', 'jobs')}` : tx('Ningún trabajo coincide.', 'No job matches.'))}</p><Button look="quiet" size="sm" onClick={clear}>{tx('Quitar filtro', 'Clear filter')}</Button></div>}</Grow></div>

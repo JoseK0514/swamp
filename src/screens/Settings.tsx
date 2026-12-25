@@ -5,7 +5,7 @@ import { DEFAULTS, ZONES, type Person, type Zone } from '../domain/types'
 import { useLabels } from '../labels'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
-import { Bar, Face, Part, Rows, useSay } from '../ui/bits'
+import { Bar, Face, Mail, Part, Rows, useSay } from '../ui/bits'
 import { bring, Done, useSettle } from '../ui/flow'
 import { Amount, Button, Choices, Fact, Facts, Field, Select, Sheet, Tick, useSave } from '../ui/kit'
 
@@ -28,7 +28,7 @@ export function PersonSheet({ person, onClose }: { person?: Person; onClose: () 
     <Sheet title={person ? person.name : tx('Nueva persona', 'New person')} onClose={onClose} onSubmit={submit} footer={<Button look="main" type="submit" busy={busy}>{tx('Guardar', 'Save')}</Button>}>
       <Field label={tx('Nombre', 'Name')} required maxLength={80} value={p.name} onChange={(e) => set({ ...p, name: e.target.value })} />
       {me ? <>
-        <Facts><Fact label={tx('Correo', 'Email')}><span className="break-words">{p.email}</span></Fact><Fact label={tx('Qué puede ver', 'What they can see')}>{roleAbout[p.role]}</Fact></Facts>
+        <Facts><Fact label={tx('Correo', 'Email')}><Mail of={p.email ?? ''} /></Fact><Fact label={tx('Qué puede ver', 'What they can see')}>{roleAbout[p.role]}</Fact></Facts>
         <p className="text-sm text-soft">{problem.ownAccess}{!view.owner!.people.some((x) => x.id !== person.id && x.role === 'owner' && x.active && x.email) && tx(' Primero añade a otro dueño.', ' Add another owner first.')}</p>
       </> : <>
       <Field label={tx('Correo', 'Email')} type="email" optional value={p.email ?? ''} onChange={(e) => set({ ...p, email: e.target.value })} hint={tx('Con este correo entra al programa. Sin correo, solo aparece en las listas.', 'They sign in with this email. Without one, they only appear in the lists.')} />
@@ -47,7 +47,7 @@ function PersonRow({ person: p, onOpen }: { person: Person; onOpen: () => void }
   const at = useSettle<HTMLButtonElement>(JSON.stringify(p))
   return (
     <button ref={at} type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 max-[19rem]:flex-wrap hover:bg-muted/60" onClick={onOpen}>
-      <Face id={p.id} className="size-8" /><span className="min-w-0 grow text-sm break-words max-[19rem]:order-last max-[19rem]:basis-full"><span className="block font-medium">{p.name}</span><span className="block text-soft">{p.active ? roleAbout[p.role] : tx('Ya no trabaja aquí', 'No longer here')}</span><span className="block text-soft">{p.email ?? tx('Sin correo, no puede entrar', 'No email, so they can’t sign in')}</span></span>
+      <Face id={p.id} className="size-8" /><span className="min-w-0 grow text-sm break-words max-[19rem]:order-last max-[19rem]:basis-full"><span className="block font-medium">{p.name}</span><span className="block text-soft">{p.active ? roleAbout[p.role] : tx('Ya no trabaja aquí', 'No longer here')}</span><span className="block text-soft">{p.email ? <Mail of={p.email} /> : tx('Sin correo, no puede entrar', 'No email, so they can’t sign in')}</span></span>
       <CaretRightIcon aria-hidden="true" className="ml-auto size-4 shrink-0 text-soft" />
     </button>
   )

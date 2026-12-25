@@ -43,10 +43,10 @@ export function ToastRoom() {
   return <div ref={at} aria-hidden="true" className="shrink-0"><Grow>{room > 0 && <div className="box-content py-3" style={{ height: room }} />}</Grow></div>
 }
 
-// Large text can make what is at the bottom very tall. Then a message still stays inside the screen.
-const bottom = 'calc(min(var(--floor, 0px), 60dvh) + 0.75rem)'
+// Large text can make the buttons of a sheet very tall. Then a message goes over their first line and not over the title and the X.
+const bottom = 'calc(min(var(--floor, 0px), 40dvh) + 0.75rem)'
 // It works over an open sheet too, where the page behind ignores every click. With large text the button goes under the words.
 export const Toaster = ({ label }: { label: string }) => (
   <Sonner containerAriaLabel={label} position="bottom-center" offset={{ bottom }} mobileOffset={{ bottom }} icons={{ success: <Done />, error: <WarningCircleIcon weight="fill" className="size-5 text-bad" /> }}
-    toastOptions={{ classNames: { toast: 'rounded-lg! border-transparent! shadow-lift! font-sans! text-sm! pointer-events-auto! max-[19rem]:flex-wrap!', icon: 'size-5!', content: 'min-w-0! max-[19rem]:basis-3/5!', actionButton: 'h-9! pointer-coarse:h-11! rounded-md! bg-transparent! px-3! text-sm! font-semibold! text-brand! hover:bg-muted!' } }} />
+    toastOptions={{ classNames: { toast: 'rounded-lg! border-transparent! shadow-lift! font-sans! text-sm! pointer-events-auto! max-[19rem]:flex-wrap!', icon: 'size-5!', content: 'min-w-0! max-[19rem]:basis-3/5!', actionButton: 'h-9! pointer-coarse:h-11! max-[19rem]:h-auto! max-[19rem]:max-w-full! max-[19rem]:shrink! max-[19rem]:py-2! max-[19rem]:text-left! max-[19rem]:whitespace-normal! rounded-md! bg-transparent! px-3! text-sm! font-semibold! text-brand! hover:bg-muted!' } }} />
 )

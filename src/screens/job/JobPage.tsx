@@ -100,7 +100,7 @@ function Tasks({ job, fixed }: { job: CrewOrder; fixed: boolean }) {
     <Part title={tx('Tareas', 'Tasks')} action={tasks.length > 0 && <span className="text-xs text-soft"><TaskCount done={tasks.filter((t) => t.done).length} total={tasks.length} /></span>}>
       <Rows>
         {tasks.map((t) => <TaskRow key={t.id} task={t} fixed={fixed} lookOnly={waiting(job)} />)}
-        {mayAdd && !fixed && <form className="flex items-center gap-3 pr-2 pl-4 -outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void add() }}><PlusIcon aria-hidden="true" className="size-[1.125rem] shrink-0 text-soft" /><input aria-label={tx('Tarea nueva', 'New task')} placeholder={tx('Añadir una tarea', 'Add a task')} maxLength={MAX.task} value={what} readOnly={busy} onChange={(e) => setWhat(e.target.value)} className="h-11 min-w-0 grow bg-transparent text-base outline-none placeholder:text-soft md:text-sm" />{what.trim() && <Button size="sm" type="submit" className="arrive" busy={busy}>{tx('Añadir', 'Add')}</Button>}</form>}
+        {mayAdd && !fixed && <form className="flex items-center gap-3 pr-2 pl-4 max-[19rem]:pr-1 max-[19rem]:pl-3 -outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand" onSubmit={(e) => { e.preventDefault(); void add() }}><PlusIcon aria-hidden="true" className="size-[1.125rem] shrink-0 text-soft max-[19rem]:hidden" /><input aria-label={tx('Tarea nueva', 'New task')} placeholder={tx('Añadir una tarea', 'Add a task')} maxLength={MAX.task} value={what} readOnly={busy} onChange={(e) => setWhat(e.target.value)} className="h-11 min-w-0 grow bg-transparent text-base outline-none placeholder:text-soft max-[19rem]:text-sm md:text-sm" />{what.trim() && <Button size="sm" type="submit" className="arrive" busy={busy}>{tx('Añadir', 'Add')}</Button>}</form>}
       </Rows>
     </Part>
   )
@@ -283,10 +283,11 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
     <>
       <Bar title={back}>
         {!fixed && !planning && !reporting && <Button icon="camera" onClick={() => onReport(here)} className="max-sm:hidden">{tx('Informe', 'Report')}</Button>}
-        <span {...stays} className="contents">{next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
+        {/* With large text the words of the main button take two lines, and the other one stays beside it. */}
+        <div className="flex min-w-0 items-center gap-2 max-[19rem]:[&_button[data-variant=default]]:h-auto max-[19rem]:[&_button[data-variant=default]]:shrink max-[19rem]:[&_button[data-variant=default]]:whitespace-normal"><span {...stays} className="contents">{next?.also && <Button className="max-sm:hidden" onClick={also}>{words.step({ do: next.also })}</Button>}
         {sharing?.link && sharing.paper ? <ShareButton full look="main" link={sharing.link} paper={sharing.paper} /> : step && <Button look="main" onClick={() => go(step) as void}>{words.step(step)}</Button>}</span>
         {(owner || reopens || (!fixed && (all || !waits))) && <DropdownMenu>
-          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" className="max-[19rem]:-ml-2" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Base variant="ghost" size="icon" className="shrink-0" aria-label={tx('Más opciones', 'More options')}><DotsThreeIcon weight="bold" className="size-5" /></Base></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
             {next?.also && <DropdownMenuItem className="sm:hidden" onSelect={() => void also()}>{next.also === 'back' ? <PlusIcon /> : <PlayIcon />}{words.step({ do: next.also })}</DropdownMenuItem>}
             {all && !fixed && <DropdownMenuItem onSelect={() => setOpen('edit')}><PencilSimpleIcon />{tx('Editar', 'Edit')}</DropdownMenuItem>}
@@ -297,7 +298,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
             {reopens && <DropdownMenuItem onSelect={() => void move(id, now === 'cancelled' ? 'todo' : 'working')}><PlayIcon />{tx('Abrir otra vez', 'Reopen')}</DropdownMenuItem>}
             {owner && !fixed && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onSelect={() => setOpen('cancel')}><ProhibitIcon />{tx('Cancelar trabajo', 'Cancel job')}</DropdownMenuItem></>}
           </DropdownMenuContent>
-        </DropdownMenu>}
+        </DropdownMenu>}</div>
       </Bar>
       <div className="grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 px-4 py-6 md:px-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:[reading-flow:grid-order]">
         <header className="lg:col-span-2 lg:-order-1">
@@ -314,7 +315,7 @@ function Page({ id, paper, onReport }: { id: string; paper?: string; onReport: (
               {job.closed ? <Row name={tx('Cierre', 'Closed')}>{short(job.closed)}</Row> : <DateOf job={job} onChange={may(view.me, 'setDue') && !fixed && (() => setOpen('date'))} />}
               {owner && <PriceOf id={id} onOpen={(p) => ('estimate' in p ? setEstimate({ id: p.estimate }) : setInvoice({ id: p.invoice }))} />}
               {!(one && job.crew.every((c) => c === one)) && <Row name={tx('Equipo', 'Crew')} end={all && !fixed && PencilSimpleIcon} of={job.crew.join()}>
-                {job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5" /><span className="min-w-0">{view.people.find((p) => p.id === c)?.name}</span></li>)}</ul> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}
+                {job.crew.length ? <ul className="space-y-1.5">{job.crew.map((c) => <li key={c} className="flex items-center gap-2"><Face id={c} className="size-5 max-[19rem]:hidden" /><span className="min-w-0">{view.people.find((p) => p.id === c)?.name}</span></li>)}</ul> : <span className="text-soft">{tx('Sin asignar', 'Unassigned')}</span>}
                 {all && !fixed && <button type="button" className="absolute inset-0 -outline-offset-2" aria-label={job.crew.length ? tx('Cambiar el equipo', 'Change the crew') : tx('Asignar a alguien', 'Assign someone')} onClick={() => setOpen('crew')} />}
               </Row>}
             </dl></Grow>

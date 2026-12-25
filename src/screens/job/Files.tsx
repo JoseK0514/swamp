@@ -29,9 +29,9 @@ function Row({ file }: { file: Stored }) {
   const [, Shape, tone] = LOOK.find(([r]) => r.test(file.type)) ?? [null, FileIcon, 'text-soft']
   return (
     <div ref={at} className="flex items-center gap-3 py-2 pr-2 pl-3">
-      {isPicture(file.type) ? <img src={fileUrl(file.id)} alt="" loading="lazy" className="size-9 shrink-0 rounded-sm bg-ink/8 object-cover text-transparent outline outline-1 -outline-offset-1 outline-black/10" /> : <Shape aria-hidden="true" weight="duotone" className={cn('mx-0.5 size-7 shrink-0', tone)} />}
+      {isPicture(file.type) ? <img src={fileUrl(file.id)} alt="" loading="lazy" className="size-9 shrink-0 rounded-sm bg-ink/8 object-cover text-transparent outline outline-1 -outline-offset-1 outline-black/10" /> : <Shape aria-hidden="true" weight="duotone" className={cn('mx-0.5 size-7 shrink-0 max-[19rem]:hidden', tone)} />}
       <div className="min-w-0 grow">
-        <a href={fileUrl(file.id)} target="_blank" rel="noreferrer" title={`${file.name}, ${sizeOf(file.size)}`} className="relative block text-sm font-medium after:absolute after:inset-x-0 after:-top-2 after:-bottom-4 hover:underline"><span className="line-clamp-2 wrap-anywhere">{file.name}</span></a>
+        <a href={fileUrl(file.id)} target="_blank" rel="noreferrer" title={`${file.name}, ${sizeOf(file.size)}`} className="relative block text-sm font-medium after:absolute after:inset-x-0 after:-top-2 after:-bottom-4 hover:underline"><span className="line-clamp-2 wrap-anywhere max-[19rem]:line-clamp-none">{file.name}</span></a>
         <p aria-busy={moving || undefined} className="text-xs text-soft aria-busy:opacity-70">{folder[inside]}, {when(file.at)}</p>
         {view.owner && <DropdownMenu>
           <DropdownMenuTrigger asChild><button type="button" aria-busy={hiding || undefined} aria-label={`${sees}. ${tx('Cambiar quién lo ve', 'Change who sees it')}`} className="flex min-h-6 items-center gap-1 text-xs aria-busy:opacity-70 hover:underline pointer-coarse:min-h-11">{seen === 'owners' && <LockSimpleIcon aria-hidden="true" className="size-3.5 text-soft" />}{sees}<CaretDownIcon aria-hidden="true" className="size-3 text-soft" /></button></DropdownMenuTrigger>

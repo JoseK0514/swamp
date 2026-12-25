@@ -81,10 +81,10 @@ For small service companies anywhere in the United States. The mainland comes fi
 - What can be taken back shows a message with Undo (`useAct` and `useSay` in `src/ui/bits.tsx`). What cannot asks first (`Ask`). The message goes away with the page. Nobody closes a job, or sends it to be checked, with open tasks or visits without being asked once (`useMove`).
 - A sheet with something written asks before it closes. A change made without typing tells `Shell` with `written`. A question over a sheet goes in `Over`, so the words stay. The X, Escape and the phone's Back all go through `Shell` in `src/ui/kit.tsx`. Anything else that covers the page uses `OnBack` (`src/ui/back.ts`), so Back closes it and stays on the page.
 - A dialog gives the focus back to what opened it (`src/components/ui/dialog.tsx`), and a menu too. Neither one moves the page. Do not write it again in a screen.
-- Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case. Let fields and phone numbers wrap to a new line instead of giving them fixed columns.
+- Text at 200% on a 390 px phone has to fit. `max-[19rem]` is that case. Let fields and phone numbers wrap to a new line instead of giving them fixed columns. Try it with Chrome's `--blink-settings=defaultFontSize=32`: a change to the size of `html` does not reach `max-[19rem]`. An email goes in `Mail` (`src/ui/bits.tsx`).
 - Never change the `min` or `max` of a date field while somebody types in it: Chrome starts the date over. Say the limit with `wrong` (`useDueLimit`).
 - Dragging is for a mouse. Everything it does is also in the card's menu and on the keyboard.
-- `vercel.json` blocks inline scripts and `<style>`. Put styles in `src/styles.css`, also the ones for printing. A library that adds its own `<style>` needs its styles imported.
+- `vercel.json` blocks inline scripts and `<style>`. Put styles in `src/styles.css`, also the ones for printing. A library that adds its own `<style>` needs its styles imported, and a line in `noStyles` in `vite.config.ts`, so the console stays quiet.
 - Write copy in Spanish and English together with `tx(es, en)`. English is the default. Short, active and specific. An empty list says what to do next.
 - A link that covers a row is named by the job and its customer only. Status, dates and people sit beside the link.
 - The board loads on wide screens only, through `late` in `src/ui/Late.tsx`. Its `Late` shows a message if it cannot load.
@@ -103,7 +103,7 @@ Everything that arrives, waits, changes or leaves uses one of these. Do not writ
 | The first opening | `vite.config.ts` writes the outlines into the HTML. `public/inside.js` shows the app's only on a phone that somebody of a company used, and `WaitDoor`, the sign-in card, to everybody else. `since()` lets the program go on with the same outline. |
 | The customer answers | The bar at the bottom of `src/customer/CustomerPage.tsx`. The form and the confirmation open in it, over the paper, which does not move. |
 | A line, a notice or a part opens, closes or changes its height | `<Grow>{wrong && <p>…</p>}</Grow>` in `src/ui/flow.tsx`. It stays in its place, and only what is inside comes and goes. `show` brings it into view. |
-| Rows arrive, leave or change places | `Rows`, or `Flow` without the card. Each child needs its key. In a table, `Places` around the rows. |
+| Rows arrive, leave or change places | `Rows`, or `Flow` without the card. Each child needs its key. In a table, `Places` around the rows and `Grow` around the table: a row that leaves fades, and the others take its room. |
 | A row changed in its place | `useSettle(value)` as its `ref`. |
 | A button says other words in its place | Give it the room of the longest ones from the start, like `ShareButton`. The buttons beside it keep their order while the sheet is open. |
 | A page arrives | Nothing to do: `App` has `data-page`. For what a tab or a filter shows, `className="arrive"` with a `key`. |

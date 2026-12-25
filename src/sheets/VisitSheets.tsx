@@ -241,7 +241,7 @@ function ReportForm({ job, visit, onClose, onSent }: { job: string; visit?: Visi
         </CollapsibleContent>
       </Collapsible>
       <Grow show role="status" className="text-sm">{there && <p>{tx('El informe ya se guardó.', 'The report is saved.')}{unsent > 0 && (unsent === 1 ? tx(' Falta enviar 1 foto.', ' 1 photo still has to be sent.') : tx(` Falta enviar ${unsent} fotos.`, ` ${unsent} photos still have to be sent.`))}</p>}</Grow>
-      <Grow show role="alert" className="text-sm">{beside && <p>{tx(`${words.name(other!.by)} ya escribió el informe de esta visita. El tuyo no se guardó todavía. Puedes guardarlo aparte, como otra visita.`, `${words.name(other!.by)} already wrote the report of this visit. Yours isn’t saved yet. You can save it separately, as another visit.`)}</p>}</Grow>
+      <Grow show role="alert" className="text-sm">{beside && <p className={cn('transition-opacity duration-quick', busy && 'opacity-0')}>{tx(`${words.name(other!.by)} ya escribió el informe de esta visita. El tuyo no se guardó todavía. Puedes guardarlo aparte, como otra visita.`, `${words.name(other!.by)} already wrote the report of this visit. Yours isn’t saved yet. You can save it separately, as another visit.`)}</p>}</Grow>
       {!beside && !(there && failed === 'offline') && trouble}
     </Sheet>
   )

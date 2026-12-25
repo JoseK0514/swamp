@@ -6,7 +6,7 @@ import { byNeed, isOpen } from '../domain/work'
 import { JobSheet } from '../sheets/JobSheet'
 import { useLang } from '../lang'
 import { newId, useStore } from '../store'
-import { Bar, MapLink, PhoneLink, Quiet, Rows, useSay } from '../ui/bits'
+import { Bar, Mail, MapLink, PhoneLink, Quiet, Rows, useSay } from '../ui/bits'
 import { useSettle } from '../ui/flow'
 import { Button, Field, Frame, Over, Select, Sheet, Tick, useSave } from '../ui/kit'
 import { JobRow } from './Jobs'
@@ -54,7 +54,7 @@ export function CustomerSheet({ id, onClose }: { id: string; onClose: () => void
       <div className="flex flex-col items-start gap-2">
         {place.contact && <p>{place.contact}</p>}
         <PhoneLink place={place} />
-        {place.email && <a href={`mailto:${place.email}`} className="inline-flex min-h-6 max-w-full items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5"><EnvelopeSimpleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{place.email}</span></a>}
+        {place.email && <a href={`mailto:${place.email}`} className="inline-flex min-h-6 max-w-full items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-2.5"><EnvelopeSimpleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0"><Mail of={place.email} /></span></a>}
         <MapLink place={place} />
         {!place.contact && !place.phone && !place.email && !place.address && !place.town && <p className="text-soft">{tx('Sin teléfono ni dirección.', 'No phone or address yet.')}</p>}
       </div>

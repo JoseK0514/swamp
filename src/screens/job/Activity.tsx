@@ -31,9 +31,9 @@ function Line({ note, fresh }: { note: Note; fresh: boolean }) {
   if (note.kind === 'event' && note.data) {
     const Shape = note.data.code === 'moved' ? null : LOOK[note.data.code]
     return (
-      <li className={cn('relative flex gap-3 pb-4 text-xs/5 text-soft data-sliding:bg-transparent', fresh && 'arrive')}>
+      <li className={cn('relative flex gap-3 pb-4 text-xs/5 max-[19rem]:flex-wrap max-[19rem]:gap-y-0 text-soft data-sliding:bg-transparent', fresh && 'arrive')}>
         <span className="z-1 grid h-5 w-7 shrink-0 place-items-center bg-white">{note.data.code === 'moved' ? <PhaseMark phase={note.data.to} className="size-3.5" /> : Shape && <Shape aria-hidden="true" className="size-3.5" />}</span>
-        <span className="min-w-0 grow wrap-anywhere">{name ? <><span className="font-medium text-ink">{note.by ? name.split(' ')[0] : name}</span> {words}</> : words.charAt(0).toUpperCase() + words.slice(1)}</span>{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time className="shrink-0">{when(note.at)}</time>
+        <span className="min-w-0 grow wrap-anywhere max-[19rem]:basis-[calc(100%-2.5rem)]">{name ? <><span className="font-medium text-ink">{note.by ? name.split(' ')[0] : name}</span> {words}</> : words.charAt(0).toUpperCase() + words.slice(1)}</span><span className="flex shrink-0 gap-3 max-[19rem]:ml-10">{note.private && <Hint text={mine}><LockSimpleIcon tabIndex={0} aria-label={mine} className="mt-0.5 size-3.5 shrink-0" /></Hint>}<time>{when(note.at)}</time></span>
       </li>
     )
   }
@@ -41,7 +41,7 @@ function Line({ note, fresh }: { note: Note; fresh: boolean }) {
     <li className={cn('group relative flex gap-3 pb-5 data-sliding:bg-transparent', fresh && 'arrive')}>
       <Face id={note.by ?? ''} className="z-1 size-7 ring-4 ring-white" />
       <div className="min-w-0 grow">
-        <p className="flex min-h-7 items-center gap-2 text-sm"><span className="font-medium">{name}</span><time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx('Borrar comentario', 'Delete comment')} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
+        <p className="flex min-h-7 items-center gap-2 text-sm max-[19rem]:flex-wrap"><span className="font-medium max-[19rem]:basis-full">{name}</span><time className="ml-auto text-xs text-soft">{when(note.at)}</time>{(note.by === view.me.id || view.owner) && <Base variant="ghost" size="icon-sm" className="-my-1 size-7 text-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" aria-label={tx('Borrar comentario', 'Delete comment')} onClick={() => setAsking(true)}><TrashIcon /></Base>}</p>
         {note.private && <p className="flex items-center gap-1 text-xs text-soft"><LockSimpleIcon aria-hidden="true" className="size-3.5" />{mine}</p>}
         <p className="text-sm whitespace-pre-line">{note.text}</p>
       </div>

@@ -126,12 +126,12 @@ function Form({ title, onClose, children, footer, note, written, onSubmit }: She
 /** For a button that is not the one that Enter presses. Shows what is missing, and says if the form can go on. */
 export const complete = (e: MouseEvent<HTMLButtonElement>) => e.currentTarget.form!.reportValidity()
 
-/** Each failure brings its words into view, also when the same one happens again. */
-function Trouble({ failure }: { failure: { why: Failure } | null }) {
+/** Each failure brings its words into view, also when the same one happens again. While it tries again, they keep their room and nobody reads them: the sheet does not leave with a problem that is over. */
+function Trouble({ failure, busy }: { failure: { why: Failure } | null; busy: boolean }) {
   const { problem } = useLabels()
   const at = useRef<HTMLParagraphElement>(null)
   useEffect(() => void at.current?.scrollIntoView({ block: 'nearest' }), [failure])
-  return <Grow show>{failure && <p ref={at} role="alert" className="scroll-my-5 text-sm font-medium text-bad">{problem[failure.why]}</p>}</Grow>
+  return <Grow show>{failure && <p ref={at} role="alert" aria-hidden={busy || undefined} className={cn('scroll-my-5 text-sm font-medium text-bad transition-opacity duration-quick', busy && 'opacity-0')}>{problem[failure.why]}</p>}</Grow>
 }
 /** Sends actions one after the other and keeps the first problem in view. */
 export function useSave() {
@@ -152,7 +152,7 @@ export function useSave() {
     setBusy(false)
     return !found
   }
-  return { save, busy, trouble: <Trouble failure={failure} /> }
+  return { save, busy, trouble: <Trouble failure={failure} busy={busy} /> }
 }
 
 /** For `from`: what a form showed, and each thing that it sends. An answer can get lost, so what is saved now may be something from here. */

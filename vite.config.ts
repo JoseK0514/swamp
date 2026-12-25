@@ -17,6 +17,19 @@ const lighterIcons = {
   transform: (code: string, id: string) => (/@phosphor-icons.react.dist.defs/.test(id) ? { code: code.replace(/^ {2}\[\n {4}"(?:light|thin)",\n[^]*?^ {2}\],?\n/gm, ''), map: null } : null),
 }
 
+// Two libraries write a <style> into the page while it runs. The live site refuses it (vercel.json) and says so in the console each time. Nothing needs them: ui/sonner.tsx and styles.css already have those rules. Without them the example looks like the live site too.
+const styles: [RegExp, RegExp, string][] = [[/\/sonner\/dist\/index\.mjs/, /^__insertCSS\(.*\);?$/m, ''], [/\/react-style-singleton\/dist\/es2015\/singleton\.js/, /if \(!document\)/, 'if (true)']]
+const noStyles = {
+  name: 'no-styles',
+  transform(code: string, id: string) {
+    const [, find, put] = styles.find(([file]) => file.test(id)) ?? []
+    if (!find) return null
+    // A new version can write it in another way.
+    if (!find.test(code)) throw new Error(`No style to take out of ${id}`)
+    return { code: code.replace(find, put!), map: null }
+  },
+}
+
 // What each page shows until its program arrives: its own outline, from the same file that the program uses. The program then takes its place.
 // The letters come at the same time as the styles, so the words do not change their shape after somebody starts to read.
 const outline = {
@@ -40,7 +53,7 @@ const resolve = { alias: { '@': new URL('./src', import.meta.url).pathname } }
 // "demo" builds one HTML file with example data, so it can be opened or shared without a server.
 export default defineConfig(({ mode }) =>
   mode === 'demo'
-    ? { resolve, publicDir: false, plugins: [lighterIcons, react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
+    ? { resolve, publicDir: false, plugins: [lighterIcons, noStyles, react(), tailwindcss(), viteSingleFile(), describe], build: { outDir: 'dist-demo' } }
     // Two pages: the app, and the one that a customer opens with a link.
-    : { resolve, plugins: [lighterIcons, react(), tailwindcss(), outline, workApi()], build: { rollupOptions: { input: ['index.html', 'p/index.html'] } } },
+    : { resolve, plugins: [lighterIcons, noStyles, react(), tailwindcss(), outline, workApi()], build: { rollupOptions: { input: ['index.html', 'p/index.html'] } } },
 )

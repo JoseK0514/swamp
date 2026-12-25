@@ -48,7 +48,7 @@ export function Names({ ids }: { ids: string[] }) {
 export function MapLink({ place, short, className }: { place: SeenPlace; short?: boolean; className?: string }) {
   const { tx } = useLang()
   if (!place.address && !place.town) return null
-  return <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-3', className)}><NavigationArrowIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{tx('Cómo llegar', 'Directions')}: {short ? place.address || place.town : addressOf(place)}</span></a>
+  return <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addressOf(place))}`} target="_blank" rel="noreferrer" className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand hover:underline pointer-coarse:py-3 max-w-full', className)}><NavigationArrowIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{tx('Cómo llegar', 'Directions')}: {short ? place.address || place.town : addressOf(place)}</span></a>
 }
 export const PhoneLink = ({ place, className }: { place: SeenPlace; className?: string }) => place.phone ? (
   <a href={`tel:${place.phone}`} className={cn('relative z-1 inline-flex min-h-6 items-start gap-1.5 py-0.5 text-brand tabular-nums hover:underline pointer-coarse:py-3', className)}><PhoneIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{place.phone}</span></a>
@@ -129,6 +129,8 @@ export function Bar({ title, children, below }: { title: ReactNode; children?: R
     </header>
   )
 }
+/** An email goes to a new line at its @ before it breaks inside a word. */
+export const Mail = ({ of }: { of: string }) => { const at = of.lastIndexOf('@'); return <span className="break-words">{at > 0 ? <>{of.slice(0, at)}<wbr />{of.slice(at)}</> : of}</span> }
 /** A titled part of a page. */
 export const Part = ({ title, count, action, children, className }: { title: ReactNode; count?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={className}>

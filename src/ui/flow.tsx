@@ -138,11 +138,11 @@ function Row({ list, children }: { list: { first: boolean; many: boolean }; chil
   return <div ref={at} className="grow-box">{children}</div>
 }
 
-/** Slides what is in `of` to its new place when `order` changes. For something that cannot be a Flow, such as the rows of a table: put it around them. */
-export class Places extends Component<{ of: RefObject<HTMLElement | null>; order: string; children: ReactNode }> {
+/** Slides what is in `of` to its new place when `order` changes. What left fades first, and then the others take its room. For something that cannot be a Flow, such as the rows of a table: put it around them. */
+export class Places extends Component<{ of: RefObject<HTMLElement | null>; order: string; /** The rows of a Flow close by themselves. */ flow?: boolean; children: ReactNode }> {
   getSnapshotBeforeUpdate = (before: { order: string }) => (before.order === this.props.order ? null : new Map([...this.props.of.current?.children ?? []].map((x) => [x, x.getBoundingClientRect().top])))
   componentDidUpdate(_: unknown, __: unknown, tops: Map<Element, number> | null) {
-    const up = this.props.of.current
+    const up = this.props.of.current, was = [...tops?.keys() ?? []] as HTMLElement[]
     // From the last one, so each row finds the one that was under it.
     for (const { el, next } of gone.filter((g) => g.up === up && !g.el.isConnected).reverse()) {
       up!.insertBefore(el, next?.parentNode === up ? next : null)
@@ -151,10 +151,28 @@ export class Places extends Component<{ of: RefObject<HTMLElement | null>; order
       el.style.translate = ''
       go(el, false, () => el.remove())
     }
-    const moved = [...tops ?? []].flatMap(([x, top]) => { const by = x.isConnected && !(x as HTMLElement).inert ? top - x.getBoundingClientRect().top : 0; return Math.abs(by) > 1 ? [[x as HTMLElement, by] as const] : [] })
-    for (const [el, by] of moved) { el.dataset.sliding = ''; Object.assign(el.style, { transition: 'none', translate: `0 ${by}px` }) }
-    void up?.offsetHeight
-    for (const [el] of moved) { Object.assign(el.style, { transition: '', translate: '0 0' }); rest(el, () => { delete el.dataset.sliding; el.style.translate = '' }) }
+    // The row of a table cannot close, so it only fades.
+    if (!this.props.flow) for (const el of was.filter((x) => !x.isConnected && !x.inert).reverse()) {
+      up!.insertBefore(el, was.slice(was.indexOf(el) + 1).find((x) => x.parentNode === up) ?? null)
+      el.inert = true
+      el.ariaHidden = 'true'
+      delete el.dataset.sliding
+      el.style.translate = ''
+      el.dataset.leaving = ''
+      rest(el, () => { const now = this.getSnapshotBeforeUpdate({ order: '' }); el.remove(); this.slide(now) })
+    }
+    this.slide(tops)
+  }
+  slide(tops: Map<Element, number> | null) {
+    const here = [...tops ?? []].filter(([x]) => x.isConnected && !(x as HTMLElement).inert) as [HTMLElement, number][]
+    // One that is still on its way starts from where somebody sees it now.
+    for (const [el] of here) if (el.dataset.sliding !== undefined) Object.assign(el.style, { transition: 'none', translate: '' })
+    const by = here.map(([el, top]) => top - el.getBoundingClientRect().top)
+    here.forEach(([el], i) => {
+      if (Math.abs(by[i]) > 1) { el.dataset.sliding = ''; Object.assign(el.style, { transition: 'none', translate: `0 ${by[i]}px` }) } else { delete el.dataset.sliding; el.style.transition = '' }
+    })
+    void this.props.of.current?.offsetHeight
+    here.forEach(([el], i) => { if (Math.abs(by[i]) > 1) { Object.assign(el.style, { transition: '', translate: '0 0' }); rest(el, () => { delete el.dataset.sliding; el.style.translate = '' }) } })
   }
   render = () => this.props.children
 }
@@ -165,7 +183,7 @@ export function Flow({ children, className }: { children: ReactNode; className?:
   const list = useRef({ first: true, many: false }).current
   if (before.current) list.many = keys.filter((k) => !before.current!.includes(k)).length + before.current.filter((k) => !keys.includes(k)).length > 6
   useEffect(() => { before.current = keys; list.first = false })
-  return <div ref={at} className={className}><Places of={at} order={keys.join('\n')}>{rows.map((r) => <Row key={r.key} list={list}>{r}</Row>)}</Places></div>
+  return <div ref={at} className={className}><Places flow of={at} order={keys.join('\n')}>{rows.map((r) => <Row key={r.key} list={list}>{r}</Row>)}</Places></div>
 }
 
 /** For a row that changed in its place: the first drawing says nothing, and each new `value` washes over it once. Put the answer in its `ref`. */

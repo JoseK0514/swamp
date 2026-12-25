@@ -123,6 +123,7 @@
   [data-moving='out'] { transition: height var(--move) var(--arriving), margin-top var(--move) var(--arriving), opacity var(--leave) var(--leaving); }
   /* What leaves is the same picture, put back for a moment. Nothing in it arrives or draws itself again. */
   :is([data-moving='out'], [data-slot='dialog-content'][data-state='closed']) :not(.wait) { animation: none; }
+  [data-leaving] { animation: fade var(--leave) var(--leaving) forwards; }
   [data-sliding] { background: var(--background); transition: translate var(--move) var(--arriving); }
   /* The line between two rows takes no room, so a row that leaves takes nothing else with it. */
   .rows > .grow-box:not(:first-child) > * { border-top: 1px solid var(--border); margin-top: -1px; }
