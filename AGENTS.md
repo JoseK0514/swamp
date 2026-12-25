@@ -97,11 +97,12 @@ Everything that arrives, waits, changes or leaves uses one of these. Do not writ
 | --- | --- |
 | The times and easings | The tokens in `src/styles.css`: `duration-quick`, `duration-move`, `duration-leave`, `ease-arrive`, `ease-leave`. A plain `transition-colors` already uses the quick one. |
 | A button works, or it worked | `Button`. Return the promise from `onClick`, and `true` in it shows a check for a moment. A form uses `busy` and `done`. It never changes its size. |
-| Something worked | `Done`, with `big` for a finished paper, a payment or an answer. A message has the small one already. The words say it too. |
+| Something worked | `Done`, with `big` for a finished paper, a payment or an answer. A message has the small one already. When a sheet closes with a payment or an approval, the third part of `say` gives its message the big one and a second line. The words say it too. |
 | Something is on its way | `WaitRows`, `WaitPaper`, `WaitJob`, `WaitBoard` or `WaitPage` in `src/ui/Waiting.tsx`, with `says` for a screen reader. They stay hidden for the first moment. When a page changes its shape, change its outline. |
 | A line, a notice or a part opens, closes or changes its height | `<Grow>{wrong && <p>…</p>}</Grow>` in `src/ui/flow.tsx`. It stays in its place, and only what is inside comes and goes. `show` brings it into view. |
 | Rows arrive, leave or change places | `Rows`, or `Flow` without the card. Each child needs its key. In a table, `Places` around the rows. |
 | A row changed in its place | `useSettle(value)` as its `ref`. |
+| A button says other words in its place | Give it the room of the longest ones from the start, like `ShareButton`. The buttons beside it keep their order while the sheet is open. |
 | A page arrives | Nothing to do: `App` has `data-page`. For what a tab or a filter shows, `className="arrive"` with a `key`. |
 | Going back | `src/ui/place.tsx` returns to the same height and the same row. A tab or a filter that has to be there too uses `useKept`. A link to the page above is a `BackLink`. |
 | A sheet, or one sheet after another | `Sheet` and `Frame`. Close it at once, without waiting: its picture leaves by itself. |
