@@ -63,6 +63,10 @@ export function estimateState(all: Estimate[], e: Estimate, today: Day): Estimat
 /** The estimate that the customer can still answer. */
 export const pendingOf = (s: Pick<State, 'estimates'>, job: string, today: Day) => s.estimates.find((e) => e.job === job && estimateState(s.estimates, e, today) === 'pending')
 
+/** The line of the history with the last answer to an estimate. Null when it was answered before the history had them. */
+export const answerLine = (s: Pick<State, 'notes'>, e: Pick<Estimate, 'job' | 'number'>): string | null =>
+  s.notes.filter((n) => n.job === e.job && n.data?.code === 'answer' && n.data.number === e.number && n.data.answer).sort((a, b) => a.at.localeCompare(b.at)).at(-1)?.id ?? null
+
 /** What the client agreed to pay for a job, before tax. Null when no estimate was approved. */
 export const approvedOf = (s: Pick<State, 'estimates'>, job: string): number | null => { const yes = approvedNow(s, job); return yes.length ? sum(yes.map((e) => e.amount)) : null }
 /** The price that people see, with tax. */

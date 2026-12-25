@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { MAX } from '../domain/actions'
 import { approvalMove } from '../domain/due'
-import { approvedNow, depositDue, estimateState, finishedOf, pendingOf, priceOf, sum, taxOf, totalOf } from '../domain/money'
+import { answerLine, approvedNow, depositDue, estimateState, finishedOf, pendingOf, priceOf, sum, taxOf, totalOf } from '../domain/money'
 import { addDays } from '../domain/time'
 import { DEFAULTS, type Estimate, type Lang } from '../domain/types'
 import { waiting } from '../domain/work'
@@ -118,7 +118,8 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
   const taxName = e.paper?.tax?.name ?? owner.settings[0]?.taxName ?? DEFAULTS.taxName
   const state = estimateState(owner.estimates, e, today), live = order.stage !== 'cancelled', waits = live && (state === 'pending' || state === 'expired')
   const [open, setOpen] = useState(false)
-  const [undo, setUndo] = useState(false)
+  /** The answer that the owner had in front when asking to take it back. */
+  const [undo, setUndo] = useState<{ line: string | null } | null>(null)
   /** The answer that just left. The estimate says next which one it has. */
   const [sent, setSent] = useState<{ answer: NonNullable<Estimate['answer']>; refused: boolean; settled: boolean } | null>(null)
   const [other, setOther] = useState(false)
@@ -135,7 +136,7 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
     onClose()
     // Taking back the customer's own answer is another question.
     if (e.linkAt) return say(sent.answer === 'approved' ? tx(`${e.who} ya lo aprobó por el enlace.`, `${e.who} already approved it by link.`) : tx('El cliente ya había contestado lo mismo por el enlace.', 'The customer had already given that answer by link.'))
-    say({ approved: tx('Aprobado', 'Approved'), declined: tx('No aprobado', 'Declined'), changes: tx('Cambio anotado', 'Change noted'), withdrawn: tx('Estimado retirado', 'Estimate withdrawn') }[sent.answer], [{ do: 'undoAnswer', id: e.id }, ...(sent.settled ? [{ do: 'settleOrder', id: order.id, settled: true } as const] : [])])
+    say({ approved: tx('Aprobado', 'Approved'), declined: tx('No aprobado', 'Declined'), changes: tx('Cambio anotado', 'Change noted'), withdrawn: tx('Estimado retirado', 'Estimate withdrawn') }[sent.answer], [{ do: 'undoAnswer', id: e.id, line: answerLine(owner, e) }, ...(sent.settled ? [{ do: 'settleOrder', id: order.id, settled: true } as const] : [])])
   }, [sent])
   // Whoever has this open has seen what the customer said.
   useEffect(() => { if (e.unseen) void send({ do: 'seeAnswer', id: e.id }) }, [e.unseen])
@@ -153,11 +154,11 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
       title={`${tx('Estimado', 'Estimate')} ${e.number}`} onClose={onClose} onSubmit={open && waits ? submit : undefined} note={shares && link ? who : undefined}
       footer={<>
         <PaperMenu row={e}>
-          {undoes && !(state === 'changes' || state === 'declined') && <DropdownMenuItem onSelect={() => setUndo(true)}>{tx('Deshacer respuesta', 'Undo answer')}</DropdownMenuItem>}
+          {undoes && !(state === 'changes' || state === 'declined') && <DropdownMenuItem onSelect={() => setUndo({ line: answerLine(owner, e) })}>{tx('Deshacer respuesta', 'Undo answer')}</DropdownMenuItem>}
           {waits && <DropdownMenuItem variant="destructive" onSelect={() => void reply('withdrawn')}>{tx('Retirar', 'Withdraw')}</DropdownMenuItem>}
         </PaperMenu>
         {open && waits ? <><Button onClick={() => setOpen(false)}>{tx('Volver', 'Go back')}</Button><Button key="save" look="main" type="submit" busy={busy}>{tx('Guardar respuesta', 'Save answer')}</Button></> : <>
-          {undoes && (state === 'changes' || state === 'declined') && <Button onClick={() => setUndo(true)}>{tx('Deshacer respuesta', 'Undo answer')}</Button>}
+          {undoes && (state === 'changes' || state === 'declined') && <Button onClick={() => setUndo({ line: answerLine(owner, e) })}>{tx('Deshacer respuesta', 'Undo answer')}</Button>}
           {shares && <LinkButton key="link" row={e} look={link?.shared ? 'plain' : 'main'} />}
           {reprices ? <Button look="main" onClick={onReprice}>{tx('Hacer precio nuevo', 'Make a new price')}</Button> : deposit ? <Button look="main" onClick={onDeposit}>{tx('Pedir el depósito', 'Ask for the deposit')}</Button> : (!shares || link?.shared) && <Button onClick={onClose}>{tx('Cerrar', 'Close')}</Button>}
         </>}
@@ -177,7 +178,7 @@ function Sent({ e, onClose, answering = false, onReprice, onDeposit }: { e: Esti
       </Finished>
       {trouble}
     </Sheet>
-    {undo && <Over><Ask title={tx('Deshacer la respuesta', 'Undo the answer')} yes={tx('Deshacer respuesta', 'Undo answer')} action={{ do: 'undoAnswer', id: e.id }} onClose={() => setUndo(false)}>{e.linkAt && link ? tx('El estimado queda sin respuesta y el cliente puede contestar otra vez.', 'The estimate goes back to having no answer, and the customer can answer again.') : tx(`El estimado ${e.number} queda otra vez sin respuesta.`, `Estimate ${e.number} goes back to having no answer.`)}{moved && (moved.from ? tx(` La fecha del trabajo vuelve a ser el ${short(moved.from)}.`, ` The date of the job goes back to ${short(moved.from)}.`) : tx(' El trabajo queda otra vez sin fecha.', ' The job has no date again.'))}{e.answer === 'approved' && order.quote && order.started === e.answered && tx(' El trabajo también vuelve a esperar. Si alguien ya trabajó, no se puede deshacer.', ' The job waits again too. If somebody already worked, it can’t be undone.')}</Ask></Over>}
+    {undo && <Over><Ask title={tx('Deshacer la respuesta', 'Undo the answer')} yes={tx('Deshacer respuesta', 'Undo answer')} action={{ do: 'undoAnswer', id: e.id, ...undo }} onClose={() => setUndo(null)}>{e.linkAt && link ? tx('El estimado queda sin respuesta y el cliente puede contestar otra vez.', 'The estimate goes back to having no answer, and the customer can answer again.') : tx(`El estimado ${e.number} queda otra vez sin respuesta.`, `Estimate ${e.number} goes back to having no answer.`)}{moved && (moved.from ? tx(` La fecha del trabajo vuelve a ser el ${short(moved.from)}.`, ` The date of the job goes back to ${short(moved.from)}.`) : tx(' El trabajo queda otra vez sin fecha.', ' The job has no date again.'))}{e.answer === 'approved' && order.quote && order.started === e.answered && tx(' El trabajo también vuelve a esperar. Si alguien ya trabajó, no se puede deshacer.', ' The job waits again too. If somebody already worked, it can’t be undone.')}</Ask></Over>}
     </>
   )
 }

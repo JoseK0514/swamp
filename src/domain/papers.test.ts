@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { act, type Action, type EstimateDraft } from './actions.ts'
 import { clashes, needsOf, nextStep } from './attention.ts'
-import { balanceOf, billingOf, depositDue, estimateState, invoiceState, moneyOf, restsOf, toBill, toPayOf, totalOf } from './money.ts'
+import { answerLine, balanceOf, billingOf, depositDue, estimateState, invoiceState, moneyOf, restsOf, toBill, toPayOf, totalOf } from './money.ts'
 import { answerByLink, linkOf, linkState, paperOf, type LinkAnswer, type PaperView } from './paper.ts'
 import { finishEstimate, finishInvoice } from './test-paper.ts'
 import { DEFAULTS, type Day, type Order, type Person, type State, type Visit } from './types.ts'
@@ -253,6 +253,17 @@ describe('an answer by link', () => {
       expect(s.notes.filter((n) => n.data?.code === 'moved')).toHaveLength(1)
     }
     expect(problem(link.state, { do: 'answerEstimate', id: 'e', answer: 'declined', day: today, who: '' })).toBe('locked')
+  })
+  it('that is newer stays when the undo of an older one arrives again', () => {
+    const first = byLink(waits, 'e', answer())
+    if (!first.ok) throw new Error(first.problem)
+    const undo = { do: 'undoAnswer', id: 'e', line: answerLine(first.state, est(first.state, 'e')) } as const
+    const second = byLink(run(first.state, undo), 'e', answer({ id: 'a2' }), '2026-06-16')
+    if (!second.ok) throw new Error(second.problem)
+    expect(undo.line).toBe('a1')
+    const back = run(first.state, undo)
+    expect(run(back, undo)).toEqual(back)
+    expect(problem(second.state, undo)).toBe('changed')
   })
   it('that arrives again after an owner took it back does not come back', () => {
     const link = byLink(waits, 'e', answer())

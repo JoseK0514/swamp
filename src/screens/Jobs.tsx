@@ -158,7 +158,7 @@ export const Hold = ({ job }: { job: CrewOrder }) => {
 }
 export const Urgent = ({ job }: { job: CrewOrder }) => {
   const { tx } = useLang()
-  return job.urgent && isOpen(job) ? <span className="text-xs font-medium whitespace-nowrap text-bad"><FlagIcon aria-hidden="true" weight="fill" className="mr-1 inline size-3.5 align-[-0.15em]" />{tx('Urgente', 'Urgent')}</span> : null
+  return job.urgent && isOpen(job) ? <span className="text-xs font-medium whitespace-nowrap text-ink"><FlagIcon aria-hidden="true" weight="fill" className="mr-1 inline size-3.5 align-[-0.15em]" />{tx('Urgente', 'Urgent')}</span> : null
 }
 /** Who works on it. In a company of one nobody has to be told. */
 const Crew = ({ job }: { job: CrewOrder }) => {

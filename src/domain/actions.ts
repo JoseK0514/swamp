@@ -1,7 +1,7 @@
 import { approvalMove, asksWhy, firstAfter, mayCheck, undoes } from './due.ts'
 import { privateByDefault, typeOf } from './files.ts'
 import { freeze } from './freeze.ts'
-import { approvedNow, balanceOf, draftToPay, estimateState, finishedOf, liveOf, moneyOf, nextNumber, openDeposits, priceOf, sum, toPayOf, totalOf } from './money.ts'
+import { answerLine, approvedNow, balanceOf, draftToPay, estimateState, finishedOf, liveOf, moneyOf, nextNumber, openDeposits, priceOf, sum, toPayOf, totalOf } from './money.ts'
 import { forOwner, note } from './notes.ts'
 import { addDays, zoneOf } from './time.ts'
 import { runs, type Cause, type Day, type Estimate, type File, type Invoice, type Link, type Note, type Now, type Order, type Payment, type Person, type Phase, type Place, type Problem, type Result, type Settings, type State, type Task, type Visit, type Was } from './types.ts'
@@ -51,7 +51,8 @@ export type Action =
   | { do: 'sendEstimate'; id: string; estimate: EstimateDraft; day: Day; total: number; from: number | null }
   /** `due` is the date of the job from now on, and only an approval uses it. It is the promise, so it becomes the first date too. Without it the job keeps the date that it has, whatever this person's screen says. */
   | { do: 'answerEstimate'; id: string; answer: NonNullable<Estimate['answer']>; day: Day; who: string; /** What the customer said. A change request needs it. */ said?: string; due?: Day | null }
-  | { do: 'undoAnswer'; id: string }
+  /** `line` is `answerLine` of the answer on the screen, so a second try never takes back a newer one. */
+  | { do: 'undoAnswer'; id: string; line?: string | null }
   /** An owner opened an answer that came by link. */
   | { do: 'seeAnswer'; id: string }
   | { do: 'saveDraft'; id: string; invoice: Pick<Invoice, Bill> & Partial<InvoiceDraft> }
@@ -497,6 +498,7 @@ export function act(s: State, me: Person, a: Action, now: Now, line?: { id: stri
       const e = find(s.estimates, a.id)
       if (!e?.sent) return no('gone')
       if (!e.answer) return yes({})
+      if (a.line !== undefined && a.line !== answerLine(s, e)) return no('changed')
       const o = find(s.orders, e.job)!
       const others = s.estimates.filter((x) => x.job === e.job && x.id !== e.id)
       // A newer price took its place, or was made knowing this answer.
